@@ -151,7 +151,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
           {signoff.method === 'card' && (
             <div className="financing">
               <p className="small"><strong>Next: add your card in the customer portal.</strong> {customer.email ? 'The link is also in your emailed copy.' : 'Our office can also take it by phone.'}</p>
-              {portal && <PortalSteps portal={portal} account={customer.fr_customer_id} />}
+              {portal && <PortalSteps portal={portal} />}
               {portal
                 ? <a className="button primary" href={portal} target="_blank" rel="noopener noreferrer">Open customer portal</a>
                 : <p className="small muted">Rep: the portal link isn't set up in the app yet. Help the customer sign in to the portal, or the office will call for the card.</p>}

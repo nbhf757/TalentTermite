@@ -20,11 +20,30 @@ export type Section = {
   exterior?: boolean;
   /** Feet of this section's wall that touch the house (an attached garage or stoop). Not part of the outside line. */
   sharedWallLf?: number | null;
+  /** Where this section's first corner sits on the main drawing, in ft from the main house's first corner.
+   *  Set for a garage/porch read from a sketch so it shows in place; null = drawn on its own at (0,0). */
+  origin?: Point | null;
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Corner points, starting at (0,0). The last point is where the last wall ends. */
+/** Corner points on the shared drawing (the section's origin added). */
+export function placedVertices(s: Pick<Section, 'walls' | 'origin'>): Point[] {
+  const o = s.origin ?? { x: 0, y: 0 };
+  return vertices(s.walls).map(p => ({ x: p.x + o.x, y: p.y + o.y }));
+}
+
+/** View box (in ft) that fits all the points with a margin around them. */
+export function fitBox(pts: Point[], marginFrac = 0.12, minMarginFt = 4) {
+  if (!pts.length) pts = [{ x: 0, y: 0 }];
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const span = Math.max(maxX - minX, maxY - minY, 10);
+  const pad = Math.max(span * marginFrac, minMarginFt);
+  return { x: minX - pad, y: minY - pad, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad, span };
+}
+
 export function vertices(walls: Wall[]): Point[] {
   const pts: Point[] = [{ x: 0, y: 0 }];
   let x = 0;

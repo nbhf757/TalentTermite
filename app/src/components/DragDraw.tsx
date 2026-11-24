@@ -1,10 +1,11 @@
 // Drag-to-draw for the foundation footprint. The rep drags anywhere on the grid; the new wall starts at the end of
 // the last wall, snaps to right angles (or 45° when turned on) and to whole feet. Tap a wall to type its exact length.
 import { useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { vertices, type Wall } from '../lib/footprint';
+import { fitBox, vertices, type Point, type Wall } from '../lib/footprint';
 
 const GRID_FT = 5;
 type Drag = { sx: number; sy: number; wall: Wall | null; onWall: number | null };
+export type OtherShape = { id: string; label: string; pts: Point[]; extra: boolean };
 
 export function snapWall(dxFt: number, dyFt: number, allow45: boolean, stepFt = 1): Wall | null {
   const len = Math.hypot(dxFt, dyFt);
@@ -27,22 +28,26 @@ export function closingWall(walls: Wall[]): Wall | null {
   return { lengthFt: Math.round(gap * 10) / 10, dirDeg };
 }
 
-export default function DragDraw({ walls, onChange }: { walls: Wall[]; onChange: (w: Wall[]) => void }) {
+export default function DragDraw({ walls, onChange, origin, others = [] }: {
+  walls: Wall[]; onChange: (w: Wall[]) => void; origin?: Point | null; others?: OtherShape[];
+}) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const [pxPerFt, setPxPerFt] = useState(6);
+  const [zoom, setZoom] = useState(1); // 1 = the whole drawing fits with a margin (Nathan 2026-11-24)
   const [allow45, setAllow45] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [sel, setSel] = useState<number | null>(null);
-  const [frozen, setFrozen] = useState<{ cx: number; cy: number } | null>(null); // keep the view still while dragging
+  const [frozen, setFrozen] = useState<{ cx: number; cy: number; px: number } | null>(null); // keep the view still while dragging
 
-  const pts = useMemo(() => vertices(walls), [walls]);
+  const o = origin ?? { x: 0, y: 0 };
+  const pts = useMemo(() => vertices(walls).map(p => ({ x: p.x + o.x, y: p.y + o.y })), [walls, o.x, o.y]);
   const last = pts[pts.length - 1];
   const W = 340, H = 300;
-  const center = useMemo(() => {
-    const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
-    return { cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2 };
-  }, [pts]);
-  const { cx, cy } = frozen ?? center;
+  const fit = useMemo(() => {
+    const b = fitBox([...pts, ...others.flatMap(x => x.pts)], 0.12, 6);
+    return { cx: b.x + b.w / 2, cy: b.y + b.h / 2, px: Math.min(W / b.w, H / b.h) };
+  }, [pts, others]);
+  const { cx, cy } = frozen ?? fit;
+  const pxPerFt = frozen?.px ?? Math.min(Math.max(fit.px * zoom, 0.5), 40);
   const viewW = W / pxPerFt, viewH = H / pxPerFt;
   const vx = cx - viewW / 2, vy = cy - viewH / 2;
 
@@ -54,7 +59,7 @@ export default function DragDraw({ walls, onChange }: { walls: Wall[]; onChange:
     // a tap on a wall selects it; a drag (even one starting on a wall) draws the next wall
     const wallEl = (e.target as Element).closest('.dd-wall');
     svgRef.current?.setPointerCapture?.(e.pointerId);
-    const p = toFt(e); setFrozen({ cx, cy });
+    const p = toFt(e); setFrozen({ cx, cy, px: pxPerFt });
     setDrag({ sx: p.x, sy: p.y, wall: null, onWall: wallEl ? Number(wallEl.getAttribute('data-i')) : null });
   };
   const move = (e: RPointerEvent<SVGSVGElement>) => {
@@ -83,6 +88,13 @@ export default function DragDraw({ walls, onChange }: { walls: Wall[]; onChange:
       <svg ref={svgRef} viewBox={`${vx} ${vy} ${viewW} ${viewH}`} className="dd-canvas"
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         {gridLines}
+        {others.map(x => (
+          <g key={x.id} className={`fp-other ${x.extra ? 'fp-extra' : ''}`}>
+            {x.pts.length > 3 && <polygon points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}
+            <polyline points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-wall" fill="none" strokeWidth={sw} />
+            {x.pts.length > 3 && <text x={x.pts.reduce((t, p) => t + p.x, 0) / x.pts.length} y={x.pts.reduce((t, p) => t + p.y, 0) / x.pts.length} fontSize={fs} textAnchor="middle" className="fp-name">{x.label}</text>}
+          </g>
+        ))}
         {walls.length > 2 && <polygon points={pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}
         {walls.map((w, i) => {
           const a = pts[i], b = pts[i + 1];
@@ -98,13 +110,14 @@ export default function DragDraw({ walls, onChange }: { walls: Wall[]; onChange:
           <line x1={last.x} y1={last.y} x2={preview.x} y2={preview.y} className="dd-preview" strokeWidth={sw} />
           <text x={(last.x + preview.x) / 2} y={(last.y + preview.y) / 2} dy={-fs / 2} fontSize={fs * 1.3} textAnchor="middle" className="dd-preview-label">{drag!.wall!.lengthFt}'</text>
         </>)}
-        <circle cx={0} cy={0} r={4 / pxPerFt} className="fp-start" />
+        <circle cx={o.x} cy={o.y} r={4 / pxPerFt} className="fp-start" />
         <circle cx={last.x} cy={last.y} r={6 / pxPerFt} className="dd-end" />
       </svg>
       <p className="muted small">Drag anywhere to draw the next wall from the blue dot. Walls snap to {allow45 ? '45°' : 'right angles'} and whole feet. Tap a wall to type its exact length. Grid squares are {GRID_FT} ft.</p>
       <div className="row">
-        <button onClick={() => setPxPerFt(z => Math.min(z * 1.4, 30))}>Zoom in</button>
-        <button onClick={() => setPxPerFt(z => Math.max(z / 1.4, 1.5))}>Zoom out</button>
+        <button onClick={() => setZoom(z => Math.min(z * 1.4, 6))}>Zoom in</button>
+        <button onClick={() => setZoom(z => Math.max(z / 1.4, 0.3))}>Zoom out</button>
+        {zoom !== 1 && <button onClick={() => setZoom(1)}>Fit drawing</button>}
         <label className="check"><input type="checkbox" checked={allow45} onChange={e => setAllow45(e.target.checked)} /> Allow 45°</label>
         <button onClick={() => { onChange(walls.slice(0, -1)); setSel(null); }} disabled={!walls.length}>Undo</button>
         {close && <button className="primary" onClick={() => onChange([...walls, close])}>Close shape ({close.lengthFt}')</button>}

@@ -4,14 +4,23 @@ import { useRef, useState } from 'react';
 import { vertices, type Wall } from '../lib/footprint';
 import { checkReading, readSketch, type SketchExtra, type SketchReading } from '../lib/sketchImport';
 
-function Preview({ walls }: { walls: Wall[] }) {
+function Preview({ walls, extras }: { walls: Wall[]; extras: SketchExtra[] }) {
   const pts = vertices(walls);
-  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const boxes = extras.filter(x => x.offset_x_ft != null && x.offset_y_ft != null && x.width_ft > 0 && x.depth_ft > 0)
+    .map(x => ({ x: x.offset_x_ft!, y: x.offset_y_ft!, w: x.width_ft, h: x.depth_ft, label: x.kind }));
+  const xs = [...pts.map(p => p.x), ...boxes.flatMap(b => [b.x, b.x + b.w])], ys = [...pts.map(p => p.y), ...boxes.flatMap(b => [b.y, b.y + b.h])];
   const minX = Math.min(...xs), minY = Math.min(...ys);
   const w = Math.max(...xs) - minX || 1, h = Math.max(...ys) - minY || 1;
   const pad = Math.max(w, h) * 0.12, fs = Math.max(w, h) / 18;
   return (
     <svg viewBox={`${minX - pad} ${minY - pad} ${w + 2 * pad} ${h + 2 * pad}`} className="footprint" style={{ maxHeight: 220 }}>
+      {boxes.map((b, i) => (
+        <g key={i} className="fp-other fp-extra">
+          <rect x={b.x} y={b.y} width={b.w} height={b.h} className="fp-fill" />
+          <rect x={b.x} y={b.y} width={b.w} height={b.h} className="fp-wall" fill="none" strokeWidth={Math.max(w, h) / 200} />
+          <text x={b.x + b.w / 2} y={b.y + b.h / 2} fontSize={fs * 0.8} textAnchor="middle" className="fp-name">{b.label}</text>
+        </g>
+      ))}
       <polygon points={pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />
       {walls.map((wl, i) => (
         <g key={i}>
@@ -52,7 +61,7 @@ export default function SketchImport({ onUse }: { onUse: (walls: Wall[], extras:
       {reading && check && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>From the sketch</h3>
-          {check.walls.length >= 2 ? <Preview walls={check.walls} /> : <p className="muted">No outline found.</p>}
+          {check.walls.length >= 2 ? <Preview walls={check.walls} extras={reading.extras} /> : <p className="muted">No outline found.</p>}
           <p><strong>{check.areaSf} sq ft</strong> · <strong>{check.perimeterLf} ln ft</strong> · {check.walls.length} walls</p>
           {check.warnings.map((w, i) => <p key={i} className="warn small">⚠ {w}</p>)}
           {reading.notes && <p className="muted small">{reading.notes}</p>}
@@ -61,7 +70,7 @@ export default function SketchImport({ onUse }: { onUse: (walls: Wall[], extras:
             {reading.extras.map((x, i) => (
               <label key={i} className="check small" style={{ display: 'block' }}>
                 <input type="checkbox" checked={!!keep[i]} onChange={e => setKeep(k => k.map((v, j) => (j === i ? e.target.checked : v)))} />
-                {' '}{x.kind} {x.label && x.label !== x.kind ? `(${x.label})` : ''} {x.width_ft}' × {x.depth_ft}', add it (counts toward the exterior perimeter only, not the crawl space)
+                {' '}{x.kind} {x.label && x.label !== x.kind ? `(${x.label})` : ''} {x.width_ft}' × {x.depth_ft}', add it to the drawing (counts toward the exterior perimeter only, not the crawl space)
               </label>
             ))}
           </>)}

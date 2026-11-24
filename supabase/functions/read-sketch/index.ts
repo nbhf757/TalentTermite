@@ -3,7 +3,7 @@
 // The Anthropic key lives only here (Supabase secret ANTHROPIC_API_KEY), never in the app.
 // Requires a signed-in, active Talent user.
 // Request: POST { image: base64 (no data: prefix), media_type: 'image/jpeg' | 'image/png' | 'image/webp' }
-// Response: { outline: [{ length_ft, direction }], extras: [{ label, kind, width_ft, depth_ft }],
+// Response: { outline: [{ length_ft, direction }], extras: [{ label, kind, width_ft, depth_ft, offset_x_ft, offset_y_ft }],
 //             confidence, notes, stated_area_sf, stated_perimeter_lf }
 
 import Anthropic from 'npm:@anthropic-ai/sdk@1.6.0';
@@ -41,11 +41,12 @@ const SCHEMA = {
     extras: {
       type: 'array',
       items: {
-        type: 'object', additionalProperties: false, required: ['label', 'kind', 'width_ft', 'depth_ft'],
+        type: 'object', additionalProperties: false, required: ['label', 'kind', 'width_ft', 'depth_ft', 'offset_x_ft', 'offset_y_ft'],
         properties: {
           label: { type: 'string' },
           kind: { type: 'string', enum: ['stoop', 'porch', 'deck', 'garage', 'addition', 'other'] },
           width_ft: { type: 'number' }, depth_ft: { type: 'number' },
+          offset_x_ft: { type: ['number', 'null'] }, offset_y_ft: { type: ['number', 'null'] },
         },
       },
     },
@@ -66,7 +67,7 @@ How to walk the outline:
 - The outline must close: the walls going right must add up to the walls going left, and down must equal up. If the written numbers do not close, keep the written numbers and explain in notes.
 
 What to leave out of the outline:
-- Stoops, porches, decks, patios, garages, and carports are not part of the main foundation. Assessor sketches mark these with codes (RSS or SS = stoop, OP/OFP/EP = porch, WD/WDDK = wood deck, PT = patio, GAR = garage, CP = carport), separate boxes, or a different color. List each one in extras with its width and depth, and leave it out of the outline.
+- Stoops, porches, decks, patios, garages, and carports are not part of the main foundation. Assessor sketches mark these with codes (RSS or SS = stoop, OP/OFP/EP = porch, WD/WDDK = wood deck, PT = patio, GAR = garage, CP = carport), separate boxes, or a different color. List each one in extras with its width (left to right on the page) and depth (top to bottom on the page), and leave it out of the outline. Also give where it sits: offset_x_ft and offset_y_ft are the distance in feet from the main house's top-left corner (where the outline starts) to the extra's top-left corner, right and down positive, negative when it is left of or above that corner. Work these out from the written lengths. Use null for both if you cannot tell where it attaches.
 - If the inspector's handwriting disagrees with the printed sketch, follow the handwriting and say so in notes.
 
 Also: if the sketch or markup states a total area (sq ft) or perimeter (linear ft) for the house, put those numbers in stated_area_sf and stated_perimeter_lf, otherwise null. Set confidence to low if the image is not a building sketch, is unreadable, or you had to guess more than one length. Keep notes short and plain, written for a field rep.`;

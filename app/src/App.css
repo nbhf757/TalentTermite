@@ -35,6 +35,11 @@ button:disabled { opacity: .5; }
 .fp-wall { stroke: #2b2f33; stroke-linecap: round; }
 .fp-label { fill: var(--ink); font-weight: 600; }
 .fp-start { fill: var(--green); }
+.fp-other .fp-fill { fill: #f1f5f9; }
+.fp-other .fp-wall { stroke: #94a3b8; }
+.fp-extra .fp-fill { fill: #fdf1dc; }
+.fp-extra .fp-wall { stroke: #c08a3e; }
+.fp-name { fill: #64748b; font-style: italic; }
 .wall-entry { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
 .wall-entry input { width: 120px; }
 .wall-entry input.angle { width: 70px; }

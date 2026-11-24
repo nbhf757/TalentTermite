@@ -4,7 +4,9 @@ import { computeSection, type Section, type Wall } from './footprint';
 import { supabase } from './supabase';
 
 export type SketchDirection = 'right' | 'down' | 'left' | 'up' | 'up-right' | 'down-right' | 'down-left' | 'up-left';
-export type SketchExtra = { label: string; kind: 'stoop' | 'porch' | 'deck' | 'garage' | 'addition' | 'other'; width_ft: number; depth_ft: number };
+export type SketchExtra = { label: string; kind: 'stoop' | 'porch' | 'deck' | 'garage' | 'addition' | 'other'; width_ft: number; depth_ft: number;
+  /** Top-left corner of this extra, in ft from the main house's top-left corner (right and down are positive). */
+  offset_x_ft?: number | null; offset_y_ft?: number | null };
 export type SketchReading = {
   outline: { length_ft: number; direction: SketchDirection }[];
   extras: SketchExtra[];

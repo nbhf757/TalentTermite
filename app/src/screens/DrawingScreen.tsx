@@ -1,6 +1,6 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import {
-  computeSection, countsExterior, exteriorLf, needsOverrideReview, totals, vertices,
+  computeSection, countsExterior, exteriorLf, fitBox, needsOverrideReview, placedVertices, totals,
   type AreaType, type Section, type Wall,
 } from '../lib/footprint';
 import DragDraw from '../components/DragDraw';
@@ -17,34 +17,54 @@ export const newSection = (n: number): Section => ({
   areaType: 'crawlspace', includeInTotals: true, walls: [],
 });
 
-function FootprintSvg({ walls }: { walls: Wall[] }) {
-  const pts = vertices(walls);
-  if (pts.length < 2) return <div className="svg-empty">Add the first wall to start the drawing.</div>;
-  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
-  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-  const span = Math.max(maxX - minX, maxY - minY, 10);
-  const pad = span * 0.15;
-  const vb = `${minX - pad} ${minY - pad} ${maxX - minX + pad * 2} ${maxY - minY + pad * 2}`;
-  const fs = span / 22;
+/** Every section on one drawing. The one being edited is drawn normally; the others are lighter, and
+ *  garages/porches/stoops get their own color so they read as "not the crawl space". */
+function PlanSvg({ sections, activeId }: { sections: Section[]; activeId: string }) {
+  const active = sections.find(s => s.id === activeId)!;
+  const all = sections.filter(s => s.walls.length);
+  if (active.walls.length < 1 && all.length === 0) return <div className="svg-empty">Add the first wall to start the drawing.</div>;
+  const placed = all.map(s => ({ s, pts: placedVertices(s) }));
+  const box = fitBox([...placed.flatMap(p => p.pts), ...placedVertices({ walls: [], origin: active.origin })]);
+  const fs = box.span / 22, sw = box.span / 150;
+  const order = [...placed.filter(p => p.s.id !== activeId), ...placed.filter(p => p.s.id === activeId)];
   return (
-    <svg viewBox={vb} className="footprint" role="img" aria-label="Foundation footprint">
-      <polygon points={pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />
-      {walls.map((w, i) => {
-        const a = pts[i], b = pts[i + 1];
-        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className="footprint" role="img" aria-label="Foundation footprint">
+      {order.map(({ s, pts }) => {
+        const isActive = s.id === activeId, extra = sectionIsExtra(s);
         return (
-          <g key={i}>
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="fp-wall" strokeWidth={span / 150} />
-            <text x={mx} y={my} fontSize={fs} className="fp-label" textAnchor="middle" dy={-fs / 3}>
-              {w.lengthFt}'
-            </text>
+          <g key={s.id} className={`${extra ? 'fp-extra' : ''} ${isActive ? '' : 'fp-other'}`}>
+            {s.walls.length > 2 && <polygon points={pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}
+            {s.walls.map((w, i) => {
+              const a = pts[i], b = pts[i + 1];
+              return (
+                <g key={i}>
+                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="fp-wall" strokeWidth={sw} />
+                  {isActive && <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2} fontSize={fs} className="fp-label" textAnchor="middle" dy={-fs / 3}>{w.lengthFt}'</text>}
+                </g>
+              );
+            })}
+            {!isActive && s.walls.length > 2 && (() => {
+              const cx = pts.reduce((t, p) => t + p.x, 0) / pts.length, cy = pts.reduce((t, p) => t + p.y, 0) / pts.length;
+              return <text x={cx} y={cy} fontSize={fs * 0.85} textAnchor="middle" className="fp-name">{s.label}</text>;
+            })()}
           </g>
         );
       })}
-      <circle cx={0} cy={0} r={span / 80} className="fp-start" />
+      <circle cx={active.origin?.x ?? 0} cy={active.origin?.y ?? 0} r={box.span / 80} className="fp-start" />
     </svg>
   );
 }
+
+/** The wall a sketch extra shares with the house: its depth when it sits off the left or right side, else its width. */
+function sharedWall(x: SketchExtra, house: Wall[]) {
+  if (x.offset_x_ft == null || x.offset_y_ft == null) return x.width_ft;
+  const xs = placedVertices({ walls: house }).map(p => p.x);
+  const onSide = Math.abs(x.offset_x_ft - Math.max(...xs)) < 1 || Math.abs(x.offset_x_ft + x.width_ft - Math.min(...xs)) < 1;
+  return onSide ? x.depth_ft : x.width_ft;
+}
+
+/** Garages, porches, stoops and decks: on the drawing, but not crawl space. */
+export const sectionIsExtra = (s: Section) => s.areaType === 'porch' || (!s.includeInTotals && s.areaType !== 'attic');
 
 export default function DrawingScreen({ sections, setSections }: {
   sections: Section[]; setSections: Dispatch<SetStateAction<Section[]>>;
@@ -77,7 +97,8 @@ export default function DrawingScreen({ sections, setSections }: {
     if (active.walls.length && !confirm(`Replace the ${active.walls.length} walls already drawn in "${active.label}"?`)) return;
     const added: Section[] = extras.map((x, i) => ({
       ...newSection(sections.length + 1 + i), label: x.label && x.label !== x.kind ? `${x.kind} (${x.label})` : x.kind,
-      areaType: 'porch', includeInTotals: false, walls: extraToWalls(x), exterior: true, sharedWallLf: x.width_ft,
+      areaType: 'porch', includeInTotals: false, walls: extraToWalls(x), exterior: true, sharedWallLf: sharedWall(x, walls),
+      origin: x.offset_x_ft != null && x.offset_y_ft != null ? { x: x.offset_x_ft, y: x.offset_y_ft } : null,
     }));
     setSections(ss => [...ss.map(s => (s.id === activeId ? { ...s, walls, overridePerimeterLf: null, overrideAreaSf: null } : s)), ...added]);
   };
@@ -136,8 +157,8 @@ export default function DrawingScreen({ sections, setSections }: {
         <button className={mode === 'drag' ? 'opt active' : 'opt'} onClick={() => setMode('drag')}>Drag to draw</button>
       </div>
 
-      {mode === 'drag' ? <DragDraw walls={active.walls} onChange={walls => update({ walls })} /> : (<>
-      <FootprintSvg walls={active.walls} />
+      {mode === 'drag' ? <DragDraw walls={active.walls} origin={active.origin} others={sections.filter(s => s.id !== activeId && s.walls.length).map(s => ({ id: s.id, label: s.label ?? '', pts: placedVertices(s), extra: sectionIsExtra(s) }))} onChange={walls => update({ walls })} /> : (<>
+      <PlanSvg sections={sections} activeId={activeId} />
 
       <div className="wall-entry">
         <input inputMode="decimal" placeholder="Length (ft)" value={len}
