@@ -10,6 +10,7 @@ import { workIsSellable, type Work } from '../screens/WorkScreen';
 import { encapsulationIncludes, isEncapsulation } from './variants';
 import { FINANCING_QR } from './financingQr';
 import { BRANDS, type Brand, type Customer } from '../screens/CustomerScreen';
+import { LOGOS } from './logos';
 
 export type PaymentMethod = '' | 'check_cash' | 'card' | 'finance_sac' | 'finance_5yr';
 export const METHOD_LABEL: Record<Exclude<PaymentMethod, ''>, string> = {
@@ -28,6 +29,7 @@ export type DocBlock =
 
 export type ProposalDoc = {
   brand: string; company: typeof COMPANY;
+  logo?: string;                         // base64 PNG for the PDF header
   customerLines: string[];               // name, address, phone/email
   date: string; blocks: DocBlock[];
 };
@@ -80,7 +82,7 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
 
   b.push({ kind: 'p', text: INTRO });
   if (suggestions.length) {
-    b.push({ kind: 'h', text: 'What we found' });
+    b.push({ kind: 'h', text: 'Inspection Findings' });
     for (const s of suggestions) b.push({ kind: 'li', text: `${s.reason}${s.note ? `: ${s.note.toLowerCase()}` : ''}` });
   }
   if (comments.trim()) b.push({ kind: 'p', text: comments.trim() });
@@ -88,7 +90,7 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
     b.push({ kind: 'small', text: `Measured: ${totals.exteriorLf} lf exterior perimeter, ${totals.perimeterLf} lf foundation wall, ${totals.interiorSf} sq ft crawlspace${totals.atticSf ? `, ${totals.atticSf} sq ft attic` : ''}.` });
   }
 
-  b.push({ kind: 'h', text: 'Your recommended plan' });
+  b.push({ kind: 'h', text: 'Recommended Solutions' });
   for (const p of v.packages) {
     b.push({ kind: 'sub', text: v.packaging.showPackagePrices ? `${p.name}  ${packagePriceText(p)}` : p.name });
     b.push({ kind: 'small', text: p.pitch });
@@ -97,7 +99,7 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
       b.push({ kind: 'li', text: p.scope[i] + (note ? ` (${note})` : '') });
       if (isEncapsulation(l.item.name)) b.push({ kind: 'small', text: encapsulationIncludes(input.work.ventCount) });
     });
-    if (p.warranties.length) b.push({ kind: 'small', text: `Includes: ${p.warranties.join(' · ')}` });
+    if (p.warranties.length) b.push({ kind: 'small', text: `Includes: ${p.warranties.join(' | ')}` });
   }
   const q = v.quote;
   if (q.discountAmount > 0) {
@@ -111,7 +113,7 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
     b.push({ kind: 'row', text: 'Balance at completion', right: money(v.down.balance) });
   }
 
-  b.push({ kind: 'h', text: 'Your protection' });
+  b.push({ kind: 'h', text: 'Warranty and Protection' });
   b.push({ kind: 'li', text: WARRANTY.workmanship });
   if (v.hasAprilaire) b.push({ kind: 'li', text: WARRANTY.aprilaire });
   b.push({ kind: 'li', text: `Licensed and insured. ${COMPANY.license}.` });
@@ -124,12 +126,12 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
   for (const qr of FINANCING_QR) b.push({ kind: 'qr', text: qr.label, png: qr.png });
   b.push({ kind: 'small', text: '*Subject to credit approval.' });
 
-  b.push({ kind: 'h', text: 'Terms' });
+  b.push({ kind: 'h', text: 'Terms and Conditions' });
   for (const t of v.terms) b.push({ kind: 'small', text: `${t.title}. ${t.text}` });
 
-  const contact = [c.phone, c.email].filter(Boolean).join(' · ');
+  const contact = [c.phone, c.email].filter(Boolean).join(' | ');
   return {
-    brand: BRANDS[input.brand], company: COMPANY,
+    brand: BRANDS[input.brand], company: COMPANY, logo: LOGOS[input.brand],
     customerLines: [
       `${c.first_name} ${c.last_name}`.trim() + (c.company ? `, ${c.company}` : ''),
       `${c.address}${c.city ? `, ${c.city}` : ''} ${c.state} ${c.zip}`.trim(),

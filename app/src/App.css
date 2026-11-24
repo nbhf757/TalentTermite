@@ -1,5 +1,7 @@
 :root {
   --green: #7ab929;
+  --brand-green: #8dc03f;
+  --brand-ink: #333333;
   --ink: #1f2328;
   --muted: #5b6470;
   --line: #d7dbe0;
@@ -159,3 +161,11 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 @media (max-width: 480px) { .topbar .sub { display: none; } .top-btn { padding-left: 8px; padding-right: 8px; } }
 .point-note { width: 100%; font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .point-note.required { border-color: #b45309; outline: 1px solid #b45309; background: #fff8f0; }
+
+/* Proposal: Talent brand look (Nathan 2026-11-24) */
+.prop-logo { display: block; width: 220px; max-width: 70%; height: auto; margin-bottom: 6px; }
+.proposal .prop-head { border-top: 6px solid var(--brand-green); }
+.proposal .prop-sec h3 { color: var(--brand-ink); text-transform: uppercase; letter-spacing: 0.04em; font-size: 15px; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--brand-green); }
+.proposal .pkg-title, .proposal .pkg-warranty { color: var(--brand-ink); }
+.proposal .pkg-title { border-left: 4px solid var(--brand-green); padding-left: 8px; }
+.proposal .summary .total { background: #f3f9ea; border-top: 2px solid var(--brand-green); padding: 10px 8px; }

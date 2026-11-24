@@ -22,7 +22,7 @@ const json = (body: unknown, status = 200) =>
 
 type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'li' | 'row' | 'qr'; text: string; right?: string; bold?: boolean; png?: string };
 type Doc = {
-  brand: string; date: string; customerLines: string[]; blocks: Block[];
+  brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string;
   company: { legal: string; address: string; license: string; phone: string; email: string };
 };
 type Payload = {
@@ -69,27 +69,37 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
   pdf.setTitle(`${doc.brand} proposal #${number}`); pdf.setAuthor(doc.company.legal);
   const reg = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const W = 612, H = 792, M = 50, CW = W - 2 * M;
-  const ink = rgb(0.1, 0.1, 0.1), muted = rgb(0.4, 0.4, 0.4), accent = rgb(0.05, 0.3, 0.45);
-  let page: PDFPage = pdf.addPage([W, H]); let y = H - M;
-  const ensure = (h: number) => { if (y - h < M + 20) { page = pdf.addPage([W, H]); y = H - M; } };
+  // Talent brand colors (from the logos): charcoal and green.
+  const ink = rgb(0.2, 0.2, 0.2), muted = rgb(0.4, 0.42, 0.44), green = rgb(0.553, 0.753, 0.247), greenTint = rgb(0.953, 0.976, 0.918);
+  const topBar = (pg: PDFPage) => pg.drawRectangle({ x: 0, y: H - 8, width: W, height: 8, color: green });
+  let page: PDFPage = pdf.addPage([W, H]); topBar(page); let y = H - M;
+  const ensure = (h: number) => { if (y - h < M + 20) { page = pdf.addPage([W, H]); topBar(page); y = H - M; } };
   const text = (s: string, x: number, size: number, f = reg, color = ink) => page.drawText(clean(s), { x, y, size, font: f, color });
   const para = (s: string, size: number, f = reg, color = ink, indent = 0, gap = 4) => {
     for (const l of wrap(s, f, size, CW - indent)) { ensure(size + 3); y -= size + 3; text(l, M + indent, size, f, color); }
     y -= gap;
   };
 
-  // Header
-  y -= 20; text(doc.brand, M, 20, bold, accent);
+  // Header: logo on the left, proposal and customer on the right
+  let logoH = 0;
+  if (doc.logo && doc.logo.length < 60_000) {
+    try {
+      const img = await pdf.embedPng(Uint8Array.from(atob(doc.logo), c => c.charCodeAt(0)));
+      const lw = 180, lh = img.height * (lw / img.width); logoH = lh;
+      page.drawImage(img, { x: M, y: H - M - lh, width: lw, height: lh });
+    } catch { logoH = 0; }
+  }
+  if (logoH) y -= logoH; else { y -= 20; text(doc.brand, M, 20, bold, ink); }
   const right = [`Proposal #${number}`, doc.date, ...doc.customerLines];
   let ry = H - M - 12;
   for (const [i, l] of right.entries()) {
     const f = i === 0 ? bold : reg, s = clean(l).slice(0, 70);
     page.drawText(s, { x: W - M - f.widthOfTextAtSize(s, 10), y: ry, size: 10, font: f, color: i ? muted : ink }); ry -= 13;
   }
-  y -= 14; text(`${doc.company.legal} \u00b7 ${doc.company.address}`, M, 9, reg, muted);
-  y -= 12; text(`${doc.company.license} \u00b7 ${doc.company.phone} \u00b7 ${doc.company.email}`, M, 9, reg, muted);
+  y -= 16; text(`${doc.company.legal} | ${doc.company.address}`, M, 9, reg, muted);
+  y -= 12; text(`${doc.company.license} | ${doc.company.phone} | ${doc.company.email}`, M, 9, reg, muted);
   y = Math.min(y, ry) - 14;
-  page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1, color: accent }); y -= 8;
+  page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 2, color: green }); y -= 8;
 
   for (let bi = 0; bi < doc.blocks.length; bi++) {
     const b = doc.blocks[bi];
@@ -112,8 +122,15 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
         }
         y = top - size - 34; break;
       }
-      case 'h': ensure(40); y -= 10; para(b.text, 13, bold, accent, 0, 2); break;
-      case 'sub': ensure(30); y -= 4; para(b.text, 11, bold); break;
+      case 'h': {
+        ensure(44); y -= 14; para(b.text.toUpperCase(), 11.5, bold, ink, 0, 0);
+        y -= 4; page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.5, color: green }); y -= 6; break;
+      }
+      case 'sub': {
+        ensure(30); y -= 6; page.drawRectangle({ x: M, y: y - 13, width: 3, height: 12, color: green });
+        for (const l of wrap(b.text, bold, 11, CW - 10)) { ensure(14); y -= 14; text(l, M + 9, 11, bold, ink); }
+        y -= 3; break;
+      }
       case 'p': para(b.text, 10); break;
       case 'small': para(b.text, 8.5, reg, muted); break;
       case 'li': {
@@ -122,8 +139,10 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
         y -= 3; break;
       }
       case 'row': {
-        ensure(16); y -= 15; const f = b.bold ? bold : reg, size = b.bold ? 12 : 10, r = clean(b.right ?? '');
-        text(b.text, M + CW / 2, size, f); page.drawText(r, { x: W - M - f.widthOfTextAtSize(r, size), y, size, font: f, color: ink });
+        ensure(18); y -= b.bold ? 19 : 15; const f = b.bold ? bold : reg, size = b.bold ? 12 : 10, r = clean(b.right ?? '');
+        const rx = M + CW * 0.3;
+        if (b.bold) page.drawRectangle({ x: rx - 8, y: y - 6, width: W - M - rx + 12, height: 20, color: greenTint, borderColor: green, borderWidth: 0.75 });
+        text(b.text, rx, size, f); page.drawText(r, { x: W - M - f.widthOfTextAtSize(r, size) - (b.bold ? 2 : 0), y, size, font: f, color: ink });
         break;
       }
     }
@@ -138,7 +157,8 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
     }
   } else {
     // Signatures
-    ensure(170); y -= 16; para('Accept and sign', 13, bold, accent, 0, 6);
+    ensure(170); y -= 16; para('ACCEPTANCE', 11.5, bold, ink, 0, 0);
+    y -= 4; page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.5, color: green }); y -= 10;
     const when = new Date(signedAt).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'long', timeStyle: 'short' }) + ' ET';
     const boxW = (CW - 20) / 2, boxH = 70, top = y;
     for (const [i, [label, png, name]] of ([['Customer', sigs.customer, names.customer], ['Talent representative', sigs.rep, names.rep]] as const).entries()) {
@@ -154,8 +174,10 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
     y = top - boxH - 40;
   }
   const pages = pdf.getPages();
-  pages.forEach((p, i) => p.drawText(clean(`${doc.brand} \u00b7 Proposal #${number} \u00b7 Page ${i + 1} of ${pages.length}`),
-    { x: M, y: 28, size: 8, font: reg, color: muted }));
+  pages.forEach((p, i) => {
+    p.drawLine({ start: { x: M, y: 40 }, end: { x: W - M, y: 40 }, thickness: 0.75, color: green });
+    p.drawText(clean(`${doc.brand} | Proposal #${number} | Page ${i + 1} of ${pages.length}`), { x: M, y: 28, size: 8, font: reg, color: muted });
+  });
   return await pdf.save();
 }
 

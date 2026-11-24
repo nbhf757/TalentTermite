@@ -105,6 +105,7 @@ export default function CustomerSign({ token }: { token: string }) {
         )}
         {view.state === 'open' && (<>
           <section className="card">
+            {view.doc.logo && <img className="prop-logo" src={`data:image/png;base64,${view.doc.logo}`} alt={view.doc.brand} />}
             <h3>Proposal #{view.number}</h3>
             <p className="small muted">{view.doc.customerLines.join(' · ')}<br />Prepared by {view.rep_name} · {view.doc.date}</p>
           </section>

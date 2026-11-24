@@ -10,6 +10,7 @@ import type { Work } from './WorkScreen';
 import { commentsMissing, type Answers } from '../lib/inspection';
 import { encapsulationIncludes, isEncapsulation } from '../lib/variants';
 import { FINANCING_QR } from '../lib/financingQr';
+import { LOGOS } from '../lib/logos';
 import { usePortalUrl } from '../lib/portal';
 
 export type { PaymentMethod };
@@ -46,8 +47,8 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
     <div className="screen proposal">
       <header className="prop-head card">
         <div>
-          <div className="prop-brand">{BRANDS[brand]}</div>
-          <div className="muted small">{COMPANY.address} · {COMPANY.license}</div>
+          <img className="prop-logo" src={`data:image/png;base64,${LOGOS[brand]}`} alt={BRANDS[brand]} />
+          <div className="muted small">{COMPANY.address} | {COMPANY.license}</div>
         </div>
         <div className="prop-meta small">
           <div>Prepared for <strong>{customer.first_name} {customer.last_name}</strong></div>
@@ -56,18 +57,18 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
         </div>
       </header>
 
-      <section className="card">
+      <section className="card prop-sec">
         <p>{INTRO}</p>
         {suggestions.length > 0 && (<>
-          <h3>What we found</h3>
+          <h3>Inspection Findings</h3>
           <ul>{suggestions.map(s => <li key={s.point}>{s.reason}{s.note ? `: ${s.note.toLowerCase()}` : ''}</li>)}</ul>
         </>)}
         {comments && <p className="muted">{comments}</p>}
         {totals.perimeterLf > 0 && <p className="muted small">Measured: {totals.exteriorLf} lf exterior perimeter, {totals.perimeterLf} lf foundation wall, {totals.interiorSf} sq ft crawlspace{totals.atticSf ? `, ${totals.atticSf} sq ft attic` : ''}.</p>}
       </section>
 
-      <section className="card">
-        <h3>Your recommended plan</h3>
+      <section className="card prop-sec">
+        <h3>Recommended Solutions</h3>
         {packages.map(p => (
           <div key={p.key} className="pkg">
             <div className="pkg-head">
@@ -83,7 +84,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
                 </li>
               ))}
             </ul>
-            {p.warranties.length > 0 && <div className="pkg-warranty small">Includes: {p.warranties.join(' · ')}</div>}
+            {p.warranties.length > 0 && <div className="pkg-warranty small">Includes: {p.warranties.join(' | ')}</div>}
           </div>
         ))}
         <div className="summary">
@@ -96,8 +97,8 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
         </div>
       </section>
 
-      <section className="card">
-        <h3>Your protection</h3>
+      <section className="card prop-sec">
+        <h3>Warranty and Protection</h3>
         <ul>
           <li>{WARRANTY.workmanship}</li>
           {hasAprilaire && <li>{WARRANTY.aprilaire}</li>}
@@ -106,7 +107,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
         {NOTICES.map(n => <p key={n} className="notice">{n}</p>)}
       </section>
 
-      <section className="card">
+      <section className="card prop-sec">
         <h3>Payment</h3>
         <div className="chips">
           {METHODS.map(([m, label]) => (
@@ -129,13 +130,13 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
         {signoff.method === 'card' && <p className="small muted">After signing, the card goes into your Talent customer portal (FieldRoutes' secure site). Talent never sees or stores the card number.</p>}
       </section>
 
-      <section className="card">
-        <h3>Terms <span className="draft-tag">DRAFT wording, needs approval</span></h3>
+      <section className="card prop-sec">
+        <h3>Terms and Conditions <span className="draft-tag">DRAFT wording, needs approval</span></h3>
         {terms.map(t => <p key={t.title} className="small"><strong>{t.title}.</strong> {t.text}</p>)}
       </section>
 
-      <section className="card">
-        <h3>Accept and sign</h3>
+      <section className="card prop-sec">
+        <h3>Acceptance</h3>
         {!canSign && <ul className="warn small">{blockers.map(b => <li key={b}>{b}</li>)}</ul>}
         {canSign && !signed && (<>
           <SignaturePad label={`Customer: ${customer.first_name} ${customer.last_name}`} value={signoff.customerSig} onChange={v => set({ customerSig: v })} />
