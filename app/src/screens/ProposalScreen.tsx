@@ -63,7 +63,10 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
           <h3>Inspection Findings</h3>
           <ul>{suggestions.map(s => <li key={s.point}>{s.reason}{s.note ? `: ${s.note.toLowerCase()}` : ''}</li>)}</ul>
         </>)}
-        {comments && <p className="muted">{comments}</p>}
+        {comments.trim() && (<>
+          <h3>Inspector's Notes</h3>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{comments.trim()}</p>
+        </>)}
         {totals.perimeterLf > 0 && <p className="muted small">Measured: {totals.exteriorLf} lf exterior perimeter, {totals.perimeterLf} lf foundation wall, {totals.interiorSf} sq ft crawlspace{totals.atticSf ? `, ${totals.atticSf} sq ft attic` : ''}.</p>}
       </section>
 

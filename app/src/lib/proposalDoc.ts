@@ -85,7 +85,7 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
     b.push({ kind: 'h', text: 'Inspection Findings' });
     for (const s of suggestions) b.push({ kind: 'li', text: `${s.reason}${s.note ? `: ${s.note.toLowerCase()}` : ''}` });
   }
-  if (comments.trim()) b.push({ kind: 'p', text: comments.trim() });
+  if (comments.trim()) { b.push({ kind: 'h', text: "Inspector's Notes" }); b.push({ kind: 'p', text: comments.trim() }); }
   if (totals.perimeterLf > 0) {
     b.push({ kind: 'small', text: `Measured: ${totals.exteriorLf} lf exterior perimeter, ${totals.perimeterLf} lf foundation wall, ${totals.interiorSf} sq ft crawlspace${totals.atticSf ? `, ${totals.atticSf} sq ft attic` : ''}.` });
   }

@@ -51,8 +51,8 @@ export default function InspectionScreen({ answers, onChange, comments, onCommen
           {s.points.map(p => <PointRow key={p.key} p={p} answers={answers} set={set} />)}
         </section>
       ))}
-      <label className="block">Other comments (optional)
-        <textarea rows={3} value={comments} onChange={e => onComments(e.target.value)} placeholder="Anything else the customer should know" />
+      <label className="block"><strong>Inspector's notes</strong> (optional, shown on the proposal under "Inspector's Notes")
+        <textarea rows={6} value={comments} onChange={e => onComments(e.target.value)} placeholder="In your own words: what you saw, what worries you, what you'd tell the homeowner" />
       </label>
     </div>
   );
