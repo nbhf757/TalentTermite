@@ -15,6 +15,7 @@ import { buildSubmission, submitProposal } from './lib/submit';
 import PriceEditor from './screens/PriceEditor';
 import OpenProposals from './screens/OpenProposals';
 import MaterialsEditor from './screens/MaterialsEditor';
+import JobsScreen from './screens/JobsScreen';
 import type { OpenRow } from './lib/openProposals';
 import './App.css';
 
@@ -42,13 +43,15 @@ export default function App() {
   const [signoff, setSignoff] = useState<Signoff>(init.signoff);
   const session = useSession();
   const [isAdmin, setIsAdmin] = useState(false);
+  const [canSeeJobs, setCanSeeJobs] = useState(false);
+  const [showJobs, setShowJobs] = useState(false);
   const [editingPrices, setEditingPrices] = useState(false);
   const [showOpen, setShowOpen] = useState(false);
   const [editingMaterials, setEditingMaterials] = useState(false);
   useEffect(() => {
-    if (!session || !supabase) { setIsAdmin(false); return; }
+    if (!session || !supabase) { setIsAdmin(false); setCanSeeJobs(false); return; }
     supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle()
-      .then(({ data }) => setIsAdmin(data?.role === 'admin'));
+      .then(({ data }) => { setIsAdmin(data?.role === 'admin'); setCanSeeJobs(['admin', 'manager', 'office'].includes(data?.role ?? '')); });
   }, [session]);
 
   useEffect(() => {
@@ -64,7 +67,7 @@ export default function App() {
     if (!window.confirm(unsent
       ? 'This proposal has NOT been saved to the office. Clearing it loses it. Start a new proposal anyway? (Use "Save, not signed yet" on the Proposal step to keep it.)'
       : 'Start a new proposal? The current one will be cleared from this device.')) return;
-    clearDraft(); load(freshDraft());
+    clearDraft(); load(freshDraft()); setShowJobs(false);
   };
   // Reopen a saved, unsigned proposal so the customer can sign it. Saving or signing updates the same proposal.
   const reopen = (r: OpenRow) => {
@@ -141,12 +144,14 @@ export default function App() {
         <span className="sub">Inspection &amp; Proposal</span>
         <span className="top-actions">
           <button className="top-btn" onClick={startNew}>New</button>
-          <button className="top-btn" onClick={() => { setEditingPrices(false); setEditingMaterials(false); setShowOpen(!showOpen); }}>Open</button>
-          {isAdmin && <button className="top-btn" onClick={() => { setShowOpen(false); setEditingMaterials(false); setEditingPrices(true); }}>Prices</button>}
+          <button className="top-btn" onClick={() => { setEditingPrices(false); setEditingMaterials(false); setShowJobs(false); setShowOpen(!showOpen); }}>Open</button>
+          {canSeeJobs && <button className="top-btn" onClick={() => { setEditingPrices(false); setEditingMaterials(false); setShowOpen(false); setShowJobs(!showJobs); }}>Jobs</button>}
+          {isAdmin && <button className="top-btn" onClick={() => { setShowOpen(false); setShowJobs(false); setEditingMaterials(false); setEditingPrices(true); }}>Prices</button>}
           <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
         </span>
       </header>
-      {showOpen ? <main><OpenProposals onOpen={reopen} onClose={() => setShowOpen(false)} /></main>
+      {showJobs ? <main><JobsScreen onClose={() => setShowJobs(false)} /></main>
+      : showOpen ? <main><OpenProposals onOpen={reopen} onClose={() => setShowOpen(false)} /></main>
       : editingMaterials ? <main><MaterialsEditor onClose={() => setEditingMaterials(false)} /></main>
       : editingPrices ? <main><PriceEditor onClose={() => { setEditingPrices(false); loadPriceBook().then(setBook); }}
           onMaterials={() => { setEditingPrices(false); setEditingMaterials(true); }} /></main> : <>

@@ -1,6 +1,8 @@
 // Materials and recipes for the bill of materials (admins only; RLS allows writes for admins).
 // A recipe says how much of each material one unit of a price item uses, plus any per-job amount.
 // Seeded recipes start as DRAFT; ticking "Confirmed" tells the office the quantities are right.
+// Each item also has a labor estimate in person-hours and any outside cost (electrician, dumpster). Together with
+// material costs these give every proposal an estimated margin (Jobs screen, admins only). John owns the hour estimates.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
@@ -10,6 +12,9 @@ type RecipeRow = { material_id: string; qty_per_unit: string; fixed_qty: string 
 type Recipes = Record<string, { rows: RecipeRow[]; draft: boolean }>;
 const UNIT: Record<string, string> = { each: 'each', lf: 'lf', sf: 'sq ft', hour: 'hour', lump: 'job' };
 const n = (s: string) => (s.trim() === '' ? 0 : Number(s));
+type Est = { per_unit: string; fixed: string; other: string; note: string; draft: boolean };
+type Settings = { labor_cost_per_person_hour: string; material_tax_pct: string; margin_flag_pct: string };
+const blankEst: Est = { per_unit: '0', fixed: '0', other: '', note: '', draft: true };
 
 export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
   const [mats, setMats] = useState<Material[]>([]);
@@ -20,14 +25,20 @@ export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
   const [msg, setMsg] = useState('');
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ests, setEsts] = useState<Record<string, Est>>({});
+  const [estDirty, setEstDirty] = useState<Set<string>>(new Set());
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [settingsDirty, setSettingsDirty] = useState(false);
 
   const load = async () => {
-    const [m, i, r] = await Promise.all([
+    const [m, i, r, e, st] = await Promise.all([
       supabase!.from('materials').select('id,name,unit,unit_cost,supplier,active,sort_order').order('sort_order'),
-      supabase!.from('price_items').select('id,section,name,unit').eq('active', true).neq('section', 'recurring').order('section').order('sort_order'),
+      supabase!.from('price_items').select('id,section,name,unit').eq('active', true).order('section').order('sort_order'),
       supabase!.from('price_item_recipe').select('price_item_id,material_id,qty_per_unit,fixed_qty,draft'),
+      supabase!.from('price_item_estimate').select('price_item_id,person_hours_per_unit,person_hours_fixed,other_cost_per_unit,other_cost_note,draft'),
+      supabase!.from('cost_settings').select('labor_cost_per_person_hour,material_tax_pct,margin_flag_pct').maybeSingle(),
     ]);
-    const err = m.error ?? i.error ?? r.error;
+    const err = m.error ?? i.error ?? r.error ?? e.error ?? st.error;
     if (err) { setMsg(err.message); return; }
     setMats(m.data as Material[]); setItems(i.data as Item[]);
     const rec: Recipes = {};
@@ -37,6 +48,14 @@ export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
       e.draft = e.draft || x.draft;
     }
     setRecipes(rec); setDirty(new Set()); setMatEdits({});
+    const es: Record<string, Est> = {};
+    for (const x of (e.data ?? []) as { price_item_id: string; person_hours_per_unit: number; person_hours_fixed: number; other_cost_per_unit: number | null; other_cost_note: string | null; draft: boolean }[])
+      es[x.price_item_id] = { per_unit: String(Number(x.person_hours_per_unit)), fixed: String(Number(x.person_hours_fixed)),
+        other: x.other_cost_per_unit == null ? '' : String(Number(x.other_cost_per_unit)), note: x.other_cost_note ?? '', draft: x.draft };
+    setEsts(es); setEstDirty(new Set());
+    const sd = st.data as Record<string, number> | null;
+    setSettings(sd ? { labor_cost_per_person_hour: String(Number(sd.labor_cost_per_person_hour)), material_tax_pct: String(Number(sd.material_tax_pct)), margin_flag_pct: String(Number(sd.margin_flag_pct)) } : null);
+    setSettingsDirty(false);
   };
   useEffect(() => { load(); }, []);
 
@@ -46,7 +65,8 @@ export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
   const setRecipe = (id: string, f: (r: { rows: RecipeRow[]; draft: boolean }) => { rows: RecipeRow[]; draft: boolean }) => {
     setRecipes(r => ({ ...r, [id]: f(r[id] ?? { rows: [], draft: true }) })); touch(id);
   };
-  const changes = Object.keys(matEdits).length + dirty.size;
+  const setEst = (id: string, patch: Partial<Est>) => { setEsts(e => ({ ...e, [id]: { ...(e[id] ?? blankEst), ...patch } })); setEstDirty(d => new Set(d).add(id)); };
+  const changes = Object.keys(matEdits).length + dirty.size + estDirty.size + (settingsDirty ? 1 : 0);
 
   const save = async () => {
     setBusy(true); setMsg('');
@@ -76,7 +96,25 @@ export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
           if (ins.error) throw new Error(ins.error.message);
         }
       }
-      await load(); setMsg('Saved. The next signed job uses these amounts.');
+      const ests2 = [...estDirty].map(id => {
+        const x = ests[id] ?? blankEst, name = items.find(i => i.id === id)?.name;
+        const other = x.other.replace(/[$,]/g, '').trim();
+        if (!(n(x.per_unit) >= 0 && n(x.fixed) >= 0)) throw new Error(`${name}: hours must be numbers.`);
+        if (other !== '' && !(Number(other) >= 0)) throw new Error(`${name}: outside cost must be a number.`);
+        return { price_item_id: id, person_hours_per_unit: n(x.per_unit), person_hours_fixed: n(x.fixed),
+          other_cost_per_unit: other === '' ? null : Number(other), other_cost_note: x.note.trim() || null, draft: x.draft, updated_at: new Date().toISOString() };
+      });
+      if (ests2.length) {
+        const { error } = await supabase!.from('price_item_estimate').upsert(ests2);
+        if (error) throw new Error(error.message);
+      }
+      if (settingsDirty && settings) {
+        const v = { labor_cost_per_person_hour: Number(settings.labor_cost_per_person_hour), material_tax_pct: Number(settings.material_tax_pct), margin_flag_pct: Number(settings.margin_flag_pct) };
+        if (!Object.values(v).every(x => x >= 0)) throw new Error('Cost settings must be numbers.');
+        const { error } = await supabase!.from('cost_settings').update({ ...v, updated_at: new Date().toISOString() }).eq('id', true);
+        if (error) throw new Error(error.message);
+      }
+      await load(); setMsg('Saved. Materials lists and job margin estimates use these now.');
     } catch (e) { setMsg(`Not saved: ${(e as Error).message}`); }
     setBusy(false);
   };
@@ -95,7 +133,7 @@ export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
   return (
     <div className="screen">
       <div className="row-between">
-        <h2 style={{ margin: 0 }}>Materials</h2>
+        <h2 style={{ margin: 0 }}>Materials and labor</h2>
         <button onClick={() => { if (!changes || confirm('Discard unsaved changes?')) onClose(); }}>Done</button>
       </div>
       <p className="muted small">
@@ -103,16 +141,28 @@ export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
         {drafts > 0 && <> <strong className="warn-text">{drafts} item{drafts === 1 ? ' still has' : 's still have'} DRAFT amounts.</strong> Check them and tick Confirmed.</>}
       </p>
 
+      {settings && (
+        <section className="card">
+          <h3>Job cost settings</h3>
+          <p className="muted small">Used for the estimated margin on the Jobs screen. Only admins see costs.</p>
+          <div className="labor-row small" style={{ borderTop: 0 }}>
+            <label>Labor $ per person-hour<input inputMode="decimal" value={settings.labor_cost_per_person_hour} onChange={e => { setSettings({ ...settings, labor_cost_per_person_hour: e.target.value }); setSettingsDirty(true); }} /></label>
+            <label>Sales tax on materials %<input inputMode="decimal" value={settings.material_tax_pct} onChange={e => { setSettings({ ...settings, material_tax_pct: e.target.value }); setSettingsDirty(true); }} /></label>
+            <label>Flag margin under %<input inputMode="decimal" value={settings.margin_flag_pct} onChange={e => { setSettings({ ...settings, margin_flag_pct: e.target.value }); setSettingsDirty(true); }} /></label>
+          </div>
+        </section>
+      )}
+
       <section className="card">
-        <h3>What one unit of each item uses</h3>
+        <h3>What one unit of each item takes</h3>
         <input placeholder="Find an item" value={filter} onChange={e => setFilter(e.target.value)} style={{ width: '100%', marginBottom: 8 }} />
         {shown.map(i => {
           const r = recipes[i.id];
           return (
-            <details key={i.id} className={`recipe${dirty.has(i.id) ? ' dirty' : ''}`}>
+            <details key={i.id} className={`recipe${dirty.has(i.id) || estDirty.has(i.id) ? ' dirty' : ''}`}>
               <summary>
                 <strong>{i.name}</strong>{' '}
-                <span className="small muted">{r?.rows.length ? `${r.rows.length} material${r.rows.length === 1 ? '' : 's'}` : 'no materials'}</span>
+                <span className="small muted">{r?.rows.length ? `${r.rows.length} material${r.rows.length === 1 ? '' : 's'}` : 'no materials'}{ests[i.id] ? `, ${Number(ests[i.id].per_unit) || 0} hr per ${UNIT[i.unit] ?? i.unit}` : ', no hours'}</span>
                 {r?.draft && <span className="draft-tag">DRAFT</span>}
               </summary>
               {(r?.rows ?? []).map((x, k) => (
@@ -135,6 +185,16 @@ export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
                 <button onClick={() => setRecipe(i.id, o => ({ ...o, rows: [...o.rows, { material_id: '', qty_per_unit: '0', fixed_qty: '0' }] }))}>Add material</button>
                 <label><input type="checkbox" checked={!!r && !r.draft} onChange={e => setRecipe(i.id, o => ({ ...o, draft: !e.target.checked }))} /> Confirmed</label>
               </div>
+              {(() => { const x = ests[i.id] ?? blankEst; return (
+                <div className="labor-row small">
+                  <strong style={{ flexBasis: '100%' }}>Labor (person-hours){x.draft && <span className="draft-tag">DRAFT</span>}</strong>
+                  <label>per {UNIT[i.unit] ?? i.unit}<input inputMode="decimal" value={x.per_unit} onChange={e => setEst(i.id, { per_unit: e.target.value })} /></label>
+                  <label>per job<input inputMode="decimal" value={x.fixed} onChange={e => setEst(i.id, { fixed: e.target.value })} /></label>
+                  <label>outside $ per {UNIT[i.unit] ?? i.unit}<input inputMode="decimal" placeholder="none" value={x.other} onChange={e => setEst(i.id, { other: e.target.value })} /></label>
+                  <label>for<input className="note" placeholder="e.g. electrician" value={x.note} onChange={e => setEst(i.id, { note: e.target.value })} /></label>
+                  <label><input type="checkbox" checked={!x.draft} onChange={e => setEst(i.id, { draft: !e.target.checked })} /> Confirmed</label>
+                </div>
+              ); })()}
             </details>
           );
         })}
