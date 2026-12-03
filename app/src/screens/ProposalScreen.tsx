@@ -4,7 +4,8 @@ import type { Suggestion } from '../lib/suggestions';
 import { COMPANY, FINANCING, INTRO, NOTICES, WARRANTY } from '../lib/terms';
 import SignaturePad from '../components/SignaturePad';
 import PortalSteps from '../components/PortalSteps';
-import { INTERVAL, METHOD_LABEL, ONGOING_LABEL, money as $, packagePriceText, proposalView, recurringNote, totalLabel, type PaymentMethod } from '../lib/proposalDoc';
+import { INTERVAL, METHOD_LABEL, ONGOING_LABEL, money as $, declinedText, packagePriceText, proposalView, recurringNote, totalLabel, type PaymentMethod } from '../lib/proposalDoc';
+import { defaultPackaging, type PackageKey } from '../lib/packages';
 import { BRANDS, customerReady, type Brand, type Customer } from './CustomerScreen';
 import type { Work } from './WorkScreen';
 import { commentsMissing, type Answers } from '../lib/inspection';
@@ -27,11 +28,20 @@ export const emptySignoff = (): Signoff => ({ method: '', customerSig: null, rep
 
 const METHODS = Object.entries(METHOD_LABEL) as [Exclude<PaymentMethod, ''>, string][];
 
-export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned }: {
+export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned, onWork }: {
   brand: Brand; customer: Customer; book: PriceBook; totals: Totals; work: Work; suggestions: Suggestion[]; answers: Answers;
   comments: string; signoff: Signoff; onSignoff: (s: Signoff) => void; onRetry: () => void; onSaveUnsigned: (emailToSign?: boolean) => void;
+  onWork: (w: Work) => void;
 }) {
-  const { packaging, packages, quote: q, down, problems, ongoing, hasAprilaire, terms } = proposalView({ book, totals, work });
+  const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms } = proposalView({ book, totals, work });
+  // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
+  const canChoose = allPackages.length > 1;
+  const isOut = (k: PackageKey) => declined.some(p => p.key === k);
+  const toggle = (k: PackageKey) => {
+    const pk = work.packaging ?? defaultPackaging();
+    const cur = pk.declined ?? [];
+    onWork({ ...work, packaging: { ...pk, declined: cur.includes(k) ? cur.filter(x => x !== k) : [...cur, k] } });
+  };
   const portal = usePortalUrl();
   const blockers = [...problems];
   if (!customerReady(customer)) blockers.unshift('Finish the customer details.');
@@ -72,10 +82,12 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
 
       <section className="card prop-sec">
         <h3>Recommended Solutions</h3>
-        {packages.map(p => (
-          <div key={p.key} className="pkg">
+        {canChoose && !signed && <p className="small muted">Want to start with part of the plan? Uncheck a package to leave it out for now.</p>}
+        {allPackages.map(p => (
+          <div key={p.key} className={isOut(p.key) ? 'pkg pkg-out' : 'pkg'}>
             <div className="pkg-head">
-              <span className="pkg-title">{p.name}</span>
+              {canChoose && <label className="check pkg-pick"><input type="checkbox" disabled={signed} checked={!isOut(p.key)} onChange={() => toggle(p.key)} aria-label={`Include ${p.name}`} /></label>}
+              <span className="pkg-title">{p.name}{isOut(p.key) && <span className="muted small"> (not included)</span>}</span>
               {packaging.showPackagePrices && <span className="pkg-price">{packagePriceText(p)}</span>}
             </div>
             <div className="muted small">{p.pitch}</div>
@@ -97,6 +109,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
           {Object.entries(ongoing).map(([k, v]) => <div key={k} className="sum-row muted"><span>{ONGOING_LABEL}</span><span>{$(v)} {INTERVAL[k]}</span></div>)}
           {down.amount > 0 && <div className="sum-row"><span>Down payment ({down.pct}%)</span><span>{$(down.amount)}</span></div>}
           {down.amount > 0 && <div className="sum-row"><span>Balance at completion</span><span>{$(down.balance)}</span></div>}
+          {declined.length > 0 && <p className="small muted">{declinedText(declined.map(p => p.name))}</p>}
         </div>
       </section>
 

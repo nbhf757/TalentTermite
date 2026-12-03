@@ -3,7 +3,7 @@
 import PortalSteps from '../components/PortalSteps';
 import { useEffect, useState } from 'react';
 import SignaturePad from '../components/SignaturePad';
-import { METHOD_LABEL, type DocBlock, type PaymentMethod, type ProposalDoc } from '../lib/proposalDoc';
+import { METHOD_LABEL, chosenBlocks, type DocBlock, type PaymentMethod, type ProposalDoc } from '../lib/proposalDoc';
 import { supabase } from '../lib/supabase';
 
 type View =
@@ -25,10 +25,19 @@ async function call(body: Record<string, unknown>) {
 
 const METHODS = Object.entries(METHOD_LABEL) as [Exclude<PaymentMethod, ''>, string][];
 
-function Block({ b }: { b: DocBlock }) {
+type Pick = { declined: string[]; toggle: (k: string) => void } | null;
+
+function Block({ b, pick }: { b: DocBlock; pick?: Pick }) {
   switch (b.kind) {
     case 'h': return <h3>{b.text}</h3>;
-    case 'sub': return <h4 style={{ margin: '10px 0 4px' }}>{b.text}</h4>;
+    case 'sub': {
+      if (!pick || !b.pkg) return <h4 style={{ margin: '10px 0 4px' }}>{b.text}</h4>;
+      const out = pick.declined.includes(b.pkg);
+      return <label className="check" style={{ margin: '10px 0 4px', gap: 8, opacity: out ? 0.55 : 1 }}>
+        <input type="checkbox" style={{ width: 22, height: 22 }} checked={!out} onChange={() => pick.toggle(b.pkg!)} />
+        <strong style={{ fontSize: 16, color: 'var(--ink)' }}>{b.text}</strong>{out && <span className="small muted">&nbsp;(not included)</span>}
+      </label>;
+    }
     case 'p': return <p>{b.text}</p>;
     case 'small': return <p className="small muted">{b.text}</p>;
     case 'li': return <li>{b.text}</li>;
@@ -38,15 +47,15 @@ function Block({ b }: { b: DocBlock }) {
 }
 
 /** Groups the blocks into cards at each heading, and runs of QR codes into one row. */
-function DocView({ doc }: { doc: ProposalDoc }) {
+function DocView({ doc, pick }: { doc: ProposalDoc; pick?: Pick }) {
   const groups: DocBlock[][] = [];
-  for (const b of doc.blocks) { if (b.kind === 'h' || !groups.length) groups.push([]); groups[groups.length - 1].push(b); }
+  for (const b of chosenBlocks(doc, pick?.declined ?? [])) { if (b.kind === 'h' || !groups.length) groups.push([]); groups[groups.length - 1].push(b); }
   return <>{groups.map((g, gi) => {
     const out: React.ReactNode[] = [];
     for (let i = 0; i < g.length; i++) {
       if (g[i].kind === 'qr') { const run: DocBlock[] = []; while (g[i]?.kind === 'qr') run.push(g[i++]); i--; out.push(<div key={i} className="qr-row">{run.map((b, k) => <Block key={k} b={b} />)}</div>); }
       else if (g[i].kind === 'li') { const run: DocBlock[] = []; while (g[i]?.kind === 'li') run.push(g[i++]); i--; out.push(<ul key={i}>{run.map((b, k) => <Block key={k} b={b} />)}</ul>); }
-      else out.push(<Block key={i} b={g[i]} />);
+      else out.push(<Block key={i} b={g[i]} pick={pick} />);
     }
     return <section key={gi} className="card">{out}</section>;
   })}</>;
@@ -60,6 +69,7 @@ export default function CustomerSign({ token }: { token: string }) {
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [declined, setDeclined] = useState<string[]>([]);
 
   const load = () => {
     setView({ state: 'loading' }); setMsg('');
@@ -74,7 +84,7 @@ export default function CustomerSign({ token }: { token: string }) {
     if (view.state !== 'open') return;
     setBusy(true); setMsg('');
     try {
-      const d = await call({ action: 'sign', token, updated_at: view.updated_at, name, signature: sig, method, agree });
+      const d = await call({ action: 'sign', token, updated_at: view.updated_at, name, signature: sig, method, agree, declined });
       setView({ state: 'signed', ...d });
       window.scrollTo(0, 0);
     } catch (e) {
@@ -109,7 +119,8 @@ export default function CustomerSign({ token }: { token: string }) {
             <h3>Proposal #{view.number}</h3>
             <p className="small muted">{view.doc.customerLines.join(' · ')}<br />Prepared by {view.rep_name} · {view.doc.date}</p>
           </section>
-          <DocView doc={view.doc} />
+          {view.doc.choice && <p className="small muted">Want to start with part of the plan? Uncheck a package to leave it out for now. The total updates.</p>}
+          <DocView doc={view.doc} pick={view.doc.choice ? { declined, toggle: k => setDeclined(d => d.includes(k) ? d.filter(x => x !== k) : [...d, k]) } : null} />
           <section className="card">
             <h3>How would you like to pay?</h3>
             <div className="chips">
@@ -127,7 +138,8 @@ export default function CustomerSign({ token }: { token: string }) {
               I have read this proposal and its terms, I accept it, and I agree that my electronic signature is the same as signing on paper.
             </label>
             {msg && <p className="warn small">{msg}</p>}
-            <button className="primary wide" disabled={busy || !method || !sig || !agree || name.trim().length < 3} onClick={sign}>{busy ? 'Saving…' : 'Accept and sign'}</button>
+            {view.doc.choice && declined.length >= view.doc.choice.packages.length && <p className="warn small">Keep at least one package to sign.</p>}
+            <button className="primary wide" disabled={busy || !method || !sig || !agree || name.trim().length < 3 || (!!view.doc.choice && declined.length >= view.doc.choice.packages.length)} onClick={sign}>{busy ? 'Saving…' : 'Accept and sign'}</button>
             {!method && <p className="small muted">Choose how you would like to pay first.</p>}
           </section>
           <p className="muted small center">Questions? Call us at {view.doc.company.phone} | {view.doc.company.email}</p>

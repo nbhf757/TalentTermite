@@ -230,7 +230,7 @@ export default function App() {
         )}
         {shownStep === 'Proposal' && (
           <ProposalScreen brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
-            comments={comments} signoff={signoff} onSignoff={setSignoff} onRetry={trySend} onSaveUnsigned={saveUnsigned} />
+            comments={comments} signoff={signoff} onSignoff={setSignoff} onRetry={trySend} onSaveUnsigned={saveUnsigned} onWork={setWork} />
         )}
       </main>
       </>}

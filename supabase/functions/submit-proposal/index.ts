@@ -9,6 +9,7 @@
 // (APP_URL/?sign=<token>, 30 days). The customer page calls this function with { action: 'view' | 'sign', token }.
 // Those two actions need no login (the token is the key); everything else needs a signed-in Talent user.
 // Deployed with verify_jwt off for that reason: the rep path checks the user's JWT itself below.
+import { chosenBlocks, choiceTotals, type Block, type Choice } from './choice.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
@@ -20,9 +21,8 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'li' | 'row' | 'qr'; text: string; right?: string; bold?: boolean; png?: string };
 type Doc = {
-  brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string;
+  brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string; choice?: Choice;
   company: { legal: string; address: string; license: string; phone: string; email: string };
 };
 type Payload = {
@@ -390,7 +390,8 @@ async function writeBack(db: Db, id: string, number: number, frCustomerId: strin
     const money = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
     const pay = p.payment_method.startsWith('finance') ? 'Regions Bank financing - approval needed before scheduling' : p.payment_method === 'card' ? 'card - customer adds it in the FieldRoutes portal; call if it is not on file' : (p.payment_method || 'not chosen');
     const text = `SOLD - schedule proposal #${number} (${p.doc.brand}). Total ${money(p.quote.total)}` +
-      (p.quote.down_amount > 0 ? `, ${money(p.quote.down_amount)} down` : '') + `. Payment: ${pay}. Rep: ${repName}. Signed PDF is in Documents.`;
+      (p.quote.down_amount > 0 ? `, ${money(p.quote.down_amount)} down` : '') + `. Payment: ${pay}. Rep: ${repName}. Signed PDF is in Documents.` +
+      (p.doc.blocks.find(b => b.tag === 'declined')?.text.replace(/^Not included at this time \(customer's choice\)/, ' Customer left out for now') ?? '');
     const t = await frSoldTasks(db, id, frCustomerId, text);
     out.task_ids = t.ids; notes.push(...t.problems);
     if (t.ids.length) await db.from('proposals').update({ fr_task_ids: t.ids }).eq('id', id);
@@ -490,7 +491,7 @@ function withPayment(doc: Doc, method: Exclude<Payload['payment_method'], ''>): 
 const methodOf = (pm: string | null, plan: string | null): Payload['payment_method'] =>
   pm === 'financing' ? (plan === 'regions_5yr' ? 'finance_5yr' : 'finance_sac') : (pm === 'check_cash' || pm === 'card' ? pm : '');
 
-type PublicReq = { action: 'view' | 'sign'; token?: string; updated_at?: string; name?: string; signature?: string; method?: string; agree?: boolean };
+type PublicReq = { action: 'view' | 'sign'; token?: string; updated_at?: string; name?: string; signature?: string; method?: string; agree?: boolean; declined?: unknown };
 async function customerLink(db: Db, req: Request, b: PublicReq) {
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(b.token ?? '')) return json({ error: 'This link is not valid.' }, 404);
   type LinkRow = { id: string; number: number; status: string; doc: Doc; total: number; down_payment_amount: number | null; payment_method: string | null;
@@ -523,6 +524,14 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
   if (b.updated_at !== r.updated_at) return json({ error: 'This proposal was just updated. Reload the page to see the latest version, then sign.', reload: true }, 409);
   let sig: Uint8Array;
   try { sig = pngBytes(b.signature ?? ''); } catch { return json({ error: 'Please sign in the box.' }, 400); }
+  // Whole packages the customer left out (never single lines).
+  const declined = Array.isArray(b.declined) ? [...new Set(b.declined.map(String))] : [];
+  const choice = doc.choice;
+  if (declined.length && (!choice || declined.some(k => !choice.packages.some(p => p.key === k)))) return json({ error: 'This proposal was just updated. Reload the page.', reload: true }, 409);
+  if (choice && declined.length >= choice.packages.length) return json({ error: 'Keep at least one package to sign.' }, 400);
+  const kept = declined.length && choice ? choiceTotals(choice, declined) : null;
+  const outNames = choice ? choice.packages.filter(p => declined.includes(p.key)).map(p => p.name) : [];
+  const keptDoc: Doc = kept && choice ? { ...doc, blocks: chosenBlocks(doc.blocks, choice, declined), choice: undefined } : { ...doc, choice: undefined };
 
   // Claim it first so two taps (or the rep signing at the same time) can never make two signed copies.
   const signedAt = new Date().toISOString();
@@ -531,7 +540,7 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
     .eq('id', r.id).in('status', ['sent', 'viewed']).eq('updated_at', r.updated_at).select('id');
   if (!claimed?.length) return json({ error: 'This proposal was just updated or signed. Reload the page.', reload: true }, 409);
   try {
-    const signedDoc = withPayment(doc, method);
+    const signedDoc = withPayment(keptDoc, method);
     const names = { customer: name, rep: repName };
     const pdf = await renderPdf(signedDoc, r.number, { customer: sig, rep: null }, names, signedAt);
     const hash = await sha256(pdf), dir = `${r.number}`, up = store(db);
@@ -542,15 +551,25 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
       signed_at: signedAt, ip_address: ip, user_agent: req.headers.get('user-agent'), document_sha256: hash, signed_pdf_path: `${dir}/signed.pdf` }).throwOnError();
     await db.from('proposals').update({ signed_pdf_path: `${dir}/signed.pdf`, signed_pdf_sha256: hash, doc: signedDoc,
       payment_method: fin ? 'financing' : method, financing_plan: fin, updated_at: signedAt }).eq('id', r.id).throwOnError();
+    if (kept) {
+      // Saved lines and prices follow what the customer kept; the left-out packages stay in app_draft and in the note on the PDF.
+      await db.from('proposals').update({ subtotal: kept.subtotal, discount_amount: kept.discountAmount, total: kept.total,
+        down_payment_amount: kept.down.amount, down_payment_pct: kept.down.pct }).eq('id', r.id).throwOnError();
+      await db.from('proposal_lines').delete().eq('proposal_id', r.id).in('option_group', outNames).throwOnError();
+      const { error: ce } = await db.rpc('compute_proposal_costing', { pid: r.id });
+      if (ce) console.error('costing', ce.message);
+    }
     const { data: lines } = await db.from('proposal_lines').select('price_item_id, name, qty').eq('proposal_id', r.id) as unknown as { data: Record<string, unknown>[] | null };
-    const p: SoldInfo = { payment_method: method, doc: signedDoc, quote: { total: Number(r.total), down_amount: Number(r.down_payment_amount ?? 0) } };
+    const p: SoldInfo = { payment_method: method, doc: signedDoc, quote: kept ? { total: kept.total, down_amount: kept.down.amount } : { total: Number(r.total), down_amount: Number(r.down_payment_amount ?? 0) } };
     const done = await finishSigned(db, { id: r.id, number: r.number, pdf, frCustomerId: cust.fr_customer_id, email: cust.email, firstName: cust.first_name ?? '', names, p, lines: lines ?? [] });
     // Tell the rep and the office it was signed online.
     try {
       const { data: u } = await db.auth.admin.getUserById(r.rep_id);
       const to = [...new Set([u?.user?.email, Deno.env.get('MAIL_FROM')].filter((x): x is string => !!x))];
       if (to.length) await sendEmail({ to, fromName: 'Talent Proposals', subject: `SIGNED online - proposal #${r.number} (${names.customer})`,
-        html: `<p>${esc(names.customer)} signed proposal #${r.number} online. Payment: ${esc(METHOD_TEXT[method])}.</p><p>The signed PDF is attached and is in FieldRoutes.</p>`,
+        html: `<p>${esc(names.customer)} signed proposal #${r.number} online. Payment: ${esc(METHOD_TEXT[method])}.</p>` +
+          (outNames.length ? `<p><strong>Left out for now:</strong> ${esc(outNames.join(', '))}. New total ${esc(p.quote.total.toLocaleString('en-US', { style: 'currency', currency: 'USD' }))}. Worth a follow-up later.</p>` : '') +
+          `<p>The signed PDF is attached and is in FieldRoutes.</p>`,
         attachments: [{ filename: `proposal-${r.number}-signed.pdf`, content: b64(pdf) }] });
     } catch (e) { console.error('notify rep', (e as Error).message); }
     return json({ signed: true, number: r.number, emailed: done.emailed, card: method === 'card', portal_url: method === 'card' ? await portalUrl(db) : null, brand: doc.brand, phone });

@@ -35,6 +35,7 @@ export type Packaging = {
   moves: Record<string, PackageKey>;             // line key -> package, when the rep moves a line
   combineWater: boolean;                         // fold water management into moisture control
   showPackagePrices: boolean;                    // default: one total only
+  declined?: PackageKey[];                       // whole packages the customer chose to leave out (Nathan 2026-12-03)
 };
 export const defaultPackaging = (): Packaging => ({ names: {}, moves: {}, combineWater: true, showPackagePrices: false });
 

@@ -115,6 +115,11 @@ button.wide { width: 100%; padding: 12px; }
 .pkg { border-top: 1px solid var(--line); padding: 10px 0; }
 .pkg-head { display: flex; justify-content: space-between; gap: 12px; }
 .pkg-title { font-weight: 700; color: #3f6d10; font-size: 17px; }
+.pkg-out { opacity: .5; }
+.pkg-out .pkg-scope, .pkg-out .pkg-warranty { display: none; }
+.pkg-pick { display: inline-flex; margin-right: 8px; }
+.pkg-head .pkg-title { flex: 1; }
+.pkg-pick input { width: 22px; height: 22px; }
 .pkg-price { font-weight: 700; white-space: nowrap; }
 .pkg-scope { margin: 6px 0; padding-left: 20px; }
 .pkg-scope li { margin: 3px 0; }

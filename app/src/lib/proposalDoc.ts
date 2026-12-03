@@ -2,7 +2,7 @@
 // The server renders these blocks into the PDF the customer receives, so the PDF says what the screen said.
 import type { Totals } from './footprint';
 import type { PriceBook } from './priceBook';
-import { defaultQty, lineTotal, recurringSummary } from './pricing';
+import { DEPOSIT_PCT, DEPOSIT_THRESHOLD, defaultQty, downPayment, lineTotal, recurringSummary } from './pricing';
 import type { Suggestion } from './suggestions';
 import { COMPANY, DRYING_WOOD_TERM, FINANCING, INTRO, NOTICES, TERMS_DRAFT, WARRANTY } from './terms';
 import { buildPackages, defaultPackaging } from './packages';
@@ -18,20 +18,31 @@ export const METHOD_LABEL: Record<Exclude<PaymentMethod, ''>, string> = {
   finance_sac: FINANCING.sameAsCash, finance_5yr: FINANCING.fiveYear,
 };
 
-export type DocBlock =
+export type DocBlock = (
   | { kind: 'h'; text: string }          // section heading
   | { kind: 'sub'; text: string }        // package title
   | { kind: 'p'; text: string }
   | { kind: 'small'; text: string }
   | { kind: 'li'; text: string }
   | { kind: 'row'; text: string; right: string; bold?: boolean }
-  | { kind: 'qr'; text: string; png: string };   // base64 PNG with a caption
+  | { kind: 'qr'; text: string; png: string }    // base64 PNG with a caption
+) & {
+  pkg?: string;                          // belongs to this package (customer can leave whole packages out)
+  tag?: 'total' | 'declined';            // price summary rows / the "not included" note, rebuilt when packages are left out
+};
+
+/** What the customer may leave out when signing from the email link: whole packages only, never single lines. */
+export type DocChoice = {
+  packages: { key: string; name: string; price: number; recurring: Record<string, number> }[];
+  discountPct: number; downPct: number; military: boolean;
+};
 
 export type ProposalDoc = {
   brand: string; company: typeof COMPANY;
   logo?: string;                         // base64 PNG for the PDF header
   customerLines: string[];               // name, address, phone/email
   date: string; blocks: DocBlock[];
+  choice?: DocChoice;                    // only when there are 2+ packages
 };
 
 export const INTERVAL: Record<string, string> = { month: 'per month', quarter: 'per quarter', year: 'per year', service: 'per service' };
@@ -45,18 +56,84 @@ export type ProposalInput = {
 /** Everything the screen and the PDF both need. */
 export function proposalView({ book, totals, work }: Pick<ProposalInput, 'book' | 'totals' | 'work'>) {
   const byId = new Map(book.items.map(i => [i.id, i]));
-  const lines = work.lines.flatMap(l => {
+  const allLines = work.lines.flatMap(l => {
     const item = byId.get(l.itemId); if (!item) return [];
     const qty = l.qty ?? defaultQty(item, totals);
     return [{ key: l.key, item, qty, variant: l.variant }];
   });
   const packaging = work.packaging ?? defaultPackaging();
-  const packages = buildPackages(lines, packaging);
-  const { quote, down, problems } = workIsSellable(work, book, totals);
+  const allPackages = buildPackages(allLines, packaging);
+  // The customer can leave whole packages out (never single lines). Prices, discount and down payment follow what is kept.
+  const out = new Set(packaging.declined ?? []);
+  const packages = allPackages.filter(p => !out.has(p.key));
+  const declined = allPackages.filter(p => out.has(p.key));
+  const keep = new Set(packages.flatMap(p => p.lines.map(l => l.key)));
+  const lines = allLines.filter(l => keep.has(l.key));
+  let { quote, down, problems } = workIsSellable(work, book, totals);
+  if (declined.length) {
+    if (!packages.length) problems = [...problems, 'Keep at least one package.'];
+    else {
+      const kept = { ...work, lines: work.lines.filter(l => keep.has(l.key)) };
+      const first = workIsSellable({ ...kept, down: { pct: down.pct } }, book, totals);
+      ({ quote, down, problems } = workIsSellable({ ...kept, down: { pct: keptDownPct(down.pct, first.quote.total) } }, book, totals));
+    }
+  }
   const ongoing = recurringSummary(lines.map(l => l.item));
   const hasAprilaire = lines.some(l => /^(Dehumidifier|Full Encapsulation)/.test(l.item.name));
   const terms = [...TERMS_DRAFT, ...(hasAprilaire ? [DRYING_WOOD_TERM] : [])];
-  return { lines, packaging, packages, quote, down, problems, ongoing, hasAprilaire, terms };
+  return { lines, packaging, allPackages, packages, declined, quote, down, problems, ongoing, hasAprilaire, terms };
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+/** Down payment % once packages are left out: the rep's %, but never under 25% on jobs over $4,000. */
+export const keptDownPct = (repPct: number, total: number) => (total > DEPOSIT_THRESHOLD ? Math.max(repPct, DEPOSIT_PCT) : repPct);
+
+/** Totals for the packages the customer kept (same math as quote(); the server repeats it). */
+export function choiceTotals(c: DocChoice, declined: string[]) {
+  const kept = c.packages.filter(p => !declined.includes(p.key));
+  const subtotal = r2(kept.reduce((s, p) => s + p.price, 0));
+  const discountAmount = r2(subtotal * c.discountPct / 100);
+  const total = r2(subtotal - discountAmount);
+  const down = downPayment(total, { pct: keptDownPct(c.downPct, total) });
+  return { subtotal, discountPct: c.discountPct, discountAmount, total, down, ongoing: recurringSummary(kept.flatMap(p =>
+    Object.entries(p.recurring).map(([k, v]) => ({ recurring_price: v, recurring_interval: k })))) };
+}
+
+/** The price summary rows. */
+export function totalBlocks(t: { subtotal: number; discountPct: number; discountAmount: number; total: number; ongoing: Record<string, number>; down: { amount: number; pct: number; balance: number } }, military: boolean): DocBlock[] {
+  const b: DocBlock[] = [];
+  if (t.discountAmount > 0) {
+    b.push({ kind: 'row', text: 'Plan value', right: money(t.subtotal) });
+    b.push({ kind: 'row', text: `${military ? 'Military discount' : 'Discount'} (${t.discountPct}%)`, right: `-${money(t.discountAmount)}` });
+  }
+  b.push({ kind: 'row', text: totalLabel(t.ongoing), right: money(t.total), bold: true });
+  for (const [k, amt] of Object.entries(t.ongoing)) b.push({ kind: 'row', text: ONGOING_LABEL, right: `${money(amt)} ${INTERVAL[k]}` });
+  if (t.down.amount > 0) {
+    b.push({ kind: 'row', text: `Down payment (${t.down.pct}%)`, right: money(t.down.amount) });
+    b.push({ kind: 'row', text: 'Balance at completion', right: money(t.down.balance) });
+  }
+  return b.map(x => ({ ...x, tag: 'total' as const }));
+}
+export const declinedText = (names: string[]) => `Not included at this time (customer's choice): ${names.join(', ')}.`;
+
+/** The blocks with the customer's package choices applied: left-out packages show only their (unchecked) title,
+ *  and the price rows are recalculated for what is kept. */
+export function chosenBlocks(doc: ProposalDoc, declined: string[]): DocBlock[] {
+  if (!doc.choice || !declined.length) return doc.blocks;
+  const t = choiceTotals(doc.choice, declined);
+  const names = doc.choice.packages.filter(p => declined.includes(p.key)).map(p => p.name);
+  const out: DocBlock[] = [];
+  let placed = false;
+  for (const b of doc.blocks) {
+    if (b.tag === 'declined') continue;
+    if (b.tag === 'total') {
+      if (!placed) { out.push(...totalBlocks(t, doc.choice.military), { kind: 'small', text: declinedText(names), tag: 'declined' }); placed = true; }
+      continue;
+    }
+    if (b.pkg && declined.includes(b.pkg) && b.kind !== 'sub') continue;
+    out.push(b);
+  }
+  return out;
 }
 
 /** Package price for the customer: "$979.00 to start + $99.00 per month", or just the one price when nothing recurs. */
@@ -92,26 +169,20 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
 
   b.push({ kind: 'h', text: 'Recommended Solutions' });
   for (const p of v.packages) {
-    b.push({ kind: 'sub', text: v.packaging.showPackagePrices ? `${p.name}  ${packagePriceText(p)}` : p.name });
-    b.push({ kind: 'small', text: p.pitch });
+    const pb: DocBlock[] = [];
+    pb.push({ kind: 'sub', text: v.packaging.showPackagePrices ? `${p.name}  ${packagePriceText(p)}` : p.name });
+    pb.push({ kind: 'small', text: p.pitch });
     p.lines.forEach((l, i) => {
       const note = recurringNote(l.item);
-      b.push({ kind: 'li', text: p.scope[i] + (note ? ` (${note})` : '') });
-      if (isEncapsulation(l.item.name)) b.push({ kind: 'small', text: encapsulationIncludes(input.work.ventCount) });
+      pb.push({ kind: 'li', text: p.scope[i] + (note ? ` (${note})` : '') });
+      if (isEncapsulation(l.item.name)) pb.push({ kind: 'small', text: encapsulationIncludes(input.work.ventCount) });
     });
-    if (p.warranties.length) b.push({ kind: 'small', text: `Includes: ${p.warranties.join(' | ')}` });
+    if (p.warranties.length) pb.push({ kind: 'small', text: `Includes: ${p.warranties.join(' | ')}` });
+    b.push(...pb.map(x => ({ ...x, pkg: p.key })));
   }
   const q = v.quote;
-  if (q.discountAmount > 0) {
-    b.push({ kind: 'row', text: 'Plan value', right: money(q.subtotal) });
-    b.push({ kind: 'row', text: `${input.work.military ? 'Military discount' : 'Discount'} (${q.discountPct}%)`, right: `-${money(q.discountAmount)}` });
-  }
-  b.push({ kind: 'row', text: totalLabel(v.ongoing), right: money(q.total), bold: true });
-  for (const [k, amt] of Object.entries(v.ongoing)) b.push({ kind: 'row', text: ONGOING_LABEL, right: `${money(amt)} ${INTERVAL[k]}` });
-  if (v.down.amount > 0) {
-    b.push({ kind: 'row', text: `Down payment (${v.down.pct}%)`, right: money(v.down.amount) });
-    b.push({ kind: 'row', text: 'Balance at completion', right: money(v.down.balance) });
-  }
+  b.push(...totalBlocks({ ...q, ongoing: v.ongoing, down: v.down }, !!input.work.military));
+  if (v.declined.length) b.push({ kind: 'small', text: declinedText(v.declined.map(p => p.name)), tag: 'declined' });
 
   b.push({ kind: 'h', text: 'Warranty and Protection' });
   b.push({ kind: 'li', text: WARRANTY.workmanship });
@@ -139,6 +210,10 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
     ],
     date: now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
     blocks: b,
+    ...(v.packages.length > 1 ? { choice: {
+      packages: v.packages.map(p => ({ key: p.key, name: p.name, price: p.price, recurring: p.recurring })),
+      discountPct: q.discountPct, downPct: v.down.pct, military: !!input.work.military,
+    } } : {}),
   };
 }
 
