@@ -19,7 +19,8 @@ import JobsScreen from './screens/JobsScreen';
 import CloseoutScreen from './screens/CloseoutScreen';
 import type { OpenRow } from './lib/openProposals';
 import { emptyWdi, wdiSteps, type Wdi } from './lib/wdi';
-import { buildWdiSubmission, submitWdi } from './lib/wdiSubmit';
+import { buildWdiSubmission, reviseDraft, submitWdi, type SavedWdi } from './lib/wdiSubmit';
+import WdiList from './screens/WdiList';
 import { MoistureScreen, NpmaScreen, WdiSetup } from './screens/WdiForms';
 import WdiReportScreen from './screens/WdiReportScreen';
 import './App.css';
@@ -54,6 +55,7 @@ export default function App() {
   const [showJobs, setShowJobs] = useState(false);
   const [role, setRole] = useState('');
   const [showCloseout, setShowCloseout] = useState(false);
+  const [showWdis, setShowWdis] = useState(false);
   const [editingPrices, setEditingPrices] = useState(false);
   const [showOpen, setShowOpen] = useState(false);
   const [editingMaterials, setEditingMaterials] = useState(false);
@@ -92,7 +94,7 @@ export default function App() {
       : unsent
       ? 'This proposal has NOT been saved to the office. Clearing it loses it. Start a new proposal anyway? (Use "Save, not signed yet" on the Proposal step to keep it.)'
       : 'Start a new proposal? The current one will be cleared from this device.')) return;
-    clearDraft(); load(freshDraft()); setShowJobs(false); setShowCloseout(false);
+    clearDraft(); load(freshDraft()); setShowJobs(false); setShowCloseout(false); setShowWdis(false);
   };
   // Reopen a saved, unsigned proposal so the customer can sign it. Saving or signing updates the same proposal.
   const reopen = (r: OpenRow) => {
@@ -103,6 +105,16 @@ export default function App() {
       signoff: { ...emptySignoff(), clientRef: r.client_ref ?? undefined, unsigned: { status: 'saved', number: r.number, at: r.updated_at ?? r.sent_at ?? '' } },
     });
     setShowOpen(false);
+  };
+  // Office: reopen a saved WDI to correct it and re-issue the reports.
+  const revise = (r: SavedWdi) => {
+    const d = reviseDraft(r);
+    if (!d) { window.alert('This WDI has no saved app copy, so it cannot be reopened here.'); return; }
+    if ((unsent || wdiUnsent) && !window.confirm('What is on this device has NOT been saved to the office. Opening this WDI replaces it. Continue?')) return;
+    const saved = r.app_draft as Partial<Draft> & { sections?: Draft['sections'] };
+    load({ ...freshDraft(), ...(saved.sections ? { sections: saved.sections } : {}), step: 'Customer', customer: d.customer, answers: d.answers as Draft['answers'],
+      comments: d.comments, ...(d.work ? { work: d.work } : {}), brand: 'talent_pest', wdi: d.wdi });
+    setShowWdis(false);
   };
   const [book, setBook] = useState<PriceBook>(emptyBook);
 
@@ -148,13 +160,14 @@ export default function App() {
     const w = { ...wdi, clientRef: wdi.clientRef ?? crypto.randomUUID() };
     setWdi({ ...w, send: { status: 'sending' } });
     try {
-      const r = await submitWdi(buildWdiSubmission({ wdi: w, customer, answers, comments, book, totals: sum, work, inspector: fullName }));
+      const payload = buildWdiSubmission({ wdi: w, customer, answers, comments, book, totals: sum, work, inspector: w.revise?.inspector ?? fullName });
+      const r = await submitWdi({ ...payload, app_draft: { ...payload.app_draft, sections } });
       setWdi({ ...w, send: { status: 'sent', number: r.number, at: new Date().toISOString(), emailedTo: r.draft_to ?? [], frDocs: r.fr_docs,
         note: [r.email_note, r.fr_note].filter(Boolean).join(' ') || undefined } });
     } catch (e) {
       setWdi({ ...w, send: { status: 'error', note: (e as Error).message } });
     }
-  }, [wdi, customer, answers, comments, book, sum, work, fullName]);
+  }, [wdi, customer, answers, comments, book, sum, work, fullName, sections]);
 
   const waiting = !!signoff.signedAt && signoff.save?.status !== 'saved' && signoff.save?.status !== 'sending';
   useEffect(() => { if (waiting && session) trySend(); }, [waiting, session]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -188,7 +201,7 @@ export default function App() {
     </div>
   );
 
-  const hideAll = () => { setEditingPrices(false); setEditingMaterials(false); setShowOpen(false); setShowJobs(false); setShowCloseout(false); };
+  const hideAll = () => { setEditingPrices(false); setEditingMaterials(false); setShowOpen(false); setShowJobs(false); setShowCloseout(false); setShowWdis(false); };
   return (
     <div className="app">
       <header className="topbar">
@@ -199,11 +212,13 @@ export default function App() {
           <button className="top-btn" onClick={() => { const v = !showOpen; hideAll(); setShowOpen(v); }}>Open</button>
           {canSeeJobs && <button className="top-btn" onClick={() => { const v = !showJobs; hideAll(); setShowJobs(v); }}>Jobs</button>}
           {canSeeJobs && <button className="top-btn" onClick={() => { const v = !showCloseout; hideAll(); setShowCloseout(v); }}>Close out</button>}
+          {canSeeJobs && <button className="top-btn" onClick={() => { const v = !showWdis; hideAll(); setShowWdis(v); }}>WDIs</button>}
           {isAdmin && <button className="top-btn" onClick={() => { hideAll(); setEditingPrices(true); }}>Prices</button>}
           <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
         </span>
       </header>
-      {showCloseout ? <main><CloseoutScreen onClose={() => setShowCloseout(false)} /></main>
+      {showWdis ? <main><WdiList onRevise={revise} onClose={() => setShowWdis(false)} /></main>
+      : showCloseout ? <main><CloseoutScreen onClose={() => setShowCloseout(false)} /></main>
       : showJobs ? <main><JobsScreen onClose={() => setShowJobs(false)} /></main>
       : showOpen ? <main><OpenProposals onOpen={reopen} onClose={() => setShowOpen(false)} /></main>
       : editingMaterials ? <main><MaterialsEditor onClose={() => setEditingMaterials(false)} /></main>

@@ -7,7 +7,7 @@ const msg = (id: string, subject: string, ago: number, to: string[] = [], extra 
   from: { emailAddress: { address: 'office@talenttermite.com' } }, toRecipients: to.map(address => ({ emailAddress: { address } })), ...extra,
 });
 const mock = (value: unknown[]) => {
-  const f = vi.fn(async (_url: string) => new Response(JSON.stringify({ value }), { status: 200 }));
+  const f = vi.fn<(url: string) => Promise<Response>>(async () => new Response(JSON.stringify({ value }), { status: 200 }));
   vi.stubGlobal('fetch', f);
   return f;
 };

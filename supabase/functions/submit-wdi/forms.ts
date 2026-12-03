@@ -39,6 +39,7 @@ export type FormInfo = {
   date: string;                       // YYYY-MM-DD
   property: [string, string];         // street, city/state/zip
   inspector: string; license: string; fee: number; signature: Uint8Array;
+  revised?: string;                   // e.g. "REVISED 12/3/2026" when the office re-issues a corrected report
 };
 
 const AREAS: [string, string][] = [
@@ -77,6 +78,15 @@ function para(pg: PDFPage, s: string, x: number, y: number, w: number, size: num
   return y;
 }
 const mark = (on: boolean) => (on ? '[X]' : '[  ]');
+const red = rgb(0.75, 0.1, 0.1);
+/** Red "REVISED <date>" stamp in the top margin of every page. */
+function stampRevised(pdf: PDFDocument, f: PDFFont, label?: string) {
+  if (!label) return;
+  for (const pg of pdf.getPages()) {
+    const s = clean(label), size = 9, w = f.widthOfTextAtSize(s, size), { width, height } = pg.getSize();
+    pg.drawText(s, { x: width - 36 - w, y: height - 24, size, font: f, color: red });
+  }
+}
 
 export async function renderNpma(n: Npma, f: FormInfo): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
@@ -209,6 +219,7 @@ export async function renderNpma(n: Npma, f: FormInfo): Promise<Uint8Array> {
     y2 -= 6;
   });
   txt(p2, NPMA_FOOT, L, 22, 5.5, c.reg, grey); txt(p2, NPMA_FOOT2, L, 15, 5.5, c.reg, grey); txt(p2, 'Page 2 of 2', R - 40, 18, 7, c.bold);
+  stampRevised(pdf, c.bold, f.revised);
   return await pdf.save();
 }
 
@@ -286,6 +297,7 @@ export async function renderMoisture(m: Moisture, f: FormInfo): Promise<Uint8Arr
   txt(pg, 'DATE ACKNOWLEDGED:', L + 6, y, 9.5, c.reg); pg.drawLine({ start: { x: L + 120, y: y - 2 }, end: { x: L + 230, y: y - 2 }, thickness: 0.6, color: ink });
   txt(pg, "PURCHASER'S SIGNATURE:", L + 240, y, 9.5, c.reg); pg.drawLine({ start: { x: L + 370, y: y - 2 }, end: { x: R - 6, y: y - 2 }, thickness: 0.6, color: ink });
   y -= 10; box(pg, L, top7, CW, top7 - y, 1.2);
+  stampRevised(pdf, c.bold, f.revised);
   return await pdf.save();
 }
 
@@ -293,7 +305,7 @@ export async function renderMoisture(m: Moisture, f: FormInfo): Promise<Uint8Arr
 export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'li' | 'row'; text: string; right?: string; bold?: boolean };
 export type ReportDoc = { brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string };
 
-export async function renderReport(doc: ReportDoc, number: number): Promise<Uint8Array> {
+export async function renderReport(doc: ReportDoc, number: number, revised?: string): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Pre-Listing Inspection Report #${number}`); pdf.setAuthor(COMPANY.name);
   const reg = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -350,7 +362,8 @@ export async function renderReport(doc: ReportDoc, number: number): Promise<Uint
   const pages = pdf.getPages();
   pages.forEach((pg, i) => {
     pg.drawLine({ start: { x: M, y: 40 }, end: { x: W - M, y: 40 }, thickness: 0.75, color: green });
-    pg.drawText(clean(`Talent Pest Control | Pre-Listing Inspection Report #${number} | Page ${i + 1} of ${pages.length}`), { x: M, y: 28, size: 8, font: reg, color: muted });
+    pg.drawText(clean(`Talent Pest Control | Pre-Listing Inspection Report #${number}${revised ? ` | ${revised}` : ''} | Page ${i + 1} of ${pages.length}`), { x: M, y: 28, size: 8, font: reg, color: muted });
   });
+  stampRevised(pdf, bold, revised);
   return await pdf.save();
 }

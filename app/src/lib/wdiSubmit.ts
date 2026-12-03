@@ -7,7 +7,7 @@ import type { Work } from '../screens/WorkScreen';
 import type { Customer } from '../screens/CustomerScreen';
 import { COMPANY } from './terms';
 import { LOGOS } from './logos';
-import { BUCKET_LABEL, REPORT_TEXT, bucketLines, fee, linePrice, listingFindings, readingsText, type PricedLine, type Wdi } from './wdi';
+import { BUCKET_LABEL, REPORT_TEXT, bucketLines, fee, linePrice, listingFindings, readingsText, type PricedLine, type Wdi, type WdiRevise } from './wdi';
 import { supabase } from './supabase';
 
 export type WdiInput = { wdi: Wdi; customer: Customer; answers: Answers; comments: string; book: PriceBook; totals: Totals; work: Work; inspector: string };
@@ -71,8 +71,8 @@ export function buildWdiSubmission(i: WdiInput, now = new Date()) {
     client_ref: w.clientRef!,
     kind: w.kind,
     customer: i.customer,
-    inspected_on: day,
-    inspector_license: w.license.trim(),
+    inspected_on: w.revise?.inspectedOn ?? day,
+    inspector_license: w.revise?.license ?? w.license.trim(),
     ordered_by: w.orderedBy || null,
     agent: { name: w.agent.name.trim() || null, email: w.agent.email.trim() || null, phone: w.agent.phone.trim() || null },
     fee: fee(w), fee_note: w.feeNote.trim() || null,
@@ -84,12 +84,13 @@ export function buildWdiSubmission(i: WdiInput, now = new Date()) {
       ...(w.emailAgent && w.agent.email.trim() ? [w.agent.email.trim()] : []),
       ...(w.emailCustomer && i.customer.email.trim() ? [i.customer.email.trim()] : []),
     ],
-    signature: w.sig,
-    app_draft: { v: 1, wdi: { ...w, sig: null, send: undefined }, customer: i.customer, answers: i.answers, comments: i.comments, work: i.work },
+    signature: w.revise ? null : w.sig,
+    app_draft: { v: 1, wdi: { ...w, sig: null, send: undefined, revise: undefined, clientRef: undefined }, customer: i.customer, answers: i.answers, comments: i.comments, work: i.work } as Record<string, unknown>,
+    ...(w.revise ? { revise_of: w.revise.id, revise_reason: w.revise.reason.trim() } : {}),
   };
 }
 
-export type WdiResult = { id: string; number: number; draft_to: string[]; email_note?: string; fr_docs: number; fr_note?: string };
+export type WdiResult = { id: string; number: number; revision?: number; draft_to: string[]; email_note?: string; fr_docs: number; fr_note?: string };
 
 export async function submitWdi(payload: ReturnType<typeof buildWdiSubmission>): Promise<WdiResult> {
   if (!supabase) throw new Error('The app is not connected to the server.');
@@ -104,3 +105,39 @@ export async function submitWdi(payload: ReturnType<typeof buildWdiSubmission>):
 }
 
 export { BUCKET_LABEL };
+
+// ---------- saved WDIs (office: correct and re-issue) ----------
+export type SavedWdi = {
+  id: string; number: number; kind: 'prelisting' | 'buyer'; inspector_name: string; inspector_license: string; inspected_on: string;
+  agent_name: string | null; revision: number; revised_at: string | null; created_at: string; app_draft: Record<string, unknown> | null;
+  customers: { first_name: string | null; last_name: string | null; address: string | null; city: string | null } | null;
+};
+
+export async function loadSavedWdis(limit = 200): Promise<SavedWdi[]> {
+  if (!supabase) throw new Error('The app is not connected to the server.');
+  const { data, error } = await supabase.from('wdi_inspections')
+    .select('id, number, kind, inspector_name, inspector_license, inspected_on, agent_name, revision, revised_at, created_at, app_draft, customers(first_name, last_name, address, city)')
+    .order('number', { ascending: false }).limit(limit);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as unknown as SavedWdi[];
+}
+
+/** Matches a saved WDI against what the office typed (number, address, customer, agent or inspector). */
+export function matchesWdi(r: SavedWdi, q: string) {
+  const t = q.trim().toLowerCase();
+  if (!t) return true;
+  const c = r.customers;
+  return [String(r.number), c?.address, c?.city, c?.first_name, c?.last_name, r.agent_name, r.inspector_name]
+    .some(v => (v ?? '').toLowerCase().includes(t));
+}
+
+/** The app state to load when the office corrects a saved WDI. Null when the WDI has no saved app copy. */
+export function reviseDraft(r: SavedWdi) {
+  const d = r.app_draft as { wdi?: Wdi; customer?: Customer; answers?: Answers; comments?: string; work?: Work } | null;
+  if (!d?.wdi || !d.customer) return null;
+  const revise: WdiRevise = { id: r.id, number: r.number, inspector: r.inspector_name, license: r.inspector_license, inspectedOn: r.inspected_on, revision: r.revision + 1, reason: '' };
+  return {
+    wdi: { ...d.wdi, on: true, sig: null, send: undefined, clientRef: undefined, license: r.inspector_license, revise } as Wdi,
+    customer: d.customer, answers: d.answers ?? {}, comments: d.comments ?? '', work: d.work,
+  };
+}

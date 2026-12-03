@@ -59,7 +59,10 @@ export type Wdi = {
   npma: Npma; moisture: Moisture; listing: Listing;
   emailAgent: boolean; emailCustomer: boolean;
   sig: string | null; clientRef?: string; send?: WdiSend;
+  /** Set when the office is correcting a saved WDI: the report keeps its number, inspector, date and signature. */
+  revise?: WdiRevise;
 };
+export type WdiRevise = { id: string; number: number; inspector: string; license: string; inspectedOn: string; revision: number; reason: string };
 
 const check = (): Check => ({ on: false, text: '' });
 export const emptyNpma = (): Npma => ({
@@ -127,7 +130,8 @@ export function wdiProblems(w: Wdi, c: { last_name: string; address: string }) {
   if (m.obstructed && !m.comments.trim()) out.push('Moisture form: describe the obstructed areas under comments.');
   for (const v of [m.readingLow, m.readingHigh]) if (v.trim() && !(Number(v) >= 0 && Number(v) <= 100)) out.push('Moisture readings must be numbers (percent).');
   if (w.emailAgent && w.agent.email.trim() && !/^\S+@\S+\.\S+$/.test(w.agent.email.trim())) out.push("The agent's email doesn't look right.");
-  if (!w.sig) out.push('Sign as the inspector.');
+  if (w.revise) { if (!w.revise.reason.trim()) out.push('Say what was corrected.'); }
+  else if (!w.sig) out.push('Sign as the inspector.');
   return out;
 }
 

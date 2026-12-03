@@ -1,10 +1,11 @@
 // Saves a WDI inspection from the app (Nathan 2026-12-03), makes the NPMA-33 and Moisture PDFs (plus the pre-listing
 // report for pre-listing), stores them, uploads them to the customer's FieldRoutes Documents, and puts an email with
 // the PDFs in the office@ Outlook Drafts folder for a CSR to review and send (Nathan 2026-12-03: drafts, never auto-send).
-// Requires a signed-in Talent user. Sending the same client_ref again returns the saved one; updated reports after
-// treatment are done by the office for now.
+// Requires a signed-in Talent user. Sending the same client_ref again returns the saved one.
+// Correct and re-issue (Nathan 2026-12-03): with revise_of + revise_reason, office/manager/admin updates a saved WDI in
+// place (old version kept in revisions), and the PDFs are rebuilt marked REVISED with the inspector's saved signature.
 // Request: POST the payload from app/src/lib/wdiSubmit.ts (buildWdiSubmission).
-// Response: { id, number, draft_to, draft_thread?, email_note?, fr_docs, fr_note? }
+// Response: { id, number, revision, draft_to, draft_thread?, email_note?, fr_docs, fr_note? }
 // The draft is a reply-all on the property's appointment-confirmation thread in office@ when one is found.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { findThread, lc, type Found } from './thread.ts';
@@ -21,6 +22,7 @@ type Payload = {
   fee: number; fee_note: string | null; npma: Npma; moisture: Moisture; report: ReportDoc | null;
   answers: { point_key: string; answer: string; notes: string | null }[] | null;
   email_to: string[]; signature: string | null; app_draft?: Record<string, unknown>;
+  revise_of?: string; revise_reason?: string;   // office/manager/admin correcting a saved WDI
 };
 
 const pngBytes = (dataUrl: string) => {
@@ -119,7 +121,7 @@ Deno.serve(async req => {
   const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json({ error: 'Sign in again to send this inspection.' }, 401);
-  const { data: me } = await db.from('profiles').select('id, full_name, active').eq('id', u.user.id).maybeSingle();
+  const { data: me } = await db.from('profiles').select('id, full_name, active, role').eq('id', u.user.id).maybeSingle();
   if (!me?.active) return json({ error: 'Your login is not set up as a Talent user yet. Ask Nathan or John.' }, 403);
 
   let p: Payload;
@@ -130,11 +132,24 @@ Deno.serve(async req => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(p.inspected_on ?? '')) return json({ error: 'Bad inspection date.' }, 400);
   const emails = (p.email_to ?? []).filter(e => /^\S+@\S+\.\S+$/.test(e)).slice(0, 4);
 
-  const { data: existing } = await db.from('wdi_inspections').select('id, number, email_draft, fr_document_ids').eq('client_ref', p.client_ref).maybeSingle();
-  if (existing) return json({ id: existing.id, number: existing.number, draft_to: (existing.email_draft as { to?: string[] } | null)?.to ?? [], fr_docs: Object.keys(existing.fr_document_ids ?? {}).length, email_note: 'Already saved.' });
+  const revising = !!p.revise_of;
+  type Orig = { id: string; number: number; customer_id: string; inspector_name: string; inspector_license: string; inspected_on: string; revision: number; revisions: Record<string, unknown>[];
+    npma: unknown; moisture: unknown; report: unknown; answers: unknown; app_draft: unknown; pdf_paths: unknown; fr_document_ids: unknown; email_draft: unknown; agent_name: string | null; agent_email: string | null; fee: number };
+  let orig: Orig | null = null;
+  if (revising) {
+    if (!['admin', 'manager', 'office'].includes(me.role)) return json({ error: 'Only the office, a manager or an admin can correct a saved WDI.' }, 403);
+    if (!(p.revise_reason ?? '').trim()) return json({ error: 'Say what was corrected.' }, 400);
+    const { data } = await db.from('wdi_inspections').select('*').eq('id', p.revise_of).maybeSingle();
+    if (!data) return json({ error: 'That WDI was not found.' }, 404);
+    orig = data as Orig;
+    const again = (orig.revisions ?? []).find(r => r.client_ref === p.client_ref);
+    if (again) return json({ id: orig.id, number: orig.number, revision: again.rev, draft_to: (orig.email_draft as { to?: string[] } | null)?.to ?? [], fr_docs: Object.keys(orig.fr_document_ids ?? {}).length, email_note: 'Already re-issued.' });
+  } else {
+    const { data: existing } = await db.from('wdi_inspections').select('id, number, email_draft, fr_document_ids').eq('client_ref', p.client_ref).maybeSingle();
+    if (existing) return json({ id: existing.id, number: existing.number, draft_to: (existing.email_draft as { to?: string[] } | null)?.to ?? [], fr_docs: Object.keys(existing.fr_document_ids ?? {}).length, email_note: 'Already saved.' });
+  }
 
   try {
-    const sig = pngBytes(p.signature ?? '');
     const c = p.customer;
     const cust = {
       fr_customer_id: c.fr_customer_id || null, first_name: c.first_name, last_name: c.last_name, company: c.company || null,
@@ -143,37 +158,62 @@ Deno.serve(async req => {
     };
     let customerId: string;
     const found = cust.fr_customer_id ? (await db.from('customers').select('id').eq('fr_customer_id', cust.fr_customer_id).maybeSingle()).data : null;
-    if (found) { customerId = found.id; await db.from('customers').update(cust).eq('id', customerId).throwOnError(); }
+    if (orig && !found) { customerId = orig.customer_id; await db.from('customers').update(cust).eq('id', customerId).throwOnError(); }
+    else if (found) { customerId = found.id; await db.from('customers').update(cust).eq('id', customerId).throwOnError(); }
     else customerId = (await db.from('customers').insert({ ...cust, created_by: me.id }).select('id').single().throwOnError()).data!.id;
 
-    const { data: row } = await db.from('wdi_inspections').insert({
-      client_ref: p.client_ref, kind: p.kind, customer_id: customerId, inspector_id: me.id, inspector_name: me.full_name,
-      inspector_license: p.inspector_license.trim(), inspected_on: p.inspected_on, ordered_by: p.ordered_by,
+    const fields = {
+      kind: p.kind, customer_id: customerId, ordered_by: p.ordered_by,
       agent_name: p.agent?.name, agent_email: p.agent?.email, agent_phone: p.agent?.phone,
       fee: Number.isFinite(Number(p.fee)) ? Number(p.fee) : 110, fee_note: p.fee_note,
       npma: p.npma, moisture: p.moisture, report: p.kind === 'prelisting' ? p.report : null,
       answers: p.kind === 'prelisting' ? p.answers : null, app_draft: p.app_draft ?? null,
-    }).select('id, number').single().throwOnError();
-    const id = row!.id as string, number = row!.number as number;
+    };
+    let id: string, number: number, rev = 0, sig: Uint8Array, inspector: string, license: string, inspectedOn: string;
+    if (orig) {
+      // Same report number; the inspector, license, inspection date and signature stay the inspector's.
+      id = orig.id; number = orig.number; rev = (orig.revision ?? 0) + 1;
+      inspector = orig.inspector_name; license = orig.inspector_license; inspectedOn = orig.inspected_on;
+      const dl = await db.storage.from('proposals').download(`wdi/${number}/sig.png`);
+      if (dl.error || !dl.data) throw new Error("The inspector's saved signature was not found, so this WDI can't be re-issued from the app.");
+      sig = new Uint8Array(await dl.data.arrayBuffer());
+      const prior = { npma: orig.npma, moisture: orig.moisture, report: orig.report, answers: orig.answers, app_draft: orig.app_draft, pdf_paths: orig.pdf_paths, fr_document_ids: orig.fr_document_ids, email_draft: orig.email_draft, agent_name: orig.agent_name, agent_email: orig.agent_email, fee: orig.fee };
+      const entry = { rev, at: new Date().toISOString(), by: me.id, by_name: me.full_name, reason: p.revise_reason!.trim(), client_ref: p.client_ref, prior };
+      await db.from('wdi_inspections').update({ ...fields, revision: rev, revised_at: entry.at, revisions: [...(orig.revisions ?? []), entry] }).eq('id', id).throwOnError();
+    } else {
+      sig = pngBytes(p.signature ?? '');
+      inspector = me.full_name; license = p.inspector_license.trim(); inspectedOn = p.inspected_on;
+      const { data: row } = await db.from('wdi_inspections').insert({
+        ...fields, client_ref: p.client_ref, inspector_id: me.id, inspector_name: inspector, inspector_license: license, inspected_on: inspectedOn,
+      }).select('id, number').single().throwOnError();
+      id = row!.id as string; number = row!.number as number;
+      // Keep the signature so the office can re-issue corrected reports later.
+      await db.storage.from('proposals').upload(`wdi/${number}/sig.png`, sig, { contentType: 'image/png', upsert: true });
+    }
 
+    const today = new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York' });
+    const revised = rev ? `REVISED ${today}${rev > 1 ? ` (revision ${rev})` : ''}` : undefined;
+    const tag = rev ? '_Revised' + (rev > 1 ? rev : '') : '';
     const street = cust.address ?? '', cityLine = [cust.city, `${cust.state ?? ''} ${cust.zip ?? ''}`.trim()].filter(Boolean).join(', ');
-    const info = { date: p.inspected_on, property: [street, cityLine] as [string, string], inspector: me.full_name, license: p.inspector_license.trim(), fee: Number(p.fee) || 0, signature: sig };
+    const info = { date: inspectedOn, property: [street, cityLine] as [string, string], inspector, license, fee: Number(p.fee) || 0, signature: sig, revised };
+    const slug = street.replace(/[^\w]+/g, '_');
+    const lbl = (s: string) => rev ? `${s} (revised ${today})` : s;
     const files: { key: string; filename: string; label: string; bytes: Uint8Array }[] = [
-      { key: 'npma', filename: `WDI_${street.replace(/[^\w]+/g, '_')}.pdf`, label: `WDI (NPMA-33) report #${number}`, bytes: await renderNpma(p.npma, info) },
-      { key: 'moisture', filename: `Moisture_Report_${street.replace(/[^\w]+/g, '_')}.pdf`, label: `Moisture report #${number}`, bytes: await renderMoisture(p.moisture, info) },
+      { key: 'npma', filename: `WDI_${slug}${tag}.pdf`, label: lbl(`WDI (NPMA-33) report #${number}`), bytes: await renderNpma(p.npma, info) },
+      { key: 'moisture', filename: `Moisture_Report_${slug}${tag}.pdf`, label: lbl(`Moisture report #${number}`), bytes: await renderMoisture(p.moisture, info) },
     ];
-    if (p.kind === 'prelisting' && p.report) files.push({ key: 'report', filename: `Pre-Listing_Report_${street.replace(/[^\w]+/g, '_')}.pdf`, label: `Pre-listing report #${number}`, bytes: await renderReport(p.report, number) });
+    if (p.kind === 'prelisting' && p.report) files.push({ key: 'report', filename: `Pre-Listing_Report_${slug}${tag}.pdf`, label: lbl(`Pre-listing report #${number}`), bytes: await renderReport(p.report, number, revised) });
 
     const paths: Record<string, string> = {};
     for (const f of files) {
-      const path = `wdi/${number}/${f.key}.pdf`;
+      const path = rev ? `wdi/${number}/r${rev}/${f.key}.pdf` : `wdi/${number}/${f.key}.pdf`;
       const r = await db.storage.from('proposals').upload(path, f.bytes, { contentType: 'application/pdf', upsert: true });
       if (r.error) throw r.error;
       paths[f.key] = path;
     }
     await db.from('wdi_inspections').update({ pdf_paths: paths }).eq('id', id).throwOnError();
 
-    // FieldRoutes (only when the customer is linked)
+    // FieldRoutes (only when the customer is linked). Revised PDFs go next to the originals, which stay as the record.
     const frDocs: Record<string, string> = {}; const notes: string[] = [];
     if (cust.fr_customer_id && frBase()) {
       for (const f of files) {
@@ -187,16 +227,20 @@ Deno.serve(async req => {
     let drafted: string[] = [], emailNote: string | undefined, replyTo: string | undefined;
     if (emails.length) {
       const pre = p.kind === 'prelisting';
-      const subject = pre ? `Pre-listing inspection: ${street}` : `WDI and moisture reports: ${street}`;
+      const what = pre ? 'pre-listing report, NPMA-33 WDI report and moisture report' : 'NPMA-33 WDI report and moisture report';
+      const subject = (rev ? 'Revised: ' : '') + (pre ? `Pre-listing inspection: ${street}` : `WDI and moisture reports: ${street}`);
       const hello = p.agent?.name ? `Hi ${esc(p.agent.name.split(' ')[0])},` : 'Hello,';
-      const html = `<p>${hello}</p><p>Attached are the ${pre ? 'pre-listing report, NPMA-33 WDI report and moisture report' : 'NPMA-33 WDI report and moisture report'} for <strong>${esc(street)}${cityLine ? `, ${esc(cityLine)}` : ''}</strong>, inspected ${esc(p.inspected_on)} by ${esc(me.full_name)}.</p>` +
-        (pre ? '<p>The pre-listing report lists what will need to be fixed for the WDI, borderline items that may come up at the buyer\'s inspection, and other things our inspector noticed, with our prices. We are glad to schedule any of the work before the home goes on the market.</p>' : '') +
+      const where = `<strong>${esc(street)}${cityLine ? `, ${esc(cityLine)}` : ''}</strong>`;
+      const html = `<p>${hello}</p>` + (rev
+        ? `<p>Attached are the revised ${what} for ${where}, inspected ${esc(inspectedOn)} by ${esc(inspector)}. These replace the reports we sent earlier.</p>`
+        : `<p>Attached are the ${what} for ${where}, inspected ${esc(inspectedOn)} by ${esc(inspector)}.</p>` +
+          (pre ? '<p>The pre-listing report lists what will need to be fixed for the WDI, borderline items that may come up at the buyer\'s inspection, and other things our inspector noticed, with our prices. We are glad to schedule any of the work before the home goes on the market.</p>' : '')) +
         `<p>The inspection fee is $${(Number(p.fee) || 0).toFixed(2)}, due at closing. Questions? Call us at ${COMPANY.phone}.</p><p>Talent Pest Control<br>${COMPANY.street}, ${COMPANY.city}<br>${COMPANY.phone}</p>`;
       const r = await draftEmail(emails, subject, html, files.map(f => ({ filename: f.filename, bytes: f.bytes })), street, [p.agent?.email ?? '', ...emails]);
       if (r.ok) { drafted = emails; replyTo = r.thread ?? undefined; if (replyTo) emailNote = `The draft is a reply on the office@ thread "${replyTo}".`; await db.from('wdi_inspections').update({ email_draft: { to: emails, id: r.id, thread: r.thread, at: new Date().toISOString() } }).eq('id', id); }
       else emailNote = r.note;
     }
-    return json({ id, number, draft_to: drafted, draft_thread: replyTo, email_note: emailNote, fr_docs: Object.keys(frDocs).length, fr_note: notes.join(' ') || undefined });
+    return json({ id, number, revision: rev, draft_to: drafted, draft_thread: replyTo, email_note: emailNote, fr_docs: Object.keys(frDocs).length, fr_note: notes.join(' ') || undefined });
   } catch (e) {
     const msg = (e as { message?: string }).message ?? String(e);
     console.error('submit-wdi', msg);

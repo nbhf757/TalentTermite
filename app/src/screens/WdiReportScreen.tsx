@@ -18,6 +18,7 @@ export default function WdiReportScreen({ input, onChange, onSend, onMakeProposa
   const problems = wdiProblems(w, c);
   const sent = w.send?.status === 'sent' ? w.send : null;
   const locked = !!sent || w.send?.status === 'sending';
+  const rv = w.revise;
 
   // A plain function (not a component) so the textareas keep focus while typing.
   const section = ({ k, title, note, items, extra, extraLabel }: { k: Exclude<Bucket, 'none'>; title: string; note: string; items: string[]; extra?: keyof Listing; extraLabel?: string }) => (
@@ -36,7 +37,12 @@ export default function WdiReportScreen({ input, onChange, onSend, onMakeProposa
 
   return (
     <div className="screen">
-      <h2>{pre ? 'Pre-listing report and send' : 'Review and send'}</h2>
+      <h2>{rv ? `Correct WDI #${rv.number}` : pre ? 'Pre-listing report and send' : 'Review and send'}</h2>
+      {rv && <section className="card">
+        <p className="small">Correcting WDI #{rv.number}, inspected {rv.inspectedOn} by {rv.inspector}. The re-issued PDFs keep that inspector, date and signature, are marked "Revised", and go to FieldRoutes next to the originals.</p>
+        <label className="block">What was corrected? (kept on the record)<textarea rows={2} value={rv.reason} disabled={locked}
+          placeholder="For example: wrong address on the forms, or treatment done on 12/10" onChange={e => up({ revise: { ...rv, reason: e.target.value } })} /></label>
+      </section>}
       <p className="small muted">{WDI_KIND_LABEL[w.kind || 'buyer']} for {c.address || 'the property'}. The NPMA-33{pre ? ', Moisture report and this report' : ' and Moisture report'} go to FieldRoutes, and an email with them waits in the office@ Outlook Drafts for the office to check and send.</p>
 
       {pre && <>
@@ -76,9 +82,11 @@ export default function WdiReportScreen({ input, onChange, onSend, onMakeProposa
 
       <section className="card">
         <h3>Inspector</h3>
+        {rv ? <p className="small muted">{rv.inspector}, license {rv.license}. Their saved signature is used.</p> : <>
         <label className="block">Your WDI license number<input value={w.license} disabled={locked} onChange={e => up({ license: e.target.value })} /></label>
         {!locked && <SignaturePad label={`Inspector: ${input.inspector}`} value={w.sig} onChange={sig => up({ sig })} />}
         {locked && w.sig && <p className="small muted">Signed.</p>}
+        </>}
       </section>
 
       {problems.length > 0 && !sent && <section className="card"><ul className="warn-text small">{problems.map(p => <li key={p}>{p}</li>)}</ul></section>}
@@ -86,10 +94,10 @@ export default function WdiReportScreen({ input, onChange, onSend, onMakeProposa
       <div className="save-bar">
         {w.send?.status === 'error' && <span className="small warn-text">{w.send.note}</span>}
         {sent
-          ? <span className="small">Saved as WDI #{sent.number}.{sent.emailedTo.length ? ` Email draft for ${sent.emailedTo.join(', ')} is in office@ Drafts.` : ''}{sent.frDocs ? ' Saved to FieldRoutes.' : ''}{sent.note ? ` ${sent.note}` : ''}</span>
-          : <button className="primary" disabled={problems.length > 0 || w.send?.status === 'sending'} onClick={onSend}>{w.send?.status === 'sending' ? 'Saving…' : 'Finish and save reports'}</button>}
+          ? <span className="small">{rv ? `Re-issued WDI #${sent.number}.` : `Saved as WDI #${sent.number}.`}{sent.emailedTo.length ? ` Email draft for ${sent.emailedTo.join(', ')} is in office@ Drafts.` : ''}{sent.frDocs ? ' Saved to FieldRoutes.' : ''}{sent.note ? ` ${sent.note}` : ''}</span>
+          : <button className="primary" disabled={problems.length > 0 || w.send?.status === 'sending'} onClick={onSend}>{w.send?.status === 'sending' ? 'Saving…' : rv ? 'Re-issue corrected reports' : 'Finish and save reports'}</button>}
       </div>
-      {sent && pre && (
+      {sent && pre && !rv && (
         <section className="card">
           <h3>Seller wants the work done?</h3>
           <p className="small muted">Turn the priced work into a normal proposal they can sign now or by email.</p>
