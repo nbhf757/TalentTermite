@@ -4,8 +4,10 @@
 // Requires a signed-in Talent user. Sending the same client_ref again returns the saved one; updated reports after
 // treatment are done by the office for now.
 // Request: POST the payload from app/src/lib/wdiSubmit.ts (buildWdiSubmission).
-// Response: { id, number, draft_to, email_note?, fr_docs, fr_note? }
+// Response: { id, number, draft_to, draft_thread?, email_note?, fr_docs, fr_note? }
+// The draft is a reply-all on the property's appointment-confirmation thread in office@ when one is found.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
+import { findThread, lc, type Found } from './thread.ts';
 import { COMPANY, renderMoisture, renderNpma, renderReport, type Moisture, type Npma, type ReportDoc } from './forms.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
@@ -43,24 +45,51 @@ async function msToken() {
   graphToken = { value: d.access_token, exp: Date.now() + Number(d.expires_in ?? 3000) * 1000 };
   return graphToken.value;
 }
-/** Saves the email as a draft in the office@ mailbox (Drafts folder). Nothing is sent: a CSR reviews it and presses Send. */
-async function draftEmail(to: string[], subject: string, html: string, attachments: { filename: string; bytes: Uint8Array }[]) {
+type Att = { filename: string; bytes: Uint8Array };
+const graphUrl = (from: string, path: string) => `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(from)}${path}`;
+const fileAtt = (a: Att) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.filename, contentType: 'application/pdf', contentBytes: b64(a.bytes) });
+/** Saves the email as a draft in the office@ mailbox. Nothing is sent: a CSR reviews it and presses Send.
+ *  When the property's confirmation thread is found, the draft is a reply-all on it (keeps the thread together, with
+ *  the earlier messages quoted below); otherwise it is a new email. */
+async function draftEmail(to: string[], subject: string, html: string, attachments: Att[], street: string, agentEmails: string[]) {
   const from = Deno.env.get('MAIL_FROM');
   let token: string | null;
   try { token = await msToken(); } catch (e) { return { ok: false, note: (e as Error).message }; }
   if (!token || !from) return { ok: false, note: 'Email is not set up yet.' };
-  const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(from)}/messages`, {
-    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      subject, body: { contentType: 'HTML', content: html },
-      toRecipients: to.map(address => ({ emailAddress: { address } })),
-      attachments: attachments.map(a => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.filename, contentType: 'application/pdf', contentBytes: b64(a.bytes) })),
-    }),
+  const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const fail = async (r: Response, what: string) => {
+    const body = await r.text().catch(() => '');
+    console.error(what, r.status, body.slice(0, 300));
+    return { ok: false, note: r.status === 403 ? 'The email draft could not be saved: Outlook needs the Mail.ReadWrite permission for the app. The office can email the PDFs from FieldRoutes for now.' : `The email draft could not be saved (${r.status}). The office can email the PDFs from FieldRoutes for now.` };
+  };
+
+  let thread: Found | null = null;
+  try { thread = await findThread(token, from, street, agentEmails); } catch (e) { console.error('thread', (e as Error).message); }
+  if (thread) {
+    const r = await fetch(graphUrl(from, `/messages/${thread.id}/createReplyAll`), { method: 'POST', headers: auth, body: '{}' });
+    if (r.ok) {
+      const draft = await r.json() as { id: string; body?: { content?: string }; toRecipients?: { emailAddress: { address: string } }[]; ccRecipients?: { emailAddress: { address: string } }[] };
+      const have = new Set([...(draft.toRecipients ?? []), ...(draft.ccRecipients ?? [])].map(x => lc(x.emailAddress?.address)));
+      const toList = [...(draft.toRecipients ?? []), ...to.filter(a => !have.has(lc(a))).map(address => ({ emailAddress: { address } }))];
+      const quoted = draft.body?.content ?? '';
+      const merged = /<body[^>]*>/i.test(quoted) ? quoted.replace(/<body([^>]*)>/i, `<body$1>${html}`) : html + quoted;
+      const u = await fetch(graphUrl(from, `/messages/${draft.id}`), { method: 'PATCH', headers: auth, body: JSON.stringify({ body: { contentType: 'HTML', content: merged }, toRecipients: toList }) });
+      if (!u.ok) return fail(u, 'reply patch');
+      for (const a of attachments) {
+        const x = await fetch(graphUrl(from, `/messages/${draft.id}/attachments`), { method: 'POST', headers: auth, body: JSON.stringify(fileAtt(a)) });
+        if (!x.ok) return fail(x, 'reply attach');
+      }
+      return { ok: true, id: draft.id, thread: thread.subject, note: undefined };
+    }
+    console.error('createReplyAll', r.status, (await r.text().catch(() => '')).slice(0, 200));   // fall through to a new email
+  }
+
+  const r = await fetch(graphUrl(from, '/messages'), {
+    method: 'POST', headers: auth,
+    body: JSON.stringify({ subject, body: { contentType: 'HTML', content: html }, toRecipients: to.map(address => ({ emailAddress: { address } })), attachments: attachments.map(fileAtt) }),
   });
-  if (r.ok) { const d = await r.json().catch(() => ({})); return { ok: true, id: String(d.id ?? ''), note: undefined }; }
-  const body = await r.text().catch(() => '');
-  console.error('draft', r.status, body.slice(0, 300));
-  return { ok: false, note: r.status === 403 ? 'The email draft could not be saved: Outlook needs the Mail.ReadWrite permission for the app. The office can email the PDFs from FieldRoutes for now.' : `The email draft could not be saved (${r.status}). The office can email the PDFs from FieldRoutes for now.` };
+  if (r.ok) { const d = await r.json().catch(() => ({})); return { ok: true, id: String(d.id ?? ''), thread: null, note: undefined }; }
+  return fail(r, 'draft');
 }
 
 // ---------- FieldRoutes ----------
@@ -155,7 +184,7 @@ Deno.serve(async req => {
     } else notes.push('Not linked to a FieldRoutes customer, so nothing was uploaded there.');
 
     // Email: a draft in office@ for a CSR to review and send (never sent automatically).
-    let drafted: string[] = [], emailNote: string | undefined;
+    let drafted: string[] = [], emailNote: string | undefined, replyTo: string | undefined;
     if (emails.length) {
       const pre = p.kind === 'prelisting';
       const subject = pre ? `Pre-listing inspection: ${street}` : `WDI and moisture reports: ${street}`;
@@ -163,11 +192,11 @@ Deno.serve(async req => {
       const html = `<p>${hello}</p><p>Attached are the ${pre ? 'pre-listing report, NPMA-33 WDI report and moisture report' : 'NPMA-33 WDI report and moisture report'} for <strong>${esc(street)}${cityLine ? `, ${esc(cityLine)}` : ''}</strong>, inspected ${esc(p.inspected_on)} by ${esc(me.full_name)}.</p>` +
         (pre ? '<p>The pre-listing report lists what will need to be fixed for the WDI, borderline items that may come up at the buyer\'s inspection, and other things our inspector noticed, with our prices. We are glad to schedule any of the work before the home goes on the market.</p>' : '') +
         `<p>The inspection fee is $${(Number(p.fee) || 0).toFixed(2)}, due at closing. Questions? Call us at ${COMPANY.phone}.</p><p>Talent Pest Control<br>${COMPANY.street}, ${COMPANY.city}<br>${COMPANY.phone}</p>`;
-      const r = await draftEmail(emails, subject, html, files.map(f => ({ filename: f.filename, bytes: f.bytes })));
-      if (r.ok) { drafted = emails; await db.from('wdi_inspections').update({ email_draft: { to: emails, id: r.id, at: new Date().toISOString() } }).eq('id', id); }
+      const r = await draftEmail(emails, subject, html, files.map(f => ({ filename: f.filename, bytes: f.bytes })), street, [p.agent?.email ?? '', ...emails]);
+      if (r.ok) { drafted = emails; replyTo = r.thread ?? undefined; if (replyTo) emailNote = `The draft is a reply on the office@ thread "${replyTo}".`; await db.from('wdi_inspections').update({ email_draft: { to: emails, id: r.id, thread: r.thread, at: new Date().toISOString() } }).eq('id', id); }
       else emailNote = r.note;
     }
-    return json({ id, number, draft_to: drafted, email_note: emailNote, fr_docs: Object.keys(frDocs).length, fr_note: notes.join(' ') || undefined });
+    return json({ id, number, draft_to: drafted, draft_thread: replyTo, email_note: emailNote, fr_docs: Object.keys(frDocs).length, fr_note: notes.join(' ') || undefined });
   } catch (e) {
     const msg = (e as { message?: string }).message ?? String(e);
     console.error('submit-wdi', msg);
