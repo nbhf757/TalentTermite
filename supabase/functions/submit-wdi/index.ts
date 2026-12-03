@@ -1,9 +1,10 @@
 // Saves a WDI inspection from the app (Nathan 2026-12-03), makes the NPMA-33 and Moisture PDFs (plus the pre-listing
-// report for pre-listing), stores them, uploads them to the customer's FieldRoutes Documents, and emails them.
+// report for pre-listing), stores them, uploads them to the customer's FieldRoutes Documents, and puts an email with
+// the PDFs in the office@ Outlook Drafts folder for a CSR to review and send (Nathan 2026-12-03: drafts, never auto-send).
 // Requires a signed-in Talent user. Sending the same client_ref again returns the saved one; updated reports after
 // treatment are done by the office for now.
 // Request: POST the payload from app/src/lib/wdiSubmit.ts (buildWdiSubmission).
-// Response: { id, number, emailed_to, email_note?, fr_docs, fr_note? }
+// Response: { id, number, draft_to, email_note?, fr_docs, fr_note? }
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { COMPANY, renderMoisture, renderNpma, renderReport, type Moisture, type Npma, type ReportDoc } from './forms.ts';
 
@@ -42,20 +43,24 @@ async function msToken() {
   graphToken = { value: d.access_token, exp: Date.now() + Number(d.expires_in ?? 3000) * 1000 };
   return graphToken.value;
 }
-async function sendEmail(to: string[], subject: string, html: string, attachments: { filename: string; bytes: Uint8Array }[]) {
+/** Saves the email as a draft in the office@ mailbox (Drafts folder). Nothing is sent: a CSR reviews it and presses Send. */
+async function draftEmail(to: string[], subject: string, html: string, attachments: { filename: string; bytes: Uint8Array }[]) {
   const from = Deno.env.get('MAIL_FROM');
   let token: string | null;
   try { token = await msToken(); } catch (e) { return { ok: false, note: (e as Error).message }; }
   if (!token || !from) return { ok: false, note: 'Email is not set up yet.' };
-  const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(from)}/sendMail`, {
+  const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(from)}/messages`, {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ saveToSentItems: true, message: {
+    body: JSON.stringify({
       subject, body: { contentType: 'HTML', content: html },
       toRecipients: to.map(address => ({ emailAddress: { address } })),
       attachments: attachments.map(a => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.filename, contentType: 'application/pdf', contentBytes: b64(a.bytes) })),
-    } }),
+    }),
   });
-  return r.ok ? { ok: true, note: undefined } : { ok: false, note: `Email failed (${r.status}).` };
+  if (r.ok) { const d = await r.json().catch(() => ({})); return { ok: true, id: String(d.id ?? ''), note: undefined }; }
+  const body = await r.text().catch(() => '');
+  console.error('draft', r.status, body.slice(0, 300));
+  return { ok: false, note: r.status === 403 ? 'The email draft could not be saved: Outlook needs the Mail.ReadWrite permission for the app. The office can email the PDFs from FieldRoutes for now.' : `The email draft could not be saved (${r.status}). The office can email the PDFs from FieldRoutes for now.` };
 }
 
 // ---------- FieldRoutes ----------
@@ -96,8 +101,8 @@ Deno.serve(async req => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(p.inspected_on ?? '')) return json({ error: 'Bad inspection date.' }, 400);
   const emails = (p.email_to ?? []).filter(e => /^\S+@\S+\.\S+$/.test(e)).slice(0, 4);
 
-  const { data: existing } = await db.from('wdi_inspections').select('id, number, emailed_to, fr_document_ids').eq('client_ref', p.client_ref).maybeSingle();
-  if (existing) return json({ id: existing.id, number: existing.number, emailed_to: existing.emailed_to ?? [], fr_docs: Object.keys(existing.fr_document_ids ?? {}).length, email_note: 'Already sent.' });
+  const { data: existing } = await db.from('wdi_inspections').select('id, number, email_draft, fr_document_ids').eq('client_ref', p.client_ref).maybeSingle();
+  if (existing) return json({ id: existing.id, number: existing.number, draft_to: (existing.email_draft as { to?: string[] } | null)?.to ?? [], fr_docs: Object.keys(existing.fr_document_ids ?? {}).length, email_note: 'Already saved.' });
 
   try {
     const sig = pngBytes(p.signature ?? '');
@@ -149,8 +154,8 @@ Deno.serve(async req => {
       await db.from('wdi_inspections').update({ fr_document_ids: frDocs }).eq('id', id);
     } else notes.push('Not linked to a FieldRoutes customer, so nothing was uploaded there.');
 
-    // Email
-    let emailed: string[] = [], emailNote: string | undefined;
+    // Email: a draft in office@ for a CSR to review and send (never sent automatically).
+    let drafted: string[] = [], emailNote: string | undefined;
     if (emails.length) {
       const pre = p.kind === 'prelisting';
       const subject = pre ? `Pre-listing inspection: ${street}` : `WDI and moisture reports: ${street}`;
@@ -158,11 +163,11 @@ Deno.serve(async req => {
       const html = `<p>${hello}</p><p>Attached are the ${pre ? 'pre-listing report, NPMA-33 WDI report and moisture report' : 'NPMA-33 WDI report and moisture report'} for <strong>${esc(street)}${cityLine ? `, ${esc(cityLine)}` : ''}</strong>, inspected ${esc(p.inspected_on)} by ${esc(me.full_name)}.</p>` +
         (pre ? '<p>The pre-listing report lists what will need to be fixed for the WDI, borderline items that may come up at the buyer\'s inspection, and other things our inspector noticed, with our prices. We are glad to schedule any of the work before the home goes on the market.</p>' : '') +
         `<p>The inspection fee is $${(Number(p.fee) || 0).toFixed(2)}, due at closing. Questions? Call us at ${COMPANY.phone}.</p><p>Talent Pest Control<br>${COMPANY.street}, ${COMPANY.city}<br>${COMPANY.phone}</p>`;
-      const r = await sendEmail(emails, subject, html, files.map(f => ({ filename: f.filename, bytes: f.bytes })));
-      if (r.ok) { emailed = emails; await db.from('wdi_inspections').update({ emailed_to: emails }).eq('id', id); }
+      const r = await draftEmail(emails, subject, html, files.map(f => ({ filename: f.filename, bytes: f.bytes })));
+      if (r.ok) { drafted = emails; await db.from('wdi_inspections').update({ email_draft: { to: emails, id: r.id, at: new Date().toISOString() } }).eq('id', id); }
       else emailNote = r.note;
     }
-    return json({ id, number, emailed_to: emailed, email_note: emailNote, fr_docs: Object.keys(frDocs).length, fr_note: notes.join(' ') || undefined });
+    return json({ id, number, draft_to: drafted, email_note: emailNote, fr_docs: Object.keys(frDocs).length, fr_note: notes.join(' ') || undefined });
   } catch (e) {
     const msg = (e as { message?: string }).message ?? String(e);
     console.error('submit-wdi', msg);

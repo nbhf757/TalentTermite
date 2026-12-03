@@ -89,7 +89,7 @@ export function buildWdiSubmission(i: WdiInput, now = new Date()) {
   };
 }
 
-export type WdiResult = { id: string; number: number; emailed_to: string[]; email_note?: string; fr_docs: number; fr_note?: string };
+export type WdiResult = { id: string; number: number; draft_to: string[]; email_note?: string; fr_docs: number; fr_note?: string };
 
 export async function submitWdi(payload: ReturnType<typeof buildWdiSubmission>): Promise<WdiResult> {
   if (!supabase) throw new Error('The app is not connected to the server.');

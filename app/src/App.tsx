@@ -149,7 +149,7 @@ export default function App() {
     setWdi({ ...w, send: { status: 'sending' } });
     try {
       const r = await submitWdi(buildWdiSubmission({ wdi: w, customer, answers, comments, book, totals: sum, work, inspector: fullName }));
-      setWdi({ ...w, send: { status: 'sent', number: r.number, at: new Date().toISOString(), emailedTo: r.emailed_to, frDocs: r.fr_docs,
+      setWdi({ ...w, send: { status: 'sent', number: r.number, at: new Date().toISOString(), emailedTo: r.draft_to ?? [], frDocs: r.fr_docs,
         note: [r.email_note, r.fr_note].filter(Boolean).join(' ') || undefined } });
     } catch (e) {
       setWdi({ ...w, send: { status: 'error', note: (e as Error).message } });

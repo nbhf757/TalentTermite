@@ -37,7 +37,7 @@ export default function WdiReportScreen({ input, onChange, onSend, onMakeProposa
   return (
     <div className="screen">
       <h2>{pre ? 'Pre-listing report and send' : 'Review and send'}</h2>
-      <p className="small muted">{WDI_KIND_LABEL[w.kind || 'buyer']} for {c.address || 'the property'}. The NPMA-33{pre ? ', Moisture report and this report' : ' and Moisture report'} go to FieldRoutes and to the people checked below.</p>
+      <p className="small muted">{WDI_KIND_LABEL[w.kind || 'buyer']} for {c.address || 'the property'}. The NPMA-33{pre ? ', Moisture report and this report' : ' and Moisture report'} go to FieldRoutes, and an email with them waits in the office@ Outlook Drafts for the office to check and send.</p>
 
       {pre && <>
         {section({ k: 'must', title: REPORT_TEXT.must, note: REPORT_TEXT.mustNote, items: findings.must, extra: 'must', extraLabel: 'Anything else that must be fixed' })}
@@ -66,12 +66,12 @@ export default function WdiReportScreen({ input, onChange, onSend, onMakeProposa
       </>}
 
       <section className="card">
-        <h3>Send to</h3>
+        <h3>Email draft for the office</h3>
         <label className="check"><input type="checkbox" disabled={locked} checked={w.emailAgent} onChange={e => up({ emailAgent: e.target.checked })} />
           &nbsp;{agentLabel(w.kind)}: {w.agent.email || <span className="warn-text">no email entered (Customer step)</span>}</label>
         <label className="check"><input type="checkbox" disabled={locked} checked={w.emailCustomer} onChange={e => up({ emailCustomer: e.target.checked })} />
           &nbsp;Customer: {c.email || <span className="muted">no email entered</span>}</label>
-        <p className="small muted">A copy always goes to the customer's FieldRoutes Documents when the customer is linked.</p>
+        <p className="small muted">Nothing is emailed automatically. The office reviews the draft in Outlook and sends it. A copy always goes to the customer's FieldRoutes Documents when the customer is linked.</p>
       </section>
 
       <section className="card">
@@ -86,8 +86,8 @@ export default function WdiReportScreen({ input, onChange, onSend, onMakeProposa
       <div className="save-bar">
         {w.send?.status === 'error' && <span className="small warn-text">{w.send.note}</span>}
         {sent
-          ? <span className="small">Sent as WDI #{sent.number}.{sent.emailedTo.length ? ` Emailed to ${sent.emailedTo.join(', ')}.` : ''}{sent.frDocs ? ' Saved to FieldRoutes.' : ''}{sent.note ? ` ${sent.note}` : ''}</span>
-          : <button className="primary" disabled={problems.length > 0 || w.send?.status === 'sending'} onClick={onSend}>{w.send?.status === 'sending' ? 'Sending…' : 'Send reports'}</button>}
+          ? <span className="small">Saved as WDI #{sent.number}.{sent.emailedTo.length ? ` Email draft for ${sent.emailedTo.join(', ')} is in office@ Drafts.` : ''}{sent.frDocs ? ' Saved to FieldRoutes.' : ''}{sent.note ? ` ${sent.note}` : ''}</span>
+          : <button className="primary" disabled={problems.length > 0 || w.send?.status === 'sending'} onClick={onSend}>{w.send?.status === 'sending' ? 'Saving…' : 'Finish and save reports'}</button>}
       </div>
       {sent && pre && (
         <section className="card">
