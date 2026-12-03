@@ -367,3 +367,39 @@ export async function renderReport(doc: ReportDoc, number: number, revised?: str
   stampRevised(pdf, bold, revised);
   return await pdf.save();
 }
+
+// ---------- photo report (CompanyCam photos from the inspection day) ----------
+export type PhotoItem = { bytes: Uint8Array; caption: string };
+/** Six photos a page with a caption under each, headed like the other reports. JPEGs from CompanyCam (PNG also works). */
+export async function renderPhotos(items: PhotoItem[], f: Pick<FormInfo, 'date' | 'property' | 'inspector' | 'revised'>, number: number): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle(`Photo Report - ${f.property[0]}`); pdf.setAuthor(COMPANY.name);
+  const reg = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const W = 612, H = 792, M = 40, green = rgb(0.553, 0.753, 0.247), muted = rgb(0.4, 0.42, 0.44);
+  const cols = 2, rows = 3, gap = 14, headH = 70, capH = 22;
+  const cellW = (W - 2 * M - gap) / cols, cellH = (H - 2 * M - headH - 20 - gap * (rows - 1)) / rows, imgH = cellH - capH;
+  let page: PDFPage | null = null; let n = 0;
+  for (const it of items) {
+    if (n % (cols * rows) === 0) {
+      page = pdf.addPage([W, H]);
+      page.drawRectangle({ x: 0, y: H - 8, width: W, height: 8, color: green });
+      page.drawText('Photo Report', { x: M, y: H - M - 6, size: 18, font: bold });
+      page.drawText(clean(`${f.property[0]}, ${f.property[1]}`), { x: M, y: H - M - 26, size: 10, font: reg, color: muted });
+      page.drawText(clean(`WDI #${number} | Inspected ${f.date} by ${f.inspector} | ${COMPANY.name} ${COMPANY.phone}`), { x: M, y: H - M - 40, size: 9, font: reg, color: muted });
+      page.drawLine({ start: { x: M, y: H - M - 50 }, end: { x: W - M, y: H - M - 50 }, thickness: 1.5, color: green });
+    }
+    const i = n % (cols * rows), cx = M + (i % cols) * (cellW + gap), top = H - M - headH - Math.floor(i / cols) * (cellH + gap);
+    try {
+      const img = it.bytes[0] === 0x89 ? await pdf.embedPng(it.bytes) : await pdf.embedJpg(it.bytes);
+      const s = Math.min(cellW / img.width, imgH / img.height), w = img.width * s, h = img.height * s;
+      page!.drawImage(img, { x: cx + (cellW - w) / 2, y: top - h, width: w, height: h });
+    } catch { page!.drawText('(photo could not be shown)', { x: cx + 4, y: top - 20, size: 9, font: reg, color: muted }); }
+    wrap(it.caption, reg, 8.5, cellW).slice(0, 2).forEach((l, k) =>
+      page!.drawText(l, { x: cx, y: top - imgH - 11 - k * 10, size: 8.5, font: reg, color: rgb(0.2, 0.2, 0.2) }));
+    n++;
+  }
+  const pages = pdf.getPages();
+  pages.forEach((pg, i) => pg.drawText(clean(`Talent Pest Control | Photo Report, WDI #${number} | Page ${i + 1} of ${pages.length}`), { x: M, y: 24, size: 8, font: reg, color: muted }));
+  stampRevised(pdf, bold, f.revised);
+  return await pdf.save();
+}

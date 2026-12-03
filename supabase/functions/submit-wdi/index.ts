@@ -9,7 +9,8 @@
 // The draft is a reply-all on the property's appointment-confirmation thread in office@ when one is found.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { findThread, lc, type Found } from './thread.ts';
-import { COMPANY, renderMoisture, renderNpma, renderReport, type Moisture, type Npma, type ReportDoc } from './forms.ts';
+import { COMPANY, renderMoisture, renderNpma, renderPhotos, renderReport, type Moisture, type Npma, type ReportDoc } from './forms.ts';
+import { caption, ccGet, dayPhotos, findProject, photoUrl } from './companycam.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -86,12 +87,18 @@ async function draftEmail(to: string[], subject: string, html: string, attachmen
     console.error('createReplyAll', r.status, (await r.text().catch(() => '')).slice(0, 200));   // fall through to a new email
   }
 
+  // New email: create the draft, then add the PDFs one at a time (each request stays well under Graph's size limit).
   const r = await fetch(graphUrl(from, '/messages'), {
     method: 'POST', headers: auth,
-    body: JSON.stringify({ subject, body: { contentType: 'HTML', content: html }, toRecipients: to.map(address => ({ emailAddress: { address } })), attachments: attachments.map(fileAtt) }),
+    body: JSON.stringify({ subject, body: { contentType: 'HTML', content: html }, toRecipients: to.map(address => ({ emailAddress: { address } })) }),
   });
-  if (r.ok) { const d = await r.json().catch(() => ({})); return { ok: true, id: String(d.id ?? ''), thread: null, note: undefined }; }
-  return fail(r, 'draft');
+  if (!r.ok) return fail(r, 'draft');
+  const d = await r.json().catch(() => ({})) as { id?: string };
+  for (const a of attachments) {
+    const x = await fetch(graphUrl(from, `/messages/${d.id}/attachments`), { method: 'POST', headers: auth, body: JSON.stringify(fileAtt(a)) });
+    if (!x.ok) return fail(x, 'draft attach');
+  }
+  return { ok: true, id: String(d.id ?? ''), thread: null, note: undefined };
 }
 
 // ---------- FieldRoutes ----------
@@ -204,6 +211,32 @@ Deno.serve(async req => {
     ];
     if (p.kind === 'prelisting' && p.report) files.push({ key: 'report', filename: `Pre-Listing_Report_${slug}${tag}.pdf`, label: lbl(`Pre-listing report #${number}`), bytes: await renderReport(p.report, number, revised) });
 
+    // Photo report from CompanyCam: the job at this address, photos taken on the inspection day.
+    const notes: string[] = [];
+    let photoNote: string | undefined;
+    const ccToken = Deno.env.get('COMPANYCAM_TOKEN');
+    if (ccToken) {
+      try {
+        const get = ccGet(ccToken);
+        const proj = await findProject(get, street, cust.city);
+        if (!proj) photoNote = 'No CompanyCam job found for this address, so no photo report was attached.';
+        else {
+          const photos = await dayPhotos(get, proj.id, inspectedOn);
+          const items: { bytes: Uint8Array; caption: string }[] = [];
+          for (const ph of photos) {
+            const url = photoUrl(ph); if (!url) continue;
+            const r = await fetch(url);
+            if (r.ok) items.push({ bytes: new Uint8Array(await r.arrayBuffer()), caption: caption(ph) });
+          }
+          if (!items.length) photoNote = `No CompanyCam photos from ${inspectedOn} at this address, so no photo report was attached.`;
+          else {
+            files.push({ key: 'photos', filename: `Photo_Report_${slug}${tag}.pdf`, label: lbl(`Photo report #${number} (${items.length} photos)`), bytes: await renderPhotos(items, { ...info }, number) });
+            photoNote = `Photo report attached (${items.length} CompanyCam photos).`;
+          }
+        }
+      } catch (e) { photoNote = `CompanyCam photos could not be added (${(e as Error).message}).`; }
+    }
+
     const paths: Record<string, string> = {};
     for (const f of files) {
       const path = rev ? `wdi/${number}/r${rev}/${f.key}.pdf` : `wdi/${number}/${f.key}.pdf`;
@@ -214,7 +247,7 @@ Deno.serve(async req => {
     await db.from('wdi_inspections').update({ pdf_paths: paths }).eq('id', id).throwOnError();
 
     // FieldRoutes (only when the customer is linked). Revised PDFs go next to the originals, which stay as the record.
-    const frDocs: Record<string, string> = {}; const notes: string[] = [];
+    const frDocs: Record<string, string> = {};
     if (cust.fr_customer_id && frBase()) {
       for (const f of files) {
         try { frDocs[f.key] = await frUploadPdf(db, id, cust.fr_customer_id, f.bytes, f.filename, f.label); }
@@ -240,7 +273,7 @@ Deno.serve(async req => {
       if (r.ok) { drafted = emails; replyTo = r.thread ?? undefined; if (replyTo) emailNote = `The draft is a reply on the office@ thread "${replyTo}".`; await db.from('wdi_inspections').update({ email_draft: { to: emails, id: r.id, thread: r.thread, at: new Date().toISOString() } }).eq('id', id); }
       else emailNote = r.note;
     }
-    return json({ id, number, revision: rev, draft_to: drafted, draft_thread: replyTo, email_note: emailNote, fr_docs: Object.keys(frDocs).length, fr_note: notes.join(' ') || undefined });
+    return json({ id, number, revision: rev, draft_to: drafted, draft_thread: replyTo, email_note: [emailNote, photoNote].filter(Boolean).join(' ') || undefined, fr_docs: Object.keys(frDocs).length, fr_note: notes.join(' ') || undefined });
   } catch (e) {
     const msg = (e as { message?: string }).message ?? String(e);
     console.error('submit-wdi', msg);
