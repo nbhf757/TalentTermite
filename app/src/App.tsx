@@ -18,18 +18,22 @@ import MaterialsEditor from './screens/MaterialsEditor';
 import JobsScreen from './screens/JobsScreen';
 import CloseoutScreen from './screens/CloseoutScreen';
 import type { OpenRow } from './lib/openProposals';
+import { emptyWdi, wdiSteps, type Wdi } from './lib/wdi';
+import { buildWdiSubmission, submitWdi } from './lib/wdiSubmit';
+import { MoistureScreen, NpmaScreen, WdiSetup } from './screens/WdiForms';
+import WdiReportScreen from './screens/WdiReportScreen';
 import './App.css';
 
 const STEPS = ['Customer', 'Drawing', 'Inspection', 'Work', 'Proposal'] as const;
-type Step = (typeof STEPS)[number];
+type Step = (typeof STEPS)[number] | 'NPMA-33' | 'Moisture' | 'Report';
 
 type Draft = {
   step: Step; sections: Section[]; answers: Answers; comments: string; work: Work;
-  brand: Brand; customer: Customer; signoff: Signoff;
+  brand: Brand; customer: Customer; signoff: Signoff; wdi: Wdi;
 };
 const freshDraft = (): Draft => ({
   step: 'Customer', sections: [newSection(1)], answers: {}, comments: '', work: emptyWork(),
-  brand: 'talent_foundation', customer: emptyCustomer(), signoff: emptySignoff(),
+  brand: 'talent_foundation', customer: emptyCustomer(), signoff: emptySignoff(), wdi: emptyWdi(),
 });
 
 export default function App() {
@@ -42,6 +46,8 @@ export default function App() {
   const [brand, setBrand] = useState<Brand>(init.brand);
   const [customer, setCustomer] = useState<Customer>(init.customer);
   const [signoff, setSignoff] = useState<Signoff>(init.signoff);
+  const [wdi, setWdi] = useState<Wdi>({ ...emptyWdi(), ...init.wdi });
+  const [fullName, setFullName] = useState('');
   const session = useSession();
   const [isAdmin, setIsAdmin] = useState(false);
   const [canSeeJobs, setCanSeeJobs] = useState(false);
@@ -53,21 +59,37 @@ export default function App() {
   const [editingMaterials, setEditingMaterials] = useState(false);
   useEffect(() => {
     if (!session || !supabase) { setIsAdmin(false); setCanSeeJobs(false); setRole(''); return; }
-    supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle()
-      .then(({ data }) => { setRole(data?.role ?? ''); setIsAdmin(data?.role === 'admin'); setCanSeeJobs(['admin', 'manager', 'office'].includes(data?.role ?? '')); });
+    supabase.from('profiles').select('role, full_name').eq('id', session.user.id).maybeSingle()
+      .then(({ data }) => { setRole(data?.role ?? ''); setFullName(data?.full_name ?? ''); setIsAdmin(data?.role === 'admin'); setCanSeeJobs(['admin', 'manager', 'office'].includes(data?.role ?? '')); });
   }, [session]);
 
   useEffect(() => {
-    saveDraft<Draft>({ step, sections, answers, comments, work, brand, customer, signoff });
-  }, [step, sections, answers, comments, work, brand, customer, signoff]);
+    saveDraft<Draft>({ step, sections, answers, comments, work, brand, customer, signoff, wdi });
+  }, [step, sections, answers, comments, work, brand, customer, signoff, wdi]);
+
+  // WDI: always Talent Pest Control; the inspector's license fills in from the settings by name.
+  useEffect(() => { if (wdi.on && brand !== 'talent_pest') setBrand('talent_pest'); }, [wdi.on, brand]);
+  useEffect(() => {
+    if (!wdi.on || wdi.license || !fullName || !supabase) return;
+    supabase.from('app_settings').select('value').eq('key', 'wdi_licenses').maybeSingle().then(({ data }) => {
+      const lic = (data?.value as { licenses?: Record<string, string> } | undefined)?.licenses ?? {};
+      const hit = Object.entries(lic).find(([n]) => n.toLowerCase() === fullName.toLowerCase());
+      if (hit) setWdi(w => (w.license ? w : { ...w, license: hit[1] }));
+    });
+  }, [wdi.on, wdi.license, fullName]);
+  const steps: readonly Step[] = wdi.on ? wdiSteps(wdi.kind) : STEPS;
+  const shownStep: Step = steps.includes(step) ? step : 'Customer';
 
   const unsent = (signoff.signedAt && signoff.save?.status !== 'saved') || (!signoff.signedAt && signoff.unsigned?.status !== 'saved' && work.lines.length > 0);
   const load = (d: Draft) => {
     setStep(d.step); setSections(d.sections); setAnswers(d.answers); setComments(d.comments);
-    setWork(d.work); setBrand(d.brand); setCustomer(d.customer); setSignoff(d.signoff);
+    setWork(d.work); setBrand(d.brand); setCustomer(d.customer); setSignoff(d.signoff); setWdi({ ...emptyWdi(), ...d.wdi });
   };
+  const wdiUnsent = wdi.on && !!wdi.kind && wdi.send?.status !== 'sent';
   const startNew = () => {
-    if (!window.confirm(unsent
+    if (!window.confirm(wdiUnsent
+      ? 'This WDI inspection has NOT been sent. Clearing it loses it. Start over anyway?'
+      : unsent
       ? 'This proposal has NOT been saved to the office. Clearing it loses it. Start a new proposal anyway? (Use "Save, not signed yet" on the Proposal step to keep it.)'
       : 'Start a new proposal? The current one will be cleared from this device.')) return;
     clearDraft(); load(freshDraft()); setShowJobs(false); setShowCloseout(false);
@@ -77,7 +99,7 @@ export default function App() {
     if (unsent && !window.confirm('The proposal on this device has NOT been saved to the office. Opening another one replaces it. Continue?')) return;
     const d = r.app_draft as Partial<Draft>;
     load({
-      ...freshDraft(), ...d, step: 'Proposal',
+      ...freshDraft(), ...d, step: 'Proposal', wdi: emptyWdi(),
       signoff: { ...emptySignoff(), clientRef: r.client_ref ?? undefined, unsigned: { status: 'saved', number: r.number, at: r.updated_at ?? r.sent_at ?? '' } },
     });
     setShowOpen(false);
@@ -121,6 +143,18 @@ export default function App() {
       setSignoff({ ...so, unsigned: { status: 'error', note: (e as Error).message } });
     }
   }, [signoff, brand, customer, book, sum, work, suggestions, comments, sections, answers]);
+
+  const sendWdi = useCallback(async () => {
+    const w = { ...wdi, clientRef: wdi.clientRef ?? crypto.randomUUID() };
+    setWdi({ ...w, send: { status: 'sending' } });
+    try {
+      const r = await submitWdi(buildWdiSubmission({ wdi: w, customer, answers, comments, book, totals: sum, work, inspector: fullName }));
+      setWdi({ ...w, send: { status: 'sent', number: r.number, at: new Date().toISOString(), emailedTo: r.emailed_to, frDocs: r.fr_docs,
+        note: [r.email_note, r.fr_note].filter(Boolean).join(' ') || undefined } });
+    } catch (e) {
+      setWdi({ ...w, send: { status: 'error', note: (e as Error).message } });
+    }
+  }, [wdi, customer, answers, comments, book, sum, work, fullName]);
 
   const waiting = !!signoff.signedAt && signoff.save?.status !== 'saved' && signoff.save?.status !== 'sending';
   useEffect(() => { if (waiting && session) trySend(); }, [waiting, session]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -176,20 +210,25 @@ export default function App() {
       : editingPrices ? <main><PriceEditor onClose={() => { setEditingPrices(false); loadPriceBook().then(setBook); }}
           onMaterials={() => { setEditingPrices(false); setEditingMaterials(true); }} /></main> : <>
       <nav className="steps">
-        {STEPS.map((s, i) => (
-          <button key={s} className={s === step ? 'step active' : 'step'} onClick={() => setStep(s)}>{i + 1}. {s}</button>
+        {steps.map((s, i) => (
+          <button key={s} className={s === shownStep ? 'step active' : 'step'} onClick={() => setStep(s)}>{i + 1}. {s}</button>
         ))}
       </nav>
       <main>
-        {step === 'Customer' && <CustomerScreen brand={brand} onBrand={setBrand} customer={customer} onChange={setCustomer} />}
-        {step === 'Drawing' && <DrawingScreen sections={sections} setSections={setSections} />}
-        {step === 'Inspection' && (
+        {shownStep === 'Customer' && <CustomerScreen brand={brand} onBrand={setBrand} customer={customer} onChange={setCustomer}
+          hideBrand={wdi.on} top={<WdiSetup wdi={wdi} onChange={setWdi} />} />}
+        {shownStep === 'NPMA-33' && <NpmaScreen wdi={wdi} onChange={setWdi} />}
+        {shownStep === 'Moisture' && <MoistureScreen wdi={wdi} onChange={setWdi} answers={answers} />}
+        {shownStep === 'Report' && <WdiReportScreen input={{ wdi, customer, answers, comments, book, totals: sum, work, inspector: fullName }}
+          onChange={setWdi} onSend={sendWdi} onMakeProposal={() => { setWdi({ ...wdi, on: false }); setStep('Proposal'); }} />}
+        {shownStep === 'Drawing' && <DrawingScreen sections={sections} setSections={setSections} />}
+        {shownStep === 'Inspection' && (
           <InspectionScreen answers={answers} onChange={setAnswers} comments={comments} onComments={setComments} />
         )}
-        {step === 'Work' && (
+        {shownStep === 'Work' && (
           <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} />
         )}
-        {step === 'Proposal' && (
+        {shownStep === 'Proposal' && (
           <ProposalScreen brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
             comments={comments} signoff={signoff} onSignoff={setSignoff} onRetry={trySend} onSaveUnsigned={saveUnsigned} />
         )}

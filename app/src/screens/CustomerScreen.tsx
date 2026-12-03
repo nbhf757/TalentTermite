@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { supabase } from '../lib/supabase';
 
 export type Brand = 'talent_pest' | 'talent_foundation';
@@ -22,8 +22,9 @@ const FIELDS: [keyof Customer, string, string?][] = [
   ['address', 'Street address'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP', 'numeric'],
 ];
 
-export default function CustomerScreen({ brand, onBrand, customer, onChange }: {
+export default function CustomerScreen({ brand, onBrand, customer, onChange, top, hideBrand }: {
   brand: Brand; onBrand: (b: Brand) => void; customer: Customer; onChange: (c: Customer) => void;
+  top?: ReactNode; hideBrand?: boolean;
 }) {
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
@@ -44,11 +45,12 @@ export default function CustomerScreen({ brand, onBrand, customer, onChange }: {
   return (
     <div className="screen">
       <h2>Customer</h2>
-      <div className="tabs">
+      {top}
+      {!hideBrand && <div className="tabs">
         {(Object.keys(BRANDS) as Brand[]).map(b => (
           <button key={b} className={b === brand ? 'tab active' : 'tab'} onClick={() => onBrand(b)}>{BRANDS[b]}</button>
         ))}
-      </div>
+      </div>}
 
       <section className="card">
         <h3>Find in FieldRoutes</h3>
