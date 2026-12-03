@@ -65,8 +65,8 @@ export function NpmaScreen({ wdi, onChange }: { wdi: Wdi; onChange: (w: Wdi) => 
 
       <section className="card">
         <h3>Section II. Inspection findings</h3>
-        <label className="check"><input type="radio" checked={n.visible === false} onChange={() => up({ visible: false, live: { ...n.live, on: false }, evidence: { ...n.evidence, on: false }, damage: { ...n.damage, on: false } })} /> A. <strong>No visible</strong>&nbsp;evidence of wood destroying insects was observed.</label>
-        <label className="check"><input type="radio" checked={n.visible === true} onChange={() => up({ visible: true })} /> B. <strong>Visible</strong>&nbsp;evidence of wood destroying insects was observed.</label>
+        <label className="check"><input type="radio" checked={n.visible === false} onChange={() => up({ visible: false, live: { ...n.live, on: false }, evidence: { ...n.evidence, on: false }, damage: { ...n.damage, on: false } })} /> <span>A. <strong>No visible</strong> evidence of wood destroying insects was observed.</span></label>
+        <label className="check"><input type="radio" checked={n.visible === true} onChange={() => up({ visible: true })} /> <span>B. <strong>Visible</strong> evidence of wood destroying insects was observed.</span></label>
         {n.visible && <div style={{ paddingLeft: 18 }}>
           <CheckText label="1. Live insects" c={n.live} onChange={live => up({ live })} />
           <CheckText label="2. Dead insects, insect parts, frass, shelter tubes, exit holes, or staining" c={n.evidence} onChange={evidence => up({ evidence })} placeholder="e.g. Termite shelter tubes in back left corner of crawlspace" />
