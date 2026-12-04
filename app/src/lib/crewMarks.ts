@@ -11,7 +11,11 @@ import { placedVertices, type Point, type Section } from './footprint';
 /** Safeguard (Nathan 2026-12-04): every drawn crawl space needs its crawl space door on the drawing before the rep moves on. */
 export function drawingProblems(sections: Pick<Section, 'label' | 'areaType' | 'walls' | 'marks'>[]): string[] {
   return sections.flatMap((s, i) => s.areaType === 'crawlspace' && s.walls.length && !(s.marks ?? []).some(m => m.kind === 'door' && m.pts.length)
-    ? [`${(s.label ?? '').trim() || `Section ${i + 1}`}: add the crawl space door to the drawing (Products and marks, Crawl space door).`] : []);
+    ? [`${(s.label ?? '').trim() || `Section ${i + 1}`}: add the crawl space door to the drawing (Products and marks, Crawl space door).`] : [])
+    .concat(sections.some(s => (s.marks ?? []).some(m => m.kind === 'damage' && !(m.size ?? '').trim()))
+      ? ['Pick the type for each Damage mark: moisture, termite or other.'] : [])
+    .concat(sections.some(s => (s.marks ?? []).some(m => m.kind === 'damage' && m.size === 'Other' && !(m.note ?? '').trim()))
+      ? ['Damage marked "Other" needs a note saying what it is.'] : []);
 }
 
 export type MarkKind =
@@ -29,9 +33,16 @@ export type KindInfo = {
   numbered?: boolean;   // gets a legend number (findings, notes)
   sized?: boolean;      // takes a count and lumber size
   sizes?: string[];
+  sizeLabel?: string;   // e.g. Thickness for vapor barrier
+  noCount?: boolean;    // size only, no count (vapor barrier)
+  fixed?: boolean;      // pick from the list only (damage type)
 };
 
 export const JOIST_SIZES = ['2x6x8', '2x6x10', '2x6x12', '2x6x16', '2x8x10', '2x8x12', '2x8x14', '2x8x16', '2x10x12', '2x10x14', '2x10x16', '2x12x16'];
+/** Vapor barrier thickness (Nathan 2026-12-04); the rep can type another. */
+export const VAPOR_SIZES = ['10 mil', '45 mil'];
+/** Damage must say what kind (Nathan 2026-12-04). */
+export const DAMAGE_TYPES = ['Moisture damage', 'Termite damage', 'Other'];
 export const BEAM_SIZES = ['6x6x8', '6x6x10', '6x6x12', '4x6x8', 'Triple 2x10', 'Triple 2x12', 'LVL'];
 
 export const MARK_KINDS: KindInfo[] = [
@@ -42,9 +53,9 @@ export const MARK_KINDS: KindInfo[] = [
   { kind: 'dehu', label: 'Dehumidifier', plural: 'dehumidifiers', color: '#7c3aed', shape: 'pin', letter: 'D', group: 'Moisture' },
   { kind: 'sump', label: 'Sump pump', plural: 'sump pumps', color: '#1d4ed8', shape: 'pin', letter: 'S', group: 'Moisture' },
   { kind: 'drain', label: 'Drain line', plural: 'drain lines', color: '#0284c7', shape: 'line', group: 'Moisture' },
-  { kind: 'vapor', label: 'Vapor barrier', plural: 'vapor barrier notes', color: '#0d9488', shape: 'pin', letter: 'V', group: 'Moisture' },
+  { kind: 'vapor', label: 'Vapor barrier', plural: 'vapor barrier', color: '#0d9488', shape: 'pin', letter: 'V', group: 'Moisture', sized: true, noCount: true, sizeLabel: 'Thickness', sizes: VAPOR_SIZES },
   { kind: 'exclusion', label: 'Exclusion (rodent entry)', plural: 'exclusion points', color: '#dc2626', shape: 'x', group: 'Findings', numbered: true },
-  { kind: 'damage', label: 'Damage', plural: 'damage', color: '#c0392b', shape: 'pin', group: 'Findings', numbered: true },
+  { kind: 'damage', label: 'Damage', plural: 'damage', color: '#c0392b', shape: 'pin', group: 'Findings', numbered: true, sized: true, noCount: true, fixed: true, sizeLabel: 'Type', sizes: DAMAGE_TYPES },
   { kind: 'rot', label: 'Wood rot / fungus', plural: 'wood rot', color: '#a16207', shape: 'pin', group: 'Findings', numbered: true },
   { kind: 'water', label: 'Standing water', plural: 'standing water', color: '#0891b2', shape: 'pin', group: 'Findings', numbered: true },
   { kind: 'repair', label: 'Repair here', plural: 'repairs', color: '#d35400', shape: 'pin', group: 'Findings', numbered: true },
@@ -90,6 +101,12 @@ export function productCounts(sections: Pick<Section, 'marks'>[]): string[] {
     const ms = all.filter(m => m.kind === k.kind);
     if (!ms.length) continue;
     if (k.kind === 'area') { out.push(`${ms.length} ${ms.length === 1 ? 'work area' : k.plural} (${Math.round(ms.reduce((t, m) => t + boxSf(m.pts[0], m.pts[1]), 0))} sq ft)`); continue; }
+    if (k.noCount) {
+      const by = new Map<string, number>();
+      for (const m of ms) { const size = (m.size ?? '').trim() || `${(k.sizeLabel ?? 'size').toLowerCase()} not set`; by.set(size, (by.get(size) ?? 0) + 1); }
+      for (const [size] of by) out.push(`${k.label} (${size})`);
+      continue;
+    }
     if (k.sized) {
       const by = new Map<string, number>();
       for (const m of ms) { const size = (m.size ?? '').trim() || 'size not set'; by.set(size, (by.get(size) ?? 0) + (m.count && m.count > 0 ? m.count : k.kind === 'beam' ? 1 : 0)); }
@@ -139,9 +156,11 @@ function drawingMap(sections: Section[], isExtra: (s: Section) => boolean, crew:
     sections: sections.filter(s => s.walls.length).map(s => ({ label: s.label ?? '', pts: placedVertices(s).map(p => ({ x: r(p.x), y: r(p.y) })), extra: isExtra(s) })),
     marks: marks.map(m => {
       const k = kindInfo(m.kind);
-      return { n: m.n, kind: m.kind, label: k.label, color: k.color, shape: k.shape, letter: k.letter ?? '',
+      // Fixed choices (damage type) become the label: "Termite damage" rather than "Damage".
+      const named = k.fixed && (m.size ?? '').trim() && m.size !== 'Other', sz = k.sized && !k.fixed ? sizedText(m) : '';
+      return { n: m.n, kind: m.kind, label: named ? m.size!.trim() : k.label, color: k.color, shape: k.shape, letter: k.letter ?? '',
         pts: m.pts.map(p => ({ x: r(p.x), y: r(p.y) })),
-        note: crew ? [k.sized ? sizedText(m) : '', (m.note ?? '').trim()].filter(Boolean).join(' - ') : (k.sized ? sizedText(m) : ''),
+        note: crew ? [sz, (m.note ?? '').trim()].filter(Boolean).join(' - ') : sz,
         section: m.section };
     }),
     counts: productCounts(sections),

@@ -2,7 +2,7 @@
 // (Supabase secrets FR_SUBDOMAIN, FR_AUTH_KEY, FR_AUTH_TOKEN), never in the app.
 // Requires a signed-in, active Talent user (verify_jwt plus a profiles row). Read-only.
 // Request: POST { q: string }  (last name, phone, or street address; 3+ characters)
-// Response: { customers: [{ fr_customer_id, first_name, last_name, company, phone, email, address, city, state, zip }] }
+// Response: { customers: [{ active, fr_customer_id, first_name, last_name, company, phone, email, address, city, state, zip }] }
 
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
@@ -55,9 +55,15 @@ Deno.serve(async req => {
     : /^\d+\s/.test(q) ? { address: q } : { lname: q };
 
   try {
-    const rows = (await frSearch(base, auth, filter)).slice(0, 25);
+    // Leave out FieldRoutes system records (officeID below 1, e.g. customer 10001 "Talent Termite"): they don't show
+    // in the office and documents/tasks put there are never seen (Nathan 2026-12-04). Active customers first.
+    const rows = (await frSearch(base, auth, filter))
+      .filter(c => Number(c.officeID ?? 1) > 0 && Number(c.customerID ?? 0) > 0)
+      .sort((a, b) => Number(b.status === '1') - Number(a.status === '1'))
+      .slice(0, 25);
     return json({
       customers: rows.map(c => ({
+        active: String(c.status ?? '') === '1',
         fr_customer_id: String(c.customerID ?? ''),
         first_name: c.fname ?? '', last_name: c.lname ?? '', company: c.companyName ?? '',
         phone: c.phone1 ?? '', email: c.email ?? '',

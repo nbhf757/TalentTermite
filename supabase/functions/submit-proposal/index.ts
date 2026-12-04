@@ -429,6 +429,18 @@ async function frUploadPdf(db: Db, proposalId: string, frCustomerId: string, pdf
   return String(d.result ?? '');
 }
 
+/** False for FieldRoutes system records (officeID below 1, e.g. customer 10001): the office never sees what is put there
+ *  (Nathan 2026-12-04). Only the office id is kept; the customer's details are not logged. Unknown = true (don't block). */
+async function frCustomerInOffice(db: Db, proposalId: string, frCustomerId: string) {
+  try {
+    const r = await fetch(`${frBase()}/customer/get`, { method: 'POST', body: new URLSearchParams({ customerID: frCustomerId, ...frAuth() }) });
+    const d = await r.json() as { customer?: { officeID?: string | number } };
+    const office = Number(d.customer?.officeID ?? 1);
+    await db.from('fr_sync_log').insert({ proposal_id: proposalId, action: 'customer_office_check', request: { customerID: frCustomerId }, response: { status: r.status, officeID: office }, ok: office > 0 });
+    return office > 0;
+  } catch { return true; }
+}
+
 async function frEmployeeId(db: Db, proposalId: string, fname: string, lname: string) {
   const d = await frCall(db, proposalId, 'employee_search', 'employee/search',
     new URLSearchParams({ fname, lname, active: '1', includeData: '1', ...frAuth() }), { fname, lname });
@@ -444,10 +456,12 @@ async function frSoldTasks(db: Db, proposalId: string, frCustomerId: string, tex
   const { data: setting } = await db.from('app_settings').select('value').eq('key', 'sold_task').maybeSingle();
   const cfg = (setting?.value ?? {}) as { mode?: string; category?: number; due_days?: number; people?: { fname: string; lname: string }[] };
   const people = (cfg.people ?? []).slice(0, cfg.mode === 'first' ? 1 : undefined);
-  const due = new Date(Date.now() + (cfg.due_days ?? 1) * 86400000).toISOString().slice(0, 10);
+  // Due date on the office's calendar (Eastern), same day by default (Nathan 2026-12-04).
+  const due = new Date(Date.now() + (cfg.due_days ?? 0) * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
   const ids: string[] = [], problems: string[] = [];
   for (const [i, person] of people.entries()) {
-    const type = cfg.mode === 'lead_alerts' && i > 0 ? '1' : '0'; // 0 = task, 1 = alert
+    // 0 = task, 1 = alert. 'alerts': everyone gets an alert (Nathan 2026-12-04); 'lead_alerts': first person a task, the rest alerts.
+    const type = cfg.mode === 'alerts' || (cfg.mode === 'lead_alerts' && i > 0) ? '1' : '0';
     try {
       const emp = await frEmployeeId(db, proposalId, person.fname, person.lname);
       if (!emp) { problems.push(`${person.fname} ${person.lname} not found in FieldRoutes`); continue; }
@@ -466,6 +480,7 @@ async function frSoldTasks(db: Db, proposalId: string, frCustomerId: string, tex
 async function writeBack(db: Db, id: string, number: number, frCustomerId: string | null, pdf: Uint8Array, signed: boolean, p: SoldInfo, repName: string) {
   if (!frCustomerId) return { note: 'Customer is not in FieldRoutes yet, so nothing was sent there. Pick the customer from the FieldRoutes search to link them.' };
   if (!frBase()) return { note: 'FieldRoutes is not connected.' };
+  if (!(await frCustomerInOffice(db, id, frCustomerId))) return { note: `FieldRoutes customer #${frCustomerId} is a system record the office can't see, so nothing was sent there. Pick the customer again from the FieldRoutes search.` };
   const out: { document_id?: string; task_ids?: string[]; note?: string } = {};
   const notes: string[] = [];
   const { data: setting } = await db.from('app_settings').select('value').eq('key', 'sold_task').maybeSingle();
@@ -530,7 +545,7 @@ async function finishSigned(db: Db, s: Signed) {
       });
       if ('response' in e) await db.from('fr_sync_log').insert({ proposal_id: id, action: 'email_bom', response: { body: e.response }, ok: e.ok });
       bomNote = e.ok ? undefined : `Materials list saved but not emailed: ${e.note}`;
-      if (cust.fr_customer_id && frBase()) {
+      if (cust.fr_customer_id && frBase() && await frCustomerInOffice(db, id, cust.fr_customer_id)) {
         try { await frUploadPdf(db, id, cust.fr_customer_id, bomPdf, `materials-${number}.pdf`, `Materials list #${number}`, false); }
         catch (err) { bomNote = [bomNote, `Materials list not uploaded to FieldRoutes: ${(err as Error).message}`].filter(Boolean).join(' '); }
       }

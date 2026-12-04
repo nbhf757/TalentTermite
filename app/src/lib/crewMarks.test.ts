@@ -69,3 +69,17 @@ describe('crawl space door safeguard and wall dimensions', () => {
     expect(wallLabels([...pts].reverse()).map(l => [l.nx, l.ny].map(v => Math.round(v) + 0))).toEqual([[-1, 0], [0, 1], [1, 0], [0, -1]]);
   });
 });
+
+describe('damage type and vapor barrier thickness', () => {
+  const s = (marks: Mark[]): Section => ({ id: 'a', label: 'Main', areaType: 'slab', includeInTotals: true, walls: [{ lengthFt: 10, dirDeg: 0 }, { lengthFt: 10, dirDeg: 90 }, { lengthFt: 10, dirDeg: 180 }, { lengthFt: 10, dirDeg: 270 }], marks });
+  it('damage needs a type, and Other needs a note', () => {
+    expect(drawingProblems([s([{ id: '1', kind: 'damage', pts: [{ x: 1, y: 1 }] }])])).toHaveLength(1);
+    expect(drawingProblems([s([{ id: '1', kind: 'damage', size: 'Other', pts: [{ x: 1, y: 1 }] }])])).toHaveLength(1);
+    expect(drawingProblems([s([{ id: '1', kind: 'damage', size: 'Termite damage', pts: [{ x: 1, y: 1 }] }])])).toEqual([]);
+  });
+  it('shows the damage type as the label and the vapor thickness in the counts', () => {
+    const m = crewMap([s([{ id: '1', kind: 'damage', size: 'Termite damage', note: 'sill plate', pts: [{ x: 1, y: 1 }] }, { id: '2', kind: 'vapor', size: '45 mil', pts: [{ x: 2, y: 2 }] }])], () => false)!;
+    expect(m.marks[0]).toMatchObject({ n: 1, label: 'Termite damage', note: 'sill plate' });
+    expect(m.counts).toContain('Vapor barrier (45 mil)');
+  });
+});

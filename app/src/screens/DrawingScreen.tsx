@@ -119,7 +119,7 @@ export default function DrawingScreen({ sections, setSections }: {
   const doorMissing = drawingProblems(sections);
   return (
     <div className="screen">
-      {doorMissing.length > 0 && <ul className="warn small">{doorMissing.map(d => <li key={d}>{d} You can't go on until it's marked.</li>)}</ul>}
+      {doorMissing.length > 0 && <ul className="warn small">{doorMissing.map(d => <li key={d}>{d} You can't go on until this is done.</li>)}</ul>}
       <h2>Foundation drawing</h2>
 
       <div className="tabs">
@@ -221,9 +221,11 @@ export default function DrawingScreen({ sections, setSections }: {
               <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></div>
             {kindInfo(sel.kind).sized && (
               <div className="row">
-                <label>How many<input inputMode="numeric" className="joist-count" value={sel.count ?? ''}
-                  onChange={e => { const n = parseInt(e.target.value, 10); patchMark(sel.id, { count: n > 0 ? n : null }); }} /></label>
-                <label>Size<input list={`sizes-${sel.kind}`} className="joist-size" placeholder={kindInfo(sel.kind).sizes?.[0]} value={sel.size ?? ''} onChange={e => patchMark(sel.id, { size: e.target.value })} /></label>
+                {!kindInfo(sel.kind).noCount && <label>How many<input inputMode="numeric" className="joist-count" value={sel.count ?? ''}
+                  onChange={e => { const n = parseInt(e.target.value, 10); patchMark(sel.id, { count: n > 0 ? n : null }); }} /></label>}
+                {kindInfo(sel.kind).fixed ? <label>{kindInfo(sel.kind).sizeLabel ?? 'Size'}<select value={sel.size ?? ''} onChange={e => patchMark(sel.id, { size: e.target.value })}>
+                  <option value="">Pick one</option>{(kindInfo(sel.kind).sizes ?? []).map(z => <option key={z} value={z}>{z}</option>)}</select></label> :
+                <label>{kindInfo(sel.kind).sizeLabel ?? 'Size'}<input list={`sizes-${sel.kind}`} className="joist-size" placeholder={kindInfo(sel.kind).sizes?.[0]} value={sel.size ?? ''} onChange={e => patchMark(sel.id, { size: e.target.value })} /></label>}
                 <datalist id={`sizes-${sel.kind}`}>{(kindInfo(sel.kind).sizes ?? []).map(z => <option key={z} value={z} />)}</datalist>
               </div>
             )}
