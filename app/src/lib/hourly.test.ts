@@ -22,3 +22,11 @@ describe('hourly work per category (Nathan 2026-12-04)', () => {
     expect(workIsSellable(hourly(''), book, totals).problems).toContain('Describe each hourly work line.');
   });
 });
+
+describe('band board (Nathan 2026-12-04)', () => {
+  const bb = items.find(i => i.name === 'Band Board (minimum 3 sections)')!;
+  const total = (qty: number) => proposalView({ book, totals, work: { ...emptyWork(), lines: [{ key: 'b', itemId: bb.id, qty }] } }).quote.total;
+  it('is $75 a section with a $225 minimum', () => {
+    expect([total(2), total(3), total(4), total(6)]).toEqual([225, 225, 300, 450]);
+  });
+});

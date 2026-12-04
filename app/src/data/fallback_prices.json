@@ -840,13 +840,13 @@
       "name": "Band Board (minimum 3 sections)",
       "unit": "each",
       "qty_source": "manual",
-      "unit_price": 225,
-      "min_price": 675,
+      "unit_price": 75,
+      "min_price": 225,
       "initial_price": null,
       "recurring_price": null,
       "recurring_interval": null,
       "description": "Replace damaged band board (rim joist) with new treated lumber.",
-      "rep_notes": "$225 per section, minimum of 3",
+      "rep_notes": "$75 per section, minimum $225 (covers up to 3)",
       "sort_order": 220
     },
     {
