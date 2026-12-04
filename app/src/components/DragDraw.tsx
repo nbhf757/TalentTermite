@@ -2,6 +2,7 @@
 // the last wall, snaps to right angles (or 45° when turned on) and to whole feet. Tap a wall to type its exact length.
 import { useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { fitBox, vertices, type Point, type Wall } from '../lib/footprint';
+import { labelAt, wallLabels } from '../lib/crewMarks';
 
 const GRID_FT = 5;
 type Drag = { sx: number; sy: number; wall: Wall | null; onWall: number | null };
@@ -40,6 +41,7 @@ export default function DragDraw({ walls, onChange, origin, others = [] }: {
 
   const o = origin ?? { x: 0, y: 0 };
   const pts = useMemo(() => vertices(walls).map(p => ({ x: p.x + o.x, y: p.y + o.y })), [walls, o.x, o.y]);
+  const dims = useMemo(() => wallLabels(pts), [pts]);
   const last = pts[pts.length - 1];
   const W = 340, H = 300;
   const fit = useMemo(() => {
@@ -95,14 +97,15 @@ export default function DragDraw({ walls, onChange, origin, others = [] }: {
             {x.pts.length > 3 && <text x={x.pts.reduce((t, p) => t + p.x, 0) / x.pts.length} y={x.pts.reduce((t, p) => t + p.y, 0) / x.pts.length} fontSize={fs} textAnchor="middle" className="fp-name">{x.label}</text>}
           </g>
         ))}
+        {/* Exterior dimensions on every wall (Nathan 2026-12-04) */}
         {walls.length > 2 && <polygon points={pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}
-        {walls.map((w, i) => {
-          const a = pts[i], b = pts[i + 1];
+        {walls.map((_w, i) => {
+          const a = pts[i], b = pts[i + 1], dim = dims.find(d => d.i === i), at = dim && labelAt(dim, dim.text.length * fs * 0.55, fs, fs * 0.3);
           return (
             <g key={i} className="dd-wall" data-i={i}>
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={14 / pxPerFt} />
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={sel === i ? 'fp-wall dd-sel' : 'fp-wall'} strokeWidth={sw} />
-              <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2} dy={-fs / 2} fontSize={fs} textAnchor="middle" className="fp-label">{Math.round(w.lengthFt * 10) / 10}'</text>
+              {dim && at && <text x={at.x} y={at.y} fontSize={fs} textAnchor="middle" dominantBaseline="central" className="fp-label" pointerEvents="none">{dim.text}</text>}
             </g>
           );
         })}

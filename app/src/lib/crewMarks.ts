@@ -161,10 +161,10 @@ export function wallLabels(pts: Point[]) {
   let twice = 0;
   for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; twice += a.x * b.y - b.x * a.y; }
   const sign = twice >= 0 ? 1 : -1;
-  const out: { x: number; y: number; nx: number; ny: number; text: string }[] = [];
+  const out: { i: number; x: number; y: number; nx: number; ny: number; text: string }[] = [];
   for (let i = 0; i + 1 < pts.length; i++) {
     const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
-    if (len >= 0.5) out.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, nx: sign * dy / len, ny: -sign * dx / len, text: ftIn(len) });
+    if (len >= 0.5) out.push({ i, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, nx: sign * dy / len, ny: -sign * dx / len, text: ftIn(len) });
   }
   return out;
 }
