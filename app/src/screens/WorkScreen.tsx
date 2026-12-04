@@ -50,7 +50,8 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
 
   const set = (patch: Partial<Work>) => onChange({ ...work, ...patch });
   const addItem = (item: BookItem) => {
-    if (work.lines.some(l => l.itemId === item.id) || !allowed(item)) return;
+    // Hourly work can be added more than once (each with its own hours, rate and description).
+    if ((item.unit !== 'hour' && work.lines.some(l => l.itemId === item.id)) || !allowed(item)) return;
     // One vapor barrier and one encapsulation per job; encapsulation replaces the items it includes.
     const keep = work.lines.filter(l => {
       const n = byId.get(l.itemId)?.name ?? '';
@@ -58,7 +59,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
       if (isEncapsulation(item.name) && (isEncapsulation(n) || includedWithEncapsulation(n))) return false;
       return true;
     });
-    set({ lines: [...keep, { key: crypto.randomUUID(), itemId: item.id, qty: null }] });
+    set({ lines: [...keep, { key: crypto.randomUUID(), itemId: item.id, qty: item.unit === 'hour' ? 1 : null }] });
   };
   const patchLine = (key: string, p: Partial<WorkLine>) => set({ lines: work.lines.map(l => (l.key === key ? { ...l, ...p } : l)) });
 
@@ -90,7 +91,8 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
 
       {GROUPS.map(g => {
         const gl = lines.filter(l => g.sections.includes(l.item.section));
-        const options = book.items.filter(i => g.sections.includes(i.section) && allowed(i) && !work.lines.some(l => l.itemId === i.id));
+        const options = book.items.filter(i => g.sections.includes(i.section) && i.unit !== 'hour' && allowed(i) && !work.lines.some(l => l.itemId === i.id));
+        const hourly = book.items.find(i => i.unit === 'hour' && g.sections.includes(i.section));
         return (
           <section key={g.key} className="card">
             <h3>{g.title}</h3>
@@ -109,6 +111,16 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
                         <label>{EVERY[b.recurring_interval ?? ''] ?? 'Recurring'} $
                           <PriceInput value={l.recurringPrice} book={b.recurring_price} onChange={v => patchLine(l.key, { recurringPrice: v })} /></label>
                       )}
+                    </div>
+                  );
+                })() : l.item.unit === 'hour' ? (() => {
+                  const b = byId.get(l.itemId)!;
+                  return (
+                    <div className="line-qty small hourly">
+                      <label>Man-hours<QtyInput value={l.qty} onChange={qty => patchLine(l.key, { qty: qty ?? 1 })} /></label>
+                      <label>$ per hour<PriceInput value={l.hourlyRate} book={b.unit_price} onChange={v => patchLine(l.key, { hourlyRate: v })} /></label>
+                      <label className={`hourly-desc${(l.note ?? '').trim() ? '' : ' warn'}`}>Description (prints on the proposal)
+                        <input value={l.note ?? ''} placeholder="e.g. Remove debris and old ductwork from the crawl space" onChange={e => patchLine(l.key, { note: e.target.value })} /></label>
                     </div>
                   );
                 })() : (
@@ -140,6 +152,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
                 {options.map(i => <option key={i.id} value={i.id}>{i.name} ({$(i.section === 'recurring' ? (i.initial_price ?? i.recurring_price ?? 0) : i.unit_price)}{i.unit !== 'each' && i.unit !== 'lump' && i.section !== 'recurring' ? '/' + i.unit : ''})</option>)}
               </select>
               <button disabled={!picker[g.key]} onClick={() => { const i = byId.get(picker[g.key]); if (i) addItem(i); setPicker({ ...picker, [g.key]: '' }); }}>Add</button>
+              {hourly && <button onClick={() => addItem(hourly)}>+ Hourly work</button>}
             </div>
           </section>
         );
@@ -243,6 +256,7 @@ export function workIsSellable(work: Work, book: PriceBook, totals: Totals) {
   if (q.discountStatus === 'needs_approval' && !work.approver) problems.push('Choose who approved the 10% discount.');
   if (dp.belowRequired) problems.push('Down payment is below the required amount.');
   if (lines.some(l => isEncapsulation(l.item.name)) && !(work.ventCount && work.ventCount > 0)) problems.push('Count the crawl space vents for the encapsulation.');
+  if (work.lines.some(l => byId.get(l.itemId)?.unit === 'hour' && !(l.note ?? '').trim())) problems.push('Describe each hourly work line.');
   if (lines.some(l => l.item.name === TOP_DOWN_SUBFLOOR) && !work.topDownAck) problems.push('Confirm demo, dumpster, and flooring notice for the top-down subfloor.');
   return { quote: q, down: dp, problems };
 }

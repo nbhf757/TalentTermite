@@ -210,6 +210,22 @@
       "sort_order": 62
     },
     {
+      "id": "fallback:Hourly Work (Pest)",
+      "waste_factor": 1,
+      "section": "pest",
+      "name": "Hourly Work (Pest)",
+      "unit": "hour",
+      "qty_source": "manual",
+      "unit_price": 225,
+      "min_price": null,
+      "initial_price": null,
+      "recurring_price": null,
+      "recurring_interval": null,
+      "description": "Additional labor as described, billed per person, per hour.",
+      "rep_notes": "Per person, per hour",
+      "sort_order": 90
+    },
+    {
       "id": "fallback:Vapor Barrier (10 mil), staked",
       "waste_factor": 1,
       "section": "moisture",
@@ -592,6 +608,22 @@
       "description": "Remove old crawl space insulation and install new R-19 insulation between the floor joists.",
       "rep_notes": null,
       "sort_order": 182
+    },
+    {
+      "id": "fallback:Hourly Work (Moisture)",
+      "waste_factor": 1,
+      "section": "moisture",
+      "name": "Hourly Work (Moisture)",
+      "unit": "hour",
+      "qty_source": "manual",
+      "unit_price": 225,
+      "min_price": null,
+      "initial_price": null,
+      "recurring_price": null,
+      "recurring_interval": null,
+      "description": "Additional labor as described, billed per person, per hour.",
+      "rep_notes": "Per person, per hour",
+      "sort_order": 190
     },
     {
       "id": "fallback:Floor Joist",

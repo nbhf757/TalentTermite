@@ -108,10 +108,12 @@ export const recurringAfter = (price: number, offPct = 0) => r2(price * (1 - off
 
 /** Ongoing services only (Nathan 2026-12-04): the rep may set any initial and recurring price, no limits, e.g. to throw
  *  service in on a larger job. Blank (null/undefined) keeps the price book. Other sections are never changed here. */
-export type PriceOverride = { initialPrice?: number | null; recurringPrice?: number | null };
-export function withOverride<T extends { section: string; initial_price: number | null; recurring_price?: number | null }>(item: T, o: PriceOverride): T {
-  if (item.section !== 'recurring') return item;
+export type PriceOverride = { initialPrice?: number | null; recurringPrice?: number | null; hourlyRate?: number | null };
+/** Rep's prices: any initial/recurring price on ongoing services, and the rate on hourly work (Nathan 2026-12-04). */
+export function withOverride<T extends { section: string; initial_price: number | null; recurring_price?: number | null; unit?: string; unit_price?: number }>(item: T, o: PriceOverride): T {
   const ok = (n: number | null | undefined): n is number => n != null && Number.isFinite(n) && n >= 0;
+  if (item.unit === 'hour' && item.section !== 'recurring') return ok(o.hourlyRate) ? { ...item, unit_price: r2(o.hourlyRate) } : item;
+  if (item.section !== 'recurring') return item;
   return {
     ...item,
     ...(ok(o.initialPrice) ? { initial_price: r2(o.initialPrice) } : {}),

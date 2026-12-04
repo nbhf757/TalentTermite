@@ -39,7 +39,7 @@ export type Packaging = {
 };
 export const defaultPackaging = (): Packaging => ({ names: {}, moves: {}, combineWater: true, showPackagePrices: false });
 
-export type PkgLine = { key: string; item: BookItem; qty: number; variant?: string };
+export type PkgLine = { key: string; item: BookItem; qty: number; variant?: string; note?: string };
 export type Package = {
   key: PackageKey; name: string; pitch: string;
   lines: PkgLine[]; scope: string[];
@@ -59,7 +59,8 @@ export function scopeText(l: PkgLine): string {
     if (item.unit === 'sf' || item.unit === 'lf' || item.unit === 'hour') q = `${fmtQty(qty)} ${UNIT[item.unit]}`;
     else if (item.unit === 'each' && qty !== 1) q = `qty ${fmtQty(qty)}`;
   }
-  const desc = variantDescription(item.name, l.variant) ?? item.description;
+  // Hourly work prints the rep's own description of the work (Nathan 2026-12-04).
+  const desc = (item.unit === 'hour' && l.note?.trim() ? l.note.trim().replace(/([^.!?])$/, '$1.') : null) ?? variantDescription(item.name, l.variant) ?? item.description;
   // quantity goes at the end of the first sentence
   if (desc) return q ? (/\.(\s|$)/.test(desc) ? desc.replace(/\.(\s|$)/, ` (${q}).$1`) : `${desc} (${q}).`) : desc;
   return item.name + (q ? ` (${q})` : '');

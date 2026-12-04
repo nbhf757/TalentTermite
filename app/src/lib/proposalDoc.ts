@@ -64,7 +64,7 @@ export function proposalView({ book, totals, work }: Pick<ProposalInput, 'book' 
   const allLines = work.lines.flatMap(l => {
     const book = byId.get(l.itemId); if (!book) return [];
     const item = withOverride(book, l), qty = l.qty ?? defaultQty(item, totals);
-    return [{ key: l.key, item, qty, variant: l.variant }];
+    return [{ key: l.key, item, qty, variant: l.variant, note: l.note }];
   });
   const packaging = work.packaging ?? defaultPackaging();
   const recurringOff = work.military ? MILITARY_PCT : 0;
