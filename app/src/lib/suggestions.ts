@@ -1,5 +1,5 @@
 // Turns inspection answers into suggested work. DRAFT rules from config/suggestion_rules_DRAFT.csv,
-// pending Nathan's review (the 20% wood-moisture threshold especially). Suggestions never add work on
+// pending Nathan's review (the wood-moisture threshold especially). Suggestions never add work on
 // their own; the rep taps to add.
 import { ATTIC_R49_INCHES, maxMoisture, WOOD_MOISTURE_PCT, type Answers } from './inspection';
 

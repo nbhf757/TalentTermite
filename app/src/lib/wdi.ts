@@ -136,7 +136,7 @@ export function wdiProblems(w: Wdi, c: { last_name: string; address: string }) {
 }
 
 // ---------- Pre-listing report ----------
-export const BORDERLINE_FROM_PCT = 16; // DRAFT: readings from here up to the 20% cutoff are "borderline"
+export const BORDERLINE_FROM_PCT = 16; // DRAFT: readings from here up to the WOOD_MOISTURE_PCT cutoff are "borderline"
 
 export const REPORT_TEXT = {
   title: 'Pre-Listing Inspection Report',

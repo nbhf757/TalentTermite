@@ -6,7 +6,8 @@ describe('suggestions', () => {
   it('fires on matching answers only', () => {
     const s = suggest({ crawl_moisture_fr: { value: '14' }, crawl_moisture_rl: { value: '24' }, crawl_musty: { value: 'No' }, attic_insulation_depth: { value: '6' } });
     expect(s.map(x => x.point)).toEqual(['crawl_moisture_max', 'attic_insulation_depth']);
-    expect(suggest({ crawl_moisture_fr: { value: '15' }, crawl_moisture_center: { value: '19' } })).toHaveLength(0);
+    expect(suggest({ crawl_moisture_fr: { value: '15' }, crawl_moisture_center: { value: '17' } })).toHaveLength(0);
+    expect(suggest({ crawl_moisture_center: { value: '18' } }).map(x => x.point)).toEqual(['crawl_moisture_max']); // 18% and up (Nathan 2026-12-04)
     expect(suggest({ crawl_moisture_fr: { value: 'N/A' } })).toHaveLength(0);
     expect(suggest({})).toHaveLength(0);
   });

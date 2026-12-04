@@ -42,7 +42,7 @@ describe('listingFindings', () => {
   it('sorts findings into the three sections', () => {
     const w = ready(); w.kind = 'prelisting';
     w.npma.visible = true; w.npma.evidence = { on: true, text: 'Shelter tubes, back left corner' };
-    w.moisture.fungi = true; w.moisture.readingHigh = '18';
+    w.moisture.fungi = true; w.moisture.readingHigh = '17';
     w.listing.hvac = 'Duct sweating\n';
     const f = listingFindings(w, {
       crawl_standing_water: { value: 'Yes', note: 'Under the kitchen' }, crawl_vapor_barrier: { value: 'Needs Attention' },
@@ -53,7 +53,7 @@ describe('listingFindings', () => {
       'Wood destroying fungi below the first floor',
       'Standing water in the crawl space: Under the kitchen',
     ]);
-    expect(f.borderline).toEqual(['Wood moisture readings up to 18%, close to the 20% level', 'Vapor barrier needs attention']);
+    expect(f.borderline).toEqual(['Wood moisture readings up to 17%, close to the 18% level', 'Vapor barrier needs attention']);
     expect(f.home).toEqual(['Signs of rodents (rodents)', 'Gutters are full of debris', 'Possible HVAC issue: Duct sweating']);
   });
   it('readings under 16% are not borderline', () => {

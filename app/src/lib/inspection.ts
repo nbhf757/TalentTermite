@@ -34,7 +34,7 @@ export function progress(answers: Answers) {
 
 // Nathan 2026-11-23: five wood moisture readings in the crawl space.
 export const MOISTURE_KEYS = ['crawl_moisture_fr', 'crawl_moisture_fl', 'crawl_moisture_rr', 'crawl_moisture_rl', 'crawl_moisture_center'];
-export const WOOD_MOISTURE_PCT = 20; // DRAFT threshold
+export const WOOD_MOISTURE_PCT = 18; // Nathan 2026-12-04: 18% across the board (was 20%)
 export const ATTIC_R49_INCHES = 13;
 
 /** Highest of the moisture readings entered, or null when none are numbers. */
