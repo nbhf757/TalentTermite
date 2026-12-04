@@ -1,0 +1,50 @@
+// The drawing as the customer sees it in the proposal (Nathan 2026-12-04): outline, wall lengths, numbered marks
+// and a short legend. Same data the PDF draws (CrewMap from lib/crewMarks).
+import { fitBox } from '../lib/footprint';
+import { labelAt, wallLabels, type CrewMap } from '../lib/crewMarks';
+import { MarkIcon } from './PlanEditor';
+
+export default function PlanPreview({ map }: { map: CrewMap }) {
+  const box = fitBox([...map.sections.flatMap(s => s.pts), ...map.marks.flatMap(m => m.pts)]);
+  const fs = box.span / 26, sw = box.span / 150, r = box.span / 40;
+  return (
+    <div className="plan-preview">
+      <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className="footprint" role="img" aria-label="Foundation drawing">
+        <defs>
+          <pattern id="pv-hatch" width={sw * 6} height={sw * 6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2={sw * 6} stroke="#9ca3af" strokeWidth={sw} />
+          </pattern>
+        </defs>
+        {map.sections.map((s, i) => (
+          <g key={i} className={s.extra ? 'fp-extra' : ''}>
+            {s.pts.length > 3 && <polygon points={s.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}
+            <polyline points={s.pts.map(p => `${p.x},${p.y}`).join(' ')} fill="none" className="fp-wall" strokeWidth={sw} />
+            {wallLabels(s.pts).map((l, k) => { const t = fs * 0.85, c = labelAt(l, l.text.length * t * 0.55, t, t * 0.3); return <text key={k} x={c.x} y={c.y} fontSize={t} textAnchor="middle" dominantBaseline="central" className="fp-label">{l.text}</text>; })}
+            {s.label && s.pts.length > 3 && (() => {
+              const cx = s.pts.reduce((t, p) => t + p.x, 0) / s.pts.length, cy = s.pts.reduce((t, p) => t + p.y, 0) / s.pts.length;
+              return <text x={cx} y={cy} fontSize={fs * 0.8} textAnchor="middle" className="fp-name">{s.label}</text>;
+            })()}
+          </g>
+        ))}
+        {map.marks.filter(m => m.shape === 'area' && m.pts.length >= 2).map((m, i) => {
+          const [a, b] = m.pts, x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
+          return <rect key={`a${i}`} x={x} y={y} width={w} height={h} fill="url(#pv-hatch)" stroke="#6b7280" strokeWidth={sw} strokeDasharray={`${sw * 3} ${sw * 2}`} />;
+        })}
+        {map.marks.filter(m => m.shape !== 'area').map((m, i) => (
+          <g key={i}>
+            {m.pts.length > 1 && <polyline points={m.pts.map(q => `${q.x},${q.y}`).join(' ')} fill="none" stroke={m.color}
+              strokeWidth={sw * (m.kind === 'beam' ? 3 : 1.6)} strokeDasharray={m.kind === 'beam' ? undefined : `${sw * 4} ${sw * 2}`} strokeLinecap="round" />}
+            {m.shape === 'line' ? <circle cx={m.pts[0].x} cy={m.pts[0].y} r={r * 0.5} fill={m.color} />
+              : <MarkIcon kind={m.kind} x={m.pts[0].x} y={m.pts[0].y} r={r} n={m.n || undefined} sw={sw} />}
+          </g>
+        ))}
+      </svg>
+      {map.marks.some(m => m.n) && (
+        <ol className="plan-legend small">
+          {map.marks.filter(m => m.n).map(m => <li key={m.n}><span className="mark-dot" style={{ background: m.color }} /> {m.n}. {m.label}{m.note ? `: ${m.note}` : ''}</li>)}
+        </ol>
+      )}
+      {map.counts && map.counts.length > 0 && <p className="small"><strong>On this drawing:</strong> {map.counts.join(', ')}</p>}
+    </div>
+  );
+}

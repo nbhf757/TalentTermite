@@ -1,0 +1,305 @@
+import { useMemo, useRef, useState, type Dispatch, type PointerEvent, type SetStateAction } from 'react';
+import {
+  computeSection, countsExterior, exteriorLf, needsOverrideReview, placedVertices, totals,
+  type AreaType, type Point, type Section, type Wall,
+} from '../lib/footprint';
+import { drawingProblems, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, type Mark, type MarkKind } from '../lib/crewMarks';
+import { addCorner, moveCorner, removeCorner } from '../lib/shapeEdit';
+import PlanEditor, { MarkIcon, type ToPt } from '../components/PlanEditor';
+import DragDraw from '../components/DragDraw';
+import SketchImport from '../components/SketchImport';
+import { extraToWalls, type SketchExtra } from '../lib/sketchImport';
+
+const DIRS: { label: string; deg: number }[] = [
+  { label: '→', deg: 0 }, { label: '↓', deg: 90 }, { label: '←', deg: 180 }, { label: '↑', deg: 270 },
+];
+const AREA_TYPES: AreaType[] = ['crawlspace', 'basement', 'slab', 'attic', 'porch', 'other'];
+
+export const newSection = (n: number): Section => ({
+  id: crypto.randomUUID(), label: n === 1 ? 'Main house' : `Section ${n}`,
+  areaType: 'crawlspace', includeInTotals: true, walls: [],
+});
+
+/** The wall a sketch extra shares with the house: its depth when it sits off the left or right side, else its width. */
+function sharedWall(x: SketchExtra, house: Wall[]) {
+  if (x.offset_x_ft == null || x.offset_y_ft == null) return x.width_ft;
+  const xs = placedVertices({ walls: house }).map(p => p.x);
+  const onSide = Math.abs(x.offset_x_ft - Math.max(...xs)) < 1 || Math.abs(x.offset_x_ft + x.width_ft - Math.min(...xs)) < 1;
+  return onSide ? x.depth_ft : x.width_ft;
+}
+
+/** Garages, porches, stoops and decks: on the drawing, but not crawl space. */
+export const sectionIsExtra = (s: Section) => s.areaType === 'porch' || (!s.includeInTotals && s.areaType !== 'attic');
+
+export default function DrawingScreen({ sections, setSections }: {
+  sections: Section[]; setSections: Dispatch<SetStateAction<Section[]>>;
+}) {
+  const [activeId, setActiveId] = useState(sections[0].id);
+  const [len, setLen] = useState('');
+  const [dir, setDir] = useState(0);
+  type Mode = 'pad' | 'drag' | 'shape' | 'mark';
+  const [mode, setModeState] = useState<Mode>(() => {
+    try { return localStorage.getItem('talent.drawMode') === 'drag' ? 'drag' : 'pad'; } catch { return 'pad'; }
+  });
+  const setMode = (m: Mode) => {
+    setModeState(m); setPending([]); setSelected(null); setSelCorner(null);
+    if (m === 'pad' || m === 'drag') try { localStorage.setItem('talent.drawMode', m); } catch { /* ignore */ }
+  };
+  const [markKind, setMarkKind] = useState<MarkKind>('pier');
+  const [pending, setPending] = useState<Point[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [selCorner, setSelCorner] = useState<number | null>(null);
+  const toPtRef = useRef<ToPt | null>(null);
+  const [dragKind, setDragKind] = useState<MarkKind | null>(null); // dragging an icon from the palette
+
+  const active = sections.find(s => s.id === activeId)!;
+  const result = useMemo(() => computeSection(active), [active]);
+  const sum = useMemo(() => totals(sections), [sections]);
+
+  const update = (patch: Partial<Section>) =>
+    setSections(ss => ss.map(s => (s.id === activeId ? { ...s, ...patch } : s)));
+
+  const addWall = () => {
+    const n = parseFloat(len);
+    if (!(n > 0)) return;
+    update({ walls: [...active.walls, { lengthFt: n, dirDeg: dir }] });
+    setLen('');
+  };
+
+  // Products and findings: pins go on the section being edited. Lines (beams, drain lines) are tapped point by point,
+  // then finished; hatched work areas take two taps (opposite corners).
+  const addMark = (m: Omit<Mark, 'id'>) => {
+    const id = crypto.randomUUID();
+    update({ marks: [...(active.marks ?? []), { ...m, id, ...(m.kind === 'beam' ? { count: 1 } : {}) }] });
+    return id;
+  };
+  const patchMark = (id: string, p: Partial<Mark> | null) => setSections(ss => ss.map(s => !s.marks?.some(m => m.id === id) ? s
+    : { ...s, marks: p ? s.marks.map(m => (m.id === id ? { ...m, ...p } : m)) : s.marks.filter(m => m.id !== id) }));
+  const placeAt = (kind: MarkKind, p: Point) => {
+    setSelected(null);
+    if (isAreaKind(kind)) {
+      if (pending.length === 1 && kind === markKind) { setSelected(addMark({ kind, pts: [pending[0], p] })); setPending([]); }
+      else { setMarkKind(kind); setPending([p]); }
+    } else if (isLineKind(kind)) {
+      if (kind !== markKind) { setMarkKind(kind); setPending([p]); } else setPending(ps => [...ps, p]);
+    } else setSelected(addMark({ kind, pts: [p] }));
+  };
+  const onTap = (p: Point) => placeAt(markKind, p);
+  const moveMark = (id: string, idx: number, p: Point) => setSections(ss => ss.map(s => !s.marks?.some(m => m.id === id) ? s
+    : { ...s, marks: s.marks.map(m => (m.id === id ? { ...m, pts: m.pts.map((q, i) => (i === idx ? p : q)) } : m)) }));
+  const finishLine = () => { if (pending.length >= 2) setSelected(addMark({ kind: markKind, pts: pending })); setPending([]); };
+  const marks = numberedMarks(sections);
+  const counts = productCounts(sections);
+  const sel = marks.find(m => m.id === selected) ?? null;
+
+  // Drag an icon from the palette and drop it on the drawing (a plain tap just picks it).
+  const paletteDown = (kind: MarkKind) => (e: PointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.setPointerCapture?.(e.pointerId); setDragKind(kind);
+  };
+  const paletteUp = (kind: MarkKind) => (e: PointerEvent<HTMLButtonElement>) => {
+    setDragKind(null);
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('svg.footprint');
+    const p = over ? toPtRef.current?.(e) : null;
+    if (p) placeAt(kind, p);
+    else { setMarkKind(kind); setPending([]); }
+  };
+
+  const numOrNull = (v: string) => (v.trim() === '' ? null : Number(v));
+
+  const applySketch = (walls: Wall[], extras: SketchExtra[]) => {
+    if (active.walls.length && !confirm(`Replace the ${active.walls.length} walls already drawn in "${active.label}"?`)) return;
+    const added: Section[] = extras.map((x, i) => ({
+      ...newSection(sections.length + 1 + i), label: x.label && x.label !== x.kind ? `${x.kind} (${x.label})` : x.kind,
+      areaType: 'porch', includeInTotals: false, walls: extraToWalls(x), exterior: true, sharedWallLf: sharedWall(x, walls),
+      origin: x.offset_x_ft != null && x.offset_y_ft != null ? { x: x.offset_x_ft, y: x.offset_y_ft } : null,
+    }));
+    setSections(ss => [...ss.map(s => (s.id === activeId ? { ...s, walls, overridePerimeterLf: null, overrideAreaSf: null } : s)), ...added]);
+  };
+
+  const doorMissing = drawingProblems(sections);
+  return (
+    <div className="screen">
+      {doorMissing.length > 0 && <ul className="warn small">{doorMissing.map(d => <li key={d}>{d} You can't go on until this is done.</li>)}</ul>}
+      <h2>Foundation drawing</h2>
+
+      <div className="tabs">
+        {sections.map(s => (
+          <button key={s.id} className={s.id === activeId ? 'tab active' : 'tab'} onClick={() => setActiveId(s.id)}>
+            {s.label}
+          </button>
+        ))}
+        <button className="tab add" onClick={() => {
+          const s = newSection(sections.length + 1);
+          setSections([...sections, s]); setActiveId(s.id);
+        }}>+ Section</button>
+      </div>
+
+      <div className="row">
+        <label>Name <input value={active.label ?? ''} onChange={e => update({ label: e.target.value })} /></label>
+        <label>Type
+          <select value={active.areaType} onChange={e => update({ areaType: e.target.value as AreaType })}>
+            {AREA_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={active.includeInTotals} onChange={e => update({ includeInTotals: e.target.checked })} />
+          Crawl space / interior totals
+        </label>
+        {active.areaType !== 'attic' && (
+          <label className="check">
+            <input type="checkbox" checked={countsExterior(active)} onChange={e => update({ exterior: e.target.checked })} />
+            Exterior perimeter
+          </label>
+        )}
+        {active.areaType !== 'attic' && countsExterior(active) && sections[0].id !== activeId && (
+          <label>Wall shared with house (ft)
+            <input inputMode="decimal" style={{ width: 70 }} value={active.sharedWallLf ?? ''}
+              onChange={e => update({ sharedWallLf: numOrNull(e.target.value) })} />
+          </label>
+        )}
+      </div>
+      {active.areaType !== 'attic' && (
+        <p className="muted small" style={{ marginTop: 0 }}>
+          This section adds {exteriorLf(active)} lf to the exterior perimeter{active.includeInTotals ? ' and counts toward the crawl space' : ', not to the crawl space'}.
+          {' '}Garages, porches and stoops: check Exterior perimeter only, and enter the wall they share with the house.
+        </p>
+      )}
+
+      <SketchImport onUse={applySketch} />
+
+      <div className="chips" style={{ marginBottom: 8 }}>
+        <button className={mode === 'pad' ? 'opt active' : 'opt'} onClick={() => setMode('pad')}>Arrow pad</button>
+        <button className={mode === 'drag' ? 'opt active' : 'opt'} onClick={() => setMode('drag')}>Drag to draw</button>
+        <button className={mode === 'shape' ? 'opt active' : 'opt'} onClick={() => setMode('shape')} disabled={active.walls.length < 2}>Edit shape</button>
+        <button className={mode === 'mark' ? 'opt active' : 'opt'} onClick={() => setMode('mark')}>Products and marks{marks.length ? ` (${marks.length})` : ''}</button>
+      </div>
+
+      {mode === 'shape' ? (<>
+        <p className="muted small" style={{ marginTop: 0 }}>Press and drag any corner to move it. Tap a <strong>+</strong> in the middle of a wall to add a corner there (for bump-outs), then drag it. Tap a corner to select it.</p>
+        <PlanEditor sections={sections} activeId={activeId} mode="shape"
+          onCorner={(i, p) => update(moveCorner(active, i, p))} onAddCorner={w => update(addCorner(active, w))}
+          selCorner={selCorner} onSelectCorner={setSelCorner} />
+        <div className="chips">
+          <button disabled={selCorner == null} onClick={() => { if (selCorner != null) update(removeCorner(active, selCorner)); setSelCorner(null); }}>Remove selected corner</button>
+        </div>
+      </>) : mode === 'mark' ? (<>
+        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it; tap it to select it. Beams and drain lines: tap each point, then Finish line. Work area (hatched box, e.g. where insulation comes out): tap two opposite corners. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note.</p>
+        <div className="palette">
+          {(['Structural', 'Moisture', 'Findings', 'Areas'] as const).map(g => (
+            <div key={g} className="palette-group">
+              <div className="palette-title">{g}</div>
+              <div className="palette-items">
+                {MARK_KINDS.filter(k => k.group === g).map(k => (
+                  <button key={k.kind} className={`palette-item${markKind === k.kind ? ' active' : ''}${dragKind === k.kind ? ' dragging' : ''}`}
+                    onPointerDown={paletteDown(k.kind)} onPointerUp={paletteUp(k.kind)} onPointerCancel={() => setDragKind(null)}>
+                    <svg viewBox="-12 -12 24 24" width="26" height="26" aria-hidden="true">
+                      {k.shape === 'line' ? <line x1="-10" y1="6" x2="10" y2="-6" stroke={k.color} strokeWidth={k.kind === 'beam' ? 5 : 3} strokeDasharray={k.kind === 'beam' ? undefined : '4 2'} />
+                        : k.shape === 'x' ? <g stroke={k.color} strokeWidth={4} strokeLinecap="round"><line x1="-8" y1="-8" x2="8" y2="8" /><line x1="8" y1="-8" x2="-8" y2="8" /></g>
+                        : k.shape === 'area' ? <rect x="-10" y="-8" width="20" height="16" fill="#e5e7eb" stroke={k.color} strokeDasharray="3 2" />
+                        : <MarkIcon kind={k.kind} x={0} y={0} r={9} n={k.numbered ? 1 : undefined} sw={1.5} />}
+                    </svg>
+                    <span>{k.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <PlanEditor sections={sections} activeId={activeId} mode="mark" pending={pending} toPtRef={toPtRef}
+          onTap={onTap} onMove={moveMark} selected={selected} onSelect={setSelected} />
+        {(isLineKind(markKind) || isAreaKind(markKind)) && pending.length > 0 && (
+          <div className="chips">
+            {isLineKind(markKind) && <button className="primary" disabled={pending.length < 2} onClick={finishLine}>Finish {kindInfo(markKind).label.toLowerCase()}</button>}
+            {isAreaKind(markKind) && <span className="small">Now tap the opposite corner.</span>}
+            {isLineKind(markKind) && <button onClick={() => setPending(ps => ps.slice(0, -1))}>Undo point</button>}
+            <button onClick={() => setPending([])}>Cancel</button>
+          </div>
+        )}
+        {sel && (
+          <div className="card mark-edit">
+            <div className="row-between"><strong>{sel.n ? `${sel.n}. ` : ''}{kindInfo(sel.kind).label}</strong>
+              <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></div>
+            {kindInfo(sel.kind).sized && (
+              <div className="row">
+                {!kindInfo(sel.kind).noCount && <label>How many<input inputMode="numeric" className="joist-count" value={sel.count ?? ''}
+                  onChange={e => { const n = parseInt(e.target.value, 10); patchMark(sel.id, { count: n > 0 ? n : null }); }} /></label>}
+                {kindInfo(sel.kind).fixed ? <label>{kindInfo(sel.kind).sizeLabel ?? 'Size'}<select value={sel.size ?? ''} onChange={e => patchMark(sel.id, { size: e.target.value })}>
+                  <option value="">Pick one</option>{(kindInfo(sel.kind).sizes ?? []).map(z => <option key={z} value={z}>{z}</option>)}</select></label> :
+                <label>{kindInfo(sel.kind).sizeLabel ?? 'Size'}<input list={`sizes-${sel.kind}`} className="joist-size" placeholder={kindInfo(sel.kind).sizes?.[0]} value={sel.size ?? ''} onChange={e => patchMark(sel.id, { size: e.target.value })} /></label>}
+                <datalist id={`sizes-${sel.kind}`}>{(kindInfo(sel.kind).sizes ?? []).map(z => <option key={z} value={z} />)}</datalist>
+              </div>
+            )}
+            <input placeholder="Note for the crew" value={sel.note ?? ''} onChange={e => patchMark(sel.id, { note: e.target.value })} />
+          </div>
+        )}
+        {counts.length > 0 && (
+          <div className="counts-box small"><strong>On this drawing:</strong> {counts.join(' · ')}</div>
+        )}
+        {marks.some(m => m.n) && (
+          <ol className="mark-list">
+            {marks.filter(m => m.n).map(m => (
+              <li key={m.id}>
+                <strong>{m.n}.</strong> <span className="mark-dot" style={{ background: kindInfo(m.kind).color }} /> <strong>{kindInfo(m.kind).label}</strong>
+                <input placeholder="Note for the crew (e.g. cracked beam, 6 ft)" value={m.note ?? ''} onChange={e => patchMark(m.id, { note: e.target.value })} />
+                <button className="x" title="Remove" onClick={() => patchMark(m.id, null)}>×</button>
+              </li>
+            ))}
+          </ol>
+        )}
+      </>) : mode === 'drag' ? <DragDraw walls={active.walls} origin={active.origin} others={sections.filter(s => s.id !== activeId && s.walls.length).map(s => ({ id: s.id, label: s.label ?? '', pts: placedVertices(s), extra: sectionIsExtra(s) }))} onChange={walls => update({ walls })} /> : (<>
+      <PlanEditor sections={sections} activeId={activeId} />
+
+      <div className="wall-entry">
+        <input inputMode="decimal" placeholder="Length (ft)" value={len}
+          onChange={e => setLen(e.target.value)} onKeyDown={e => e.key === 'Enter' && addWall()} />
+        {DIRS.map(d => (
+          <button key={d.deg} className={dir === d.deg ? 'dir active' : 'dir'} onClick={() => setDir(d.deg)}>{d.label}</button>
+        ))}
+        <input className="angle" inputMode="numeric" title="Angle (degrees)" value={dir}
+          onChange={e => setDir(((Number(e.target.value) || 0) % 360 + 360) % 360)} />
+        <button className="primary" onClick={addWall}>Add wall</button>
+        <button onClick={() => update({ walls: active.walls.slice(0, -1) })} disabled={!active.walls.length}>Undo</button>
+      </div>
+      </>)}
+
+      {active.walls.length > 2 && !result.isClosed && (
+        <p className="warn">The shape is {result.closureGapFt} ft from closing. Check a measurement.</p>
+      )}
+
+      <table className="results">
+        <thead><tr><th></th><th>Calculated</th><th>Rep override</th><th>Used for pricing</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>Linear ft of wall</td>
+            <td>{result.calcPerimeterLf}</td>
+            <td><input inputMode="decimal" value={active.overridePerimeterLf ?? ''}
+              onChange={e => update({ overridePerimeterLf: numOrNull(e.target.value) })} /></td>
+            <td><strong>{result.perimeterLf}</strong></td>
+          </tr>
+          <tr>
+            <td>Interior sq ft</td>
+            <td>{result.calcAreaSf}</td>
+            <td><input inputMode="decimal" value={active.overrideAreaSf ?? ''}
+              onChange={e => update({ overrideAreaSf: numOrNull(e.target.value) })} /></td>
+            <td><strong>{result.areaSf}</strong></td>
+          </tr>
+        </tbody>
+      </table>
+      {result.overridden && (
+        <label className="block">Reason for override
+          <input value={active.overrideReason ?? ''} onChange={e => update({ overrideReason: e.target.value })} />
+        </label>
+      )}
+      {needsOverrideReview(result) && (
+        <p className="warn">Override is {result.overridePct}% off the drawing. Your manager will see a flag.</p>
+      )}
+
+      <div className="totals">
+        <div><span>Exterior perimeter</span><strong>{sum.exteriorLf} lf</strong></div>
+        <div><span>Crawl / foundation wall</span><strong>{sum.perimeterLf} lf</strong></div>
+        <div><span>Interior</span><strong>{sum.interiorSf} sq ft</strong></div>
+        <div><span>Attic</span><strong>{sum.atticSf} sq ft</strong></div>
+      </div>
+    </div>
+  );
+}

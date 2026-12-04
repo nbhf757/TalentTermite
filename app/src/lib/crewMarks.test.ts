@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { crewMap, drawingProblems, joistText, numberedMarks, wallLabels, type Mark } from './crewMarks';
+import { cleanMap, fitter } from '../../../supabase/functions/submit-proposal/crewmap';
+import type { Section } from './footprint';
+
+const house: Section = { id: 'a', label: 'Main house', areaType: 'crawlspace', includeInTotals: true,
+  walls: [{ lengthFt: 40, dirDeg: 0 }, { lengthFt: 30, dirDeg: 90 }, { lengthFt: 40, dirDeg: 180 }, { lengthFt: 30, dirDeg: 270 }],
+  marks: [
+    { id: 'm1', kind: 'damage', pts: [{ x: 10, y: 5 }], note: 'cracked beam' },
+    { id: 'm2', kind: 'drain', pts: [{ x: 0, y: 30 }] },                       // unfinished line: left out
+    { id: 'm3', kind: 'drain', pts: [{ x: 0, y: 30 }, { x: 40, y: 30 }] },
+  ] };
+const garage: Section = { id: 'b', label: 'Garage', areaType: 'porch', includeInTotals: false, walls: [{ lengthFt: 20, dirDeg: 0 }],
+  marks: [{ id: 'm4', kind: 'access', pts: [{ x: 45, y: 0 }] }] };
+
+describe('crew marks', () => {
+  it('numbers finished marks across sections', () => {
+    expect(numberedMarks([house, garage]).map(m => [m.n, m.kind, m.section])).toEqual([[1, 'damage', 'Main house'], [0, 'drain', 'Main house'], [2, 'access', 'Garage']]);
+  });
+  it('no marks, no map', () => {
+    expect(crewMap([{ ...house, marks: [] }], () => false)).toBeNull();
+  });
+  it('map carries outlines, labels and notes; the server keeps it inside its box', () => {
+    const map = crewMap([house, garage], s => s.areaType === 'porch')!;
+    expect(map.sections.map(s => [s.label, s.extra])).toEqual([['Main house', false], ['Garage', true]]);
+    expect(map.marks[0]).toMatchObject({ n: 1, label: 'Damage', note: 'cracked beam' });
+    expect(map.joists).toBe('');
+    const clean = cleanMap(JSON.parse(JSON.stringify(map)))!;
+    expect(clean.marks).toHaveLength(3);
+    const f = fitter(clean, { x: 40, y: 100, w: 532, h: 500 });
+    for (const p of [...clean.sections.flatMap(s => s.pts), ...clean.marks.flatMap(m => m.pts)].map(f.at)) {
+      expect(p.x).toBeGreaterThanOrEqual(40); expect(p.x).toBeLessThanOrEqual(572);
+      expect(p.y).toBeGreaterThanOrEqual(100); expect(p.y).toBeLessThanOrEqual(600);
+    }
+    expect(cleanMap({ marks: [], sections: [] })).toBeNull();
+    expect(cleanMap('junk')).toBeNull();
+  });
+});
+
+describe('joists', () => {
+  it('count and size show on the mark and add up by size', () => {
+    const s: Section = { ...house, marks: [
+      { id: 'j1', kind: 'joist', pts: [{ x: 5, y: 5 }], count: 4, size: '2x8x12', note: 'sister' },
+      { id: 'j2', kind: 'joist', pts: [{ x: 9, y: 5 }], count: 2, size: '2x8x12' },
+      { id: 'j3', kind: 'joist', pts: [{ x: 9, y: 9 }], count: 1, size: '2x10x14' },
+    ] };
+    const map = crewMap([s], () => false)!;
+    expect(map.marks[0].note).toBe('4 x 2x8x12 - sister');
+    expect(map.joists).toBe('6 x 2x8x12, 1 x 2x10x14');
+    expect(joistText({ count: 3 })).toBe('3 joists');
+    expect(cleanMap(map)!.joists).toBe('6 x 2x8x12, 1 x 2x10x14');
+  });
+});
+
+describe('crawl space door safeguard and wall dimensions', () => {
+  const box = (areaType: 'crawlspace' | 'slab', marks: Mark[] = []) => ({ label: 'Main house', areaType, marks,
+    walls: [{ lengthFt: 40, dirDeg: 0 }, { lengthFt: 30, dirDeg: 90 }, { lengthFt: 40, dirDeg: 180 }, { lengthFt: 30, dirDeg: 270 }] });
+  it('needs a crawl space door on a drawn crawl space only', () => {
+    expect(drawingProblems([box('crawlspace')])).toHaveLength(1);
+    expect(drawingProblems([box('crawlspace', [{ id: 'd', kind: 'door', pts: [{ x: 0, y: 10 }] }])])).toEqual([]);
+    expect(drawingProblems([box('crawlspace', [{ id: 'a', kind: 'access', pts: [{ x: 0, y: 10 }] }])])).toHaveLength(1);
+    expect(drawingProblems([box('slab'), { ...box('crawlspace'), walls: [] }])).toEqual([]);
+  });
+  it('labels every wall in feet and inches, outside the shape', () => {
+    const pts = [{ x: 0, y: 0 }, { x: 24.5, y: 0 }, { x: 24.5, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }];
+    const ls = wallLabels(pts);
+    expect(ls.map(l => l.text)).toEqual([`24' 6"`, `10'`, `24' 6"`, `10'`]);
+    expect([ls[0].ny, ls[1].nx, ls[2].ny, ls[3].nx]).toEqual([-1, 1, 1, -1]); // top up, right right, bottom down, left left
+    expect(wallLabels([...pts].reverse()).map(l => [l.nx, l.ny].map(v => Math.round(v) + 0))).toEqual([[-1, 0], [0, 1], [1, 0], [0, -1]]);
+  });
+});
+
+describe('damage type and vapor barrier thickness', () => {
+  const s = (marks: Mark[]): Section => ({ id: 'a', label: 'Main', areaType: 'slab', includeInTotals: true, walls: [{ lengthFt: 10, dirDeg: 0 }, { lengthFt: 10, dirDeg: 90 }, { lengthFt: 10, dirDeg: 180 }, { lengthFt: 10, dirDeg: 270 }], marks });
+  it('damage needs a type, and Other needs a note', () => {
+    expect(drawingProblems([s([{ id: '1', kind: 'damage', pts: [{ x: 1, y: 1 }] }])])).toHaveLength(1);
+    expect(drawingProblems([s([{ id: '1', kind: 'damage', size: 'Other', pts: [{ x: 1, y: 1 }] }])])).toHaveLength(1);
+    expect(drawingProblems([s([{ id: '1', kind: 'damage', size: 'Termite damage', pts: [{ x: 1, y: 1 }] }])])).toEqual([]);
+  });
+  it('shows the damage type as the label and the vapor thickness in the counts', () => {
+    const m = crewMap([s([{ id: '1', kind: 'damage', size: 'Termite damage', note: 'sill plate', pts: [{ x: 1, y: 1 }] }, { id: '2', kind: 'vapor', size: '45 mil', pts: [{ x: 2, y: 2 }] }])], () => false)!;
+    expect(m.marks[0]).toMatchObject({ n: 1, label: 'Termite damage', note: 'sill plate' });
+    expect(m.counts).toContain('Vapor barrier (45 mil)');
+  });
+});
