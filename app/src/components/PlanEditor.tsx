@@ -5,7 +5,7 @@
 //  - shape: press and drag a corner of the section being edited; tap a "+" in the middle of a wall to add a corner
 import { useRef, useState, type MouseEvent, type MutableRefObject, type PointerEvent } from 'react';
 import { fitBox, placedVertices, type Point, type Section } from '../lib/footprint';
-import { kindInfo, labelAt, numberedMarks, textExtent, textLines, TEXT_FT, wallLabels, type MarkKind } from '../lib/crewMarks';
+import { gridStep, kindInfo, labelAt, numberedMarks, textExtent, textLines, TEXT_FT, wallLabels, type MarkKind } from '../lib/crewMarks';
 import { corners } from '../lib/shapeEdit';
 
 type Grab = { type: 'mark'; id: string; idx: number } | { type: 'corner'; idx: number } | { type: 'resize'; id: string };
@@ -37,6 +37,25 @@ export function MarkIcon({ kind, x, y, r, n, sw }: { kind: MarkKind; x: number; 
 }
 
 export type ToPt = (e: { clientX: number; clientY: number }) => Point | null;
+
+/** Light grid behind the drawing with a scale bar in the bottom-left corner (Nathan 2026-12-04). */
+export function GridScale({ box, sw, fs }: { box: { x: number; y: number; w: number; h: number; span: number }; sw: number; fs: number }) {
+  // The view can be wider or taller than the box (the SVG keeps its shape), so the grid runs a box past each side.
+  const step = gridStep(box.span), lines = [], x1 = box.x - box.w, x2 = box.x + 2 * box.w, y1 = box.y - box.h, y2 = box.y + 2 * box.h;
+  for (let gx = Math.ceil(x1 / step) * step; gx <= x2; gx += step) lines.push(<line key={`x${gx}`} x1={gx} y1={y1} x2={gx} y2={y2} />);
+  for (let gy = Math.ceil(y1 / step) * step; gy <= y2; gy += step) lines.push(<line key={`y${gy}`} x1={x1} y1={gy} x2={x2} y2={gy} />);
+  const bar = step * (step <= 2 ? 5 : 2), x0 = box.x + fs * 0.6, y0 = box.y + box.h - fs * 0.7, t = fs * 0.32;
+  return (
+    <g pointerEvents="none" aria-hidden="true">
+      <g className="fp-grid" strokeWidth={sw * 0.45}>{lines}</g>
+      <g className="fp-scale" strokeWidth={sw * 0.9}>
+        <line x1={x0} y1={y0} x2={x0 + bar} y2={y0} />
+        <line x1={x0} y1={y0 - t} x2={x0} y2={y0 + t} /><line x1={x0 + bar} y1={y0 - t} x2={x0 + bar} y2={y0 + t} />
+        <text x={x0 + bar + fs * 0.3} y={y0} fontSize={fs * 0.7} dominantBaseline="central" stroke="none">{bar} ft  (grid {step} ft)</text>
+      </g>
+    </g>
+  );
+}
 
 /** Text the rep typed onto the drawing; multi-line, letter height in feet. */
 export function DrawnText({ x, y, text, ft, color = '#111827', placeholder }: { x: number; y: number; text: string; ft: number; color?: string; placeholder?: string }) {
@@ -115,6 +134,7 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
           <line x1="0" y1="0" x2="0" y2={sw * 6} stroke="#9ca3af" strokeWidth={sw} />
         </pattern>
       </defs>
+      <GridScale box={box} sw={sw} fs={fs} />
       {order.map(({ s, pts }) => {
         const isActive = s.id === activeId, extra = s.areaType === 'porch' || (!s.includeInTotals && s.areaType !== 'attic');
         return (

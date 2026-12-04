@@ -90,6 +90,7 @@ export default function DragDraw({ walls, onChange, origin, others = [] }: {
       <svg ref={svgRef} viewBox={`${vx} ${vy} ${viewW} ${viewH}`} className="dd-canvas"
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         {gridLines}
+        <text x={vx + 6 / pxPerFt} y={vy + viewH - 8 / pxPerFt} fontSize={11 / pxPerFt} className="fp-scale-text" pointerEvents="none">Grid squares are {GRID_FT} ft</text>
         {others.map(x => (
           <g key={x.id} className={`fp-other ${x.extra ? 'fp-extra' : ''}`}>
             {x.pts.length > 3 && <polygon points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}

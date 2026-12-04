@@ -14,7 +14,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
 import { signedEmail, viewEmail } from './notify.ts';
-import { cleanMap, cleanPlan, fitter, labelAt, rgbOf, textLines, wallLabels, type CrewMap } from './crewmap.ts';
+import { cleanMap, cleanPlan, fitter, gridStep, labelAt, rgbOf, textLines, wallLabels, type CrewMap } from './crewmap.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -324,6 +324,18 @@ async function renderBomPdf(bom: Bom, doc: Doc, number: number, repName: string,
 /** Draws the outlines (with wall lengths when asked) and the numbered marks into a box on the page. */
 function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: number; h: number }, reg: PDFFont, bold: PDFFont, lengths: boolean) {
   const muted = rgb(0.45, 0.45, 0.45), f = fitter(map, box);
+  // Light grid behind the drawing and a scale bar, bottom-left (Nathan 2026-12-04).
+  {
+    const tl = f.toFt({ x: box.x, y: box.y + box.h }), br = f.toFt({ x: box.x + box.w, y: box.y });
+    const step = gridStep(Math.max(br.x - tl.x, br.y - tl.y)), gc = rgb(0.91, 0.92, 0.94);
+    for (let gx = Math.ceil(tl.x / step) * step; gx <= br.x; gx += step) { const x = f.at({ x: gx, y: 0 }).x; page.drawLine({ start: { x, y: box.y }, end: { x, y: box.y + box.h }, thickness: 0.4, color: gc }); }
+    for (let gy = Math.ceil(tl.y / step) * step; gy <= br.y; gy += step) { const y = f.at({ x: 0, y: gy }).y; page.drawLine({ start: { x: box.x, y }, end: { x: box.x + box.w, y }, thickness: 0.4, color: gc }); }
+    const bar = step * (step <= 2 ? 5 : 2), len = bar * f.scale, x0 = box.x + 8, y0 = box.y + 10, sc = rgb(0.42, 0.45, 0.5);
+    page.drawLine({ start: { x: x0, y: y0 }, end: { x: x0 + len, y: y0 }, thickness: 1, color: sc });
+    page.drawLine({ start: { x: x0, y: y0 - 3 }, end: { x: x0, y: y0 + 3 }, thickness: 1, color: sc });
+    page.drawLine({ start: { x: x0 + len, y: y0 - 3 }, end: { x: x0 + len, y: y0 + 3 }, thickness: 1, color: sc });
+    page.drawText(`${bar} ft  (grid ${step} ft)`, { x: x0 + len + 4, y: y0 - 2.5, size: 7, font: reg, color: sc });
+  }
   for (const s of map.sections) {
     const pts = s.pts.map(f.at), col = s.extra ? rgb(0.75, 0.54, 0.24) : rgb(0.17, 0.18, 0.2);
     for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: s.extra ? 1 : 1.8, color: col });

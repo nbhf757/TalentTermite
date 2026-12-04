@@ -197,6 +197,12 @@ function drawingMap(sections: Section[], isExtra: (s: Section) => boolean, crew:
   };
 }
 
+/** Grid behind the drawing (Nathan 2026-12-04): square size in feet, so there are about 8 to 16 squares across. */
+export function gridStep(span: number) {
+  for (const s of [1, 2, 5, 10, 20, 50]) if (span / s <= 16) return s;
+  return 100;
+}
+
 /** Feet and inches for a wall: 24' or 24' 6". */
 export const ftIn = (len: number) => {
   const inches = Math.round(len * 12), ft = Math.floor(inches / 12), rem = inches % 12;

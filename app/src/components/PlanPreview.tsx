@@ -2,7 +2,7 @@
 // and a short legend. Same data the PDF draws (CrewMap from lib/crewMarks).
 import { fitBox } from '../lib/footprint';
 import { labelAt, textExtent, TEXT_FT, wallLabels, type CrewMap } from '../lib/crewMarks';
-import { DrawnText, MarkIcon } from './PlanEditor';
+import { DrawnText, GridScale, MarkIcon } from './PlanEditor';
 
 export default function PlanPreview({ map }: { map: CrewMap }) {
   const texts = map.marks.filter(m => m.shape === 'text');
@@ -16,6 +16,7 @@ export default function PlanPreview({ map }: { map: CrewMap }) {
             <line x1="0" y1="0" x2="0" y2={sw * 6} stroke="#9ca3af" strokeWidth={sw} />
           </pattern>
         </defs>
+        <GridScale box={box} sw={sw} fs={fs} />
         {map.sections.map((s, i) => (
           <g key={i} className={s.extra ? 'fp-extra' : ''}>
             {s.pts.length > 3 && <polygon points={s.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}

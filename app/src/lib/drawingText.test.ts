@@ -38,3 +38,18 @@ describe('notes and text on the drawing', () => {
     expect(right.x).toBeLessThanOrEqual(500);
   });
 });
+
+describe('grid and scale', () => {
+  it('picks a square size with about 8 to 16 squares across', async () => {
+    const { gridStep } = await import('./crewMarks');
+    const server = await import('../../../supabase/functions/submit-proposal/crewmap');
+    expect([10, 30, 60, 150, 400].map(gridStep)).toEqual([1, 2, 5, 10, 50]);
+    expect([10, 30, 60, 150, 400].map(server.gridStep)).toEqual([1, 2, 5, 10, 50]);
+  });
+  it('server maps page points back to feet', () => {
+    const plan = cleanPlan({ sections: [{ label: 'x', extra: false, pts: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 30 }, { x: 0, y: 30 }] }], marks: [] })!;
+    const f = fitter(plan, { x: 50, y: 100, w: 500, h: 300 });
+    const back = f.toFt(f.at({ x: 12, y: 7 }));
+    expect(back.x).toBeCloseTo(12); expect(back.y).toBeCloseTo(7);
+  });
+});

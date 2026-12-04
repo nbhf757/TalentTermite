@@ -34,7 +34,15 @@ export function fitter(map: CrewMap, box: { x: number; y: number; w: number; h: 
   const spanX = Math.max(maxX - minX, 10), spanY = Math.max(maxY - minY, 10);
   const scale = Math.min((box.w - 80) / spanX, (box.h - 50) / spanY);
   const ox = box.x + (box.w - spanX * scale) / 2, oy = box.y + box.h - (box.h - spanY * scale) / 2;
-  return { scale, at: (p: Pt) => ({ x: ox + (p.x - minX) * scale, y: oy - (p.y - minY) * scale }) };
+  return { scale, at: (p: Pt) => ({ x: ox + (p.x - minX) * scale, y: oy - (p.y - minY) * scale }),
+    /** Page point back to feet (for the grid). */
+    toFt: (q: { x: number; y: number }) => ({ x: minX + (q.x - ox) / scale, y: minY + (oy - q.y) / scale }) };
+}
+
+/** Same as the app's gridStep: grid square size in feet, about 8 to 16 squares across (Nathan 2026-12-04). */
+export function gridStep(span: number) {
+  for (const s of [1, 2, 5, 10, 20, 50]) if (span / s <= 16) return s;
+  return 100;
 }
 
 /** Valid map from an untrusted payload. Caps sizes so a bad payload can't blow up the PDF. */

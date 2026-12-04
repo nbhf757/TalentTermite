@@ -139,6 +139,9 @@ button.wide { width: 100%; padding: 12px; }
 .dragdraw { margin-bottom: 8px; }
 .dd-canvas { width: 100%; aspect-ratio: 340 / 300; background: #fff; border: 1px solid var(--line); border-radius: 10px; touch-action: none; user-select: none; }
 .dd-grid { stroke: #e5e7eb; stroke-width: 0.15; }
+.fp-grid line { stroke: #e8ebef; }
+.fp-scale { stroke: #6b7280; fill: #6b7280; }
+.fp-scale-text { fill: #6b7280; }
 .dd-preview { stroke: #2563eb; stroke-dasharray: 1 0.6; }
 .dd-preview-label { fill: #2563eb; font-weight: 700; }
 .dd-end { fill: #2563eb; }
