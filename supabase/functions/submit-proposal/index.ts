@@ -14,6 +14,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
 import { signedEmail, viewEmail } from './notify.ts';
+import { cleanMap, fitter, rgbOf, type CrewMap } from './crewmap.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -37,6 +38,7 @@ type Payload = {
   comments: string; top_down_ack: boolean; doc: Doc; app_draft?: Record<string, unknown> | null;
   signatures?: { customer: string; rep: string } | null;
   email_to_sign?: boolean;
+  crew_map?: unknown;
 };
 /** What the sold-job steps need, from the rep's payload or from the saved proposal (customer signed online). */
 type SoldInfo = { payment_method: Payload['payment_method']; doc: Doc; quote: { total: number; down_amount: number } };
@@ -275,7 +277,7 @@ async function makeBom(db: Db, lines: Record<string, unknown>[]): Promise<Bom> {
   return buildBom(sold, recipes);
 }
 
-async function renderBomPdf(bom: Bom, doc: Doc, number: number, repName: string) {
+async function renderBomPdf(bom: Bom, doc: Doc, number: number, repName: string, crew: CrewMap | null = null) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Materials list, proposal #${number}`);
   const reg = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -302,7 +304,44 @@ async function renderBomPdf(bom: Bom, doc: Doc, number: number, repName: string)
     for (const n of bom.no_recipe) { next(12); t(`- ${n}`, M + 8, 9, reg, muted); }
   }
   if (bom.est_cost != null) { next(20); t(`Estimated material cost: ${bom.est_cost.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}`, M, 10, bold); }
+  if (crew) drawCrewMap(pdf.addPage([W, H]), crew, reg, bold, number, doc);
   return await pdf.save();
+}
+
+/** Crew map page: outline of each section, the rep's numbered marks, and a legend with notes (Nathan 2026-12-04). */
+function drawCrewMap(page: PDFPage, map: CrewMap, reg: PDFFont, bold: PDFFont, number: number, doc: Doc) {
+  const W = 612, H = 792, M = 40, ink = rgb(0.1, 0.1, 0.1), muted = rgb(0.45, 0.45, 0.45);
+  page.drawText(clean(`Crew map - proposal #${number}`), { x: M, y: H - M - 14, size: 15, font: bold, color: ink });
+  page.drawText(clean(`${doc.customerLines.slice(0, 2).join(' - ')}. Marked by the rep: look here first.`), { x: M, y: H - M - 30, size: 9.5, font: reg, color: muted });
+  const legendH = Math.min(14 * map.marks.length + 24, 300);
+  const box = { x: M, y: M + legendH + 10, w: W - 2 * M, h: H - 2 * M - 50 - legendH - 10 };
+  page.drawRectangle({ x: box.x, y: box.y, width: box.w, height: box.h, borderColor: rgb(0.8, 0.8, 0.8), borderWidth: 0.75 });
+  const f = fitter(map, box);
+  for (const s of map.sections) {
+    const pts = s.pts.map(f.at), col = s.extra ? rgb(0.75, 0.54, 0.24) : rgb(0.17, 0.18, 0.2);
+    for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: s.extra ? 1 : 1.8, color: col });
+    if (s.label && pts.length > 2) {
+      const cx = pts.reduce((t, p) => t + p.x, 0) / pts.length, cy = pts.reduce((t, p) => t + p.y, 0) / pts.length;
+      const l = clean(s.label).slice(0, 30);
+      page.drawText(l, { x: cx - reg.widthOfTextAtSize(l, 8) / 2, y: cy, size: 8, font: reg, color: muted });
+    }
+  }
+  for (const m of map.marks) {
+    const c = rgbOf(m.color), col = rgb(c.r, c.g, c.b), pts = m.pts.map(f.at);
+    for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: 2.5, color: col, dashArray: [6, 3] });
+    page.drawCircle({ x: pts[0].x, y: pts[0].y, size: 8, color: col, borderColor: rgb(1, 1, 1), borderWidth: 1 });
+    const n = String(m.n);
+    page.drawText(n, { x: pts[0].x - bold.widthOfTextAtSize(n, 8.5) / 2, y: pts[0].y - 3, size: 8.5, font: bold, color: rgb(1, 1, 1) });
+  }
+  let y = M + legendH - 4;
+  page.drawText('Legend', { x: M, y, size: 10, font: bold, color: ink });
+  for (const m of map.marks) {
+    y -= 14; if (y < M - 4) break;
+    const c = rgbOf(m.color);
+    page.drawCircle({ x: M + 6, y: y + 3, size: 5, color: rgb(c.r, c.g, c.b) });
+    const line = clean(`${m.n}. ${m.label}${m.section ? ` (${m.section})` : ''}${m.note ? ` - ${m.note}` : ''}`).slice(0, 110);
+    page.drawText(line, { x: M + 16, y, size: 9, font: reg, color: ink });
+  }
 }
 
 // ---------- FieldRoutes write-back ----------
@@ -407,7 +446,7 @@ const store = (db: Db) => (path: string, body: Uint8Array, contentType: string) 
   db.storage.from('proposals').upload(path, body, { contentType, upsert: true }).then(r => { if (r.error) throw r.error; });
 
 type Signed = { id: string; number: number; pdf: Uint8Array; frCustomerId: string | null; email: string | null; firstName: string;
-  names: { customer: string; rep: string }; p: SoldInfo; lines: Record<string, unknown>[] };
+  names: { customer: string; rep: string }; p: SoldInfo; lines: Record<string, unknown>[]; crew?: CrewMap | null };
 /** Customer copy, materials list and FieldRoutes. Never throws for email/BOM/FR problems: they come back as notes. */
 async function finishSigned(db: Db, s: Signed) {
   const { id, number, pdf, p, names } = s;
@@ -426,13 +465,13 @@ async function finishSigned(db: Db, s: Signed) {
     let bomNote: string | undefined;
     try {
       const bom = await makeBom(db, s.lines);
-      const bomPdf = await renderBomPdf(bom, p.doc, number, names.rep);
+      const bomPdf = await renderBomPdf(bom, p.doc, number, names.rep, s.crew ?? null);
       await up(`${dir}/bom.pdf`, bomPdf, 'application/pdf');
       await db.from('proposals').update({ bom, bom_pdf_path: `${dir}/bom.pdf` }).eq('id', id).throwOnError();
       const e = await sendEmail({
         to: bomRecipients(), fromName: 'Talent Proposals', subject: `Materials list - SOLD proposal #${number} (${names.customer})`,
         html: `<p>Proposal #${number} for ${esc(names.customer)} was signed. Sold by ${esc(names.rep)}.</p>` +
-          `<p>The materials list is attached${bom.has_draft ? ' (some quantities are DRAFT, check before ordering)' : ''}. The signed proposal is attached too.</p>`,
+          `<p>The materials list is attached${bom.has_draft ? ' (some quantities are DRAFT, check before ordering)' : ''}${s.crew ? ', with the rep\'s crew map on the last page' : ''}. The signed proposal is attached too.</p>`,
         attachments: [{ filename: `materials-${number}.pdf`, content: b64(bomPdf) }, { filename: `proposal-${number}-signed.pdf`, content: b64(pdf) }],
       });
       if ('response' in e) await db.from('fr_sync_log').insert({ proposal_id: id, action: 'email_bom', response: { body: e.response }, ok: e.ok });
@@ -523,9 +562,9 @@ type PublicReq = { action: 'view' | 'sign'; token?: string; updated_at?: string;
 async function customerLink(db: Db, req: Request, b: PublicReq) {
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(b.token ?? '')) return json({ error: 'This link is not valid.' }, 404);
   type LinkRow = { id: string; number: number; status: string; doc: Doc; total: number; down_payment_amount: number | null; payment_method: string | null;
-    financing_plan: string | null; updated_at: string; sign_expires_at: string | null; first_viewed_at: string | null; rep_id: string; customer: unknown; rep: unknown };
+    financing_plan: string | null; updated_at: string; sign_expires_at: string | null; first_viewed_at: string | null; rep_id: string; crew_map: unknown; customer: unknown; rep: unknown };
   const { data: r } = await db.from('proposals')
-    .select('id, number, status, doc, total, down_payment_amount, payment_method, financing_plan, updated_at, sign_expires_at, first_viewed_at, rep_id, customer:customers(first_name, last_name, email, phone, address, fr_customer_id), rep:profiles!proposals_rep_id_fkey(full_name)')
+    .select('id, number, status, doc, total, down_payment_amount, payment_method, financing_plan, updated_at, sign_expires_at, first_viewed_at, rep_id, crew_map, customer:customers(first_name, last_name, email, phone, address, fr_customer_id), rep:profiles!proposals_rep_id_fkey(full_name)')
     .eq('sign_token_hash', await tokenHash(b.token!)).maybeSingle() as unknown as { data: LinkRow | null };
   if (!r) return json({ error: 'This link is not valid anymore. A newer one may have been sent, or call us.' }, 404);
   const doc = r.doc as Doc, phone = doc?.company?.phone ?? '';
@@ -588,7 +627,7 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
     }
     const { data: lines } = await db.from('proposal_lines').select('price_item_id, name, qty').eq('proposal_id', r.id) as unknown as { data: Record<string, unknown>[] | null };
     const p: SoldInfo = { payment_method: method, doc: signedDoc, quote: kept ? { total: kept.total, down_amount: kept.down.amount } : { total: Number(r.total), down_amount: Number(r.down_payment_amount ?? 0) } };
-    const done = await finishSigned(db, { id: r.id, number: r.number, pdf, frCustomerId: cust.fr_customer_id, email: cust.email, firstName: cust.first_name ?? '', names, p, lines: lines ?? [] });
+    const done = await finishSigned(db, { id: r.id, number: r.number, pdf, frCustomerId: cust.fr_customer_id, email: cust.email, firstName: cust.first_name ?? '', names, p, lines: lines ?? [], crew: cleanMap(r.crew_map) });
     await signedAlert(db, { id: r.id, number: r.number, customer: names.customer, rep: repName, online: true, payment: METHOD_TEXT[method],
       total: p.quote.total, down: p.quote.down_amount, outNames, pdf });
     return json({ signed: true, number: r.number, emailed: done.emailed, card: method === 'card', portal_url: method === 'card' ? await portalUrl(db) : null, brand: doc.brand, phone });
@@ -654,7 +693,7 @@ Deno.serve(async req => {
       payment_method: fin ? 'financing' : (p.payment_method || null), financing_plan: fin,
       down_payment_amount: p.quote.down_amount, down_payment_pct: p.quote.down_pct,
       price_book_version: p.price_book.loaded_at, price_book_source: p.price_book.source,
-      top_down_ack: p.top_down_ack, doc: p.doc, app_draft: p.app_draft ?? null, signed_at: signing ? p.signed_at : null, updated_at: now,
+      top_down_ack: p.top_down_ack, doc: p.doc, app_draft: p.app_draft ?? null, crew_map: cleanMap(p.crew_map), signed_at: signing ? p.signed_at : null, updated_at: now,
       ...(signing ? { sign_token_hash: null, signed_via: 'in_person' } : {}),
     };
     let id: string, number: number;
@@ -700,7 +739,7 @@ Deno.serve(async req => {
     ]).throwOnError();
     await db.from('proposals').update({ signed_pdf_path: `${dir}/signed.pdf`, signed_pdf_sha256: hash }).eq('id', id).throwOnError();
 
-    const done = await finishSigned(db, { id, number, pdf, frCustomerId: cust.fr_customer_id, email: c.email, firstName: c.first_name ?? '', names, p, lines: p.lines });
+    const done = await finishSigned(db, { id, number, pdf, frCustomerId: cust.fr_customer_id, email: c.email, firstName: c.first_name ?? '', names, p, lines: p.lines, crew: cleanMap(p.crew_map) });
     await signedAlert(db, { id, number, customer: names.customer, rep: names.rep, online: false,
       payment: p.payment_method ? METHOD_TEXT[p.payment_method] : 'not chosen', total: p.quote.total, down: p.quote.down_amount, outNames: [], pdf });
     return json({ proposal_id: id, number, status: 'signed', ...done });

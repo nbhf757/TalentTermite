@@ -180,3 +180,12 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .labor-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 8px 0 4px; padding-top: 6px; border-top: 1px dashed var(--line); }
 .labor-row input { width: 80px; display: block; }
 .labor-row input.note { width: 150px; }
+
+/* Crew marks on the drawing */
+.footprint.marking { cursor: crosshair; touch-action: manipulation; }
+.mark-kinds .opt { border-width: 2px; }
+.mark-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
+.mark-list { padding-left: 0; list-style: none; }
+.mark-list li { margin: 6px 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mark-list li input { flex: 1; min-width: 160px; }
+.ongoing-prices label { display: block; }

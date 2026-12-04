@@ -6,6 +6,8 @@ import { computeSection, countsExterior, exteriorLf } from './footprint';
 import type { Answers } from './inspection';
 import { buildProposalDoc, proposalView, savedLines, type ProposalInput } from './proposalDoc';
 import { supabase } from './supabase';
+import { crewMap } from './crewMarks';
+import { sectionIsExtra } from '../screens/DrawingScreen';
 
 export type SubmitResult = { proposal_id: string; number: number; status: 'sent' | 'signed'; emailed: boolean; email_note?: string;
   fr?: { document_id?: string; task_ids?: string[]; note?: string }; sign_emailed?: boolean; sign_note?: string };
@@ -41,6 +43,7 @@ export function buildSubmission(i: SubmitInput) {
         counts_exterior: countsExterior(s), shared_wall_lf: s.sharedWallLf ?? null, exterior_lf: exteriorLf(s),
       };
     }),
+    crew_map: crewMap(i.sections, sectionIsExtra),
     answers: Object.entries(i.answers).map(([point_key, a]) => ({ point_key, answer: a.value, notes: a.note ?? null })),
     comments: i.comments,
     top_down_ack: !!i.work.topDownAck,

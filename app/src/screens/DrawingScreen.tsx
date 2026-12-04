@@ -1,8 +1,9 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useMemo, useRef, useState, type Dispatch, type MouseEvent, type SetStateAction } from 'react';
 import {
   computeSection, countsExterior, exteriorLf, fitBox, needsOverrideReview, placedVertices, totals,
-  type AreaType, type Section, type Wall,
+  type AreaType, type Point, type Section, type Wall,
 } from '../lib/footprint';
+import { isLineKind, kindInfo, MARK_KINDS, numberedMarks, type Mark, type MarkKind } from '../lib/crewMarks';
 import DragDraw from '../components/DragDraw';
 import SketchImport from '../components/SketchImport';
 import { extraToWalls, type SketchExtra } from '../lib/sketchImport';
@@ -19,16 +20,24 @@ export const newSection = (n: number): Section => ({
 
 /** Every section on one drawing. The one being edited is drawn normally; the others are lighter, and
  *  garages/porches/stoops get their own color so they read as "not the crawl space". */
-function PlanSvg({ sections, activeId }: { sections: Section[]; activeId: string }) {
+function PlanSvg({ sections, activeId, onTap, pending = [] }: { sections: Section[]; activeId: string; onTap?: (p: Point) => void; pending?: Point[] }) {
+  const ref = useRef<SVGSVGElement>(null);
   const active = sections.find(s => s.id === activeId)!;
   const all = sections.filter(s => s.walls.length);
   if (active.walls.length < 1 && all.length === 0) return <div className="svg-empty">Add the first wall to start the drawing.</div>;
   const placed = all.map(s => ({ s, pts: placedVertices(s) }));
-  const box = fitBox([...placed.flatMap(p => p.pts), ...placedVertices({ walls: [], origin: active.origin })]);
+  const marks = numberedMarks(sections);
+  const box = fitBox([...placed.flatMap(p => p.pts), ...placedVertices({ walls: [], origin: active.origin }), ...marks.flatMap(m => m.pts), ...pending]);
   const fs = box.span / 22, sw = box.span / 150;
   const order = [...placed.filter(p => p.s.id !== activeId), ...placed.filter(p => p.s.id === activeId)];
+  const tap = (e: MouseEvent<SVGSVGElement>) => {
+    const svg = ref.current, m = svg?.getScreenCTM();
+    if (!svg || !m || !onTap) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    onTap({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
+  };
   return (
-    <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className="footprint" role="img" aria-label="Foundation footprint">
+    <svg ref={ref} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className={`footprint${onTap ? ' marking' : ''}`} role="img" aria-label="Foundation footprint" onClick={onTap ? tap : undefined}>
       {order.map(({ s, pts }) => {
         const isActive = s.id === activeId, extra = sectionIsExtra(s);
         return (
@@ -51,6 +60,18 @@ function PlanSvg({ sections, activeId }: { sections: Section[]; activeId: string
         );
       })}
       <circle cx={active.origin?.x ?? 0} cy={active.origin?.y ?? 0} r={box.span / 80} className="fp-start" />
+      {marks.map(m => {
+        const c = kindInfo(m.kind).color, p = m.pts[0], r = box.span / 36;
+        return (
+          <g key={m.id}>
+            {m.pts.length > 1 && <polyline points={m.pts.map(q => `${q.x},${q.y}`).join(' ')} fill="none" stroke={c} strokeWidth={sw * 1.6} strokeDasharray={`${sw * 4} ${sw * 2}`} />}
+            <circle cx={p.x} cy={p.y} r={r} fill={c} stroke="#fff" strokeWidth={sw / 2} />
+            <text x={p.x} y={p.y} fontSize={r * 1.2} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>{m.n}</text>
+          </g>
+        );
+      })}
+      {pending.length > 0 && <polyline points={pending.map(q => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#2563eb" strokeWidth={sw * 1.6} />}
+      {pending.map((q, i) => <circle key={i} cx={q.x} cy={q.y} r={box.span / 90} fill="#2563eb" />)}
     </svg>
   );
 }
@@ -72,10 +93,12 @@ export default function DrawingScreen({ sections, setSections }: {
   const [activeId, setActiveId] = useState(sections[0].id);
   const [len, setLen] = useState('');
   const [dir, setDir] = useState(0);
-  const [mode, setModeState] = useState<'pad' | 'drag'>(() => {
+  const [mode, setModeState] = useState<'pad' | 'drag' | 'mark'>(() => {
     try { return localStorage.getItem('talent.drawMode') === 'drag' ? 'drag' : 'pad'; } catch { return 'pad'; }
   });
-  const setMode = (m: 'pad' | 'drag') => { setModeState(m); try { localStorage.setItem('talent.drawMode', m); } catch { /* ignore */ } };
+  const setMode = (m: 'pad' | 'drag' | 'mark') => { setModeState(m); setPending([]); if (m !== 'mark') try { localStorage.setItem('talent.drawMode', m); } catch { /* ignore */ } };
+  const [markKind, setMarkKind] = useState<MarkKind>('damage');
+  const [pending, setPending] = useState<Point[]>([]);
 
   const active = sections.find(s => s.id === activeId)!;
   const result = useMemo(() => computeSection(active), [active]);
@@ -90,6 +113,17 @@ export default function DrawingScreen({ sections, setSections }: {
     update({ walls: [...active.walls, { lengthFt: n, dirDeg: dir }] });
     setLen('');
   };
+
+  // Crew marks: pins go on the section being edited; drain lines are tapped point by point, then finished.
+  const addMark = (m: Omit<Mark, 'id'>) => update({ marks: [...(active.marks ?? []), { ...m, id: crypto.randomUUID() }] });
+  const patchMark = (id: string, p: Partial<Mark> | null) => setSections(ss => ss.map(s => !s.marks?.some(m => m.id === id) ? s
+    : { ...s, marks: p ? s.marks.map(m => (m.id === id ? { ...m, ...p } : m)) : s.marks.filter(m => m.id !== id) }));
+  const onTap = (p: Point) => {
+    if (isLineKind(markKind)) setPending(ps => [...ps, p]);
+    else addMark({ kind: markKind, pts: [p] });
+  };
+  const finishLine = () => { if (pending.length >= 2) addMark({ kind: markKind, pts: pending }); setPending([]); };
+  const marks = numberedMarks(sections);
 
   const numOrNull = (v: string) => (v.trim() === '' ? null : Number(v));
 
@@ -155,9 +189,39 @@ export default function DrawingScreen({ sections, setSections }: {
       <div className="chips" style={{ marginBottom: 8 }}>
         <button className={mode === 'pad' ? 'opt active' : 'opt'} onClick={() => setMode('pad')}>Arrow pad</button>
         <button className={mode === 'drag' ? 'opt active' : 'opt'} onClick={() => setMode('drag')}>Drag to draw</button>
+        <button className={mode === 'mark' ? 'opt active' : 'opt'} onClick={() => setMode('mark')}>Mark for crews{marks.length ? ` (${marks.length})` : ''}</button>
       </div>
 
-      {mode === 'drag' ? <DragDraw walls={active.walls} origin={active.origin} others={sections.filter(s => s.id !== activeId && s.walls.length).map(s => ({ id: s.id, label: s.label ?? '', pts: placedVertices(s), extra: sectionIsExtra(s) }))} onChange={walls => update({ walls })} /> : (<>
+      {mode === 'mark' ? (<>
+        <p className="muted small" style={{ marginTop: 0 }}>Pick what you're marking, then tap the drawing where it is. Drain lines: tap each point along the line, then Finish line. The crew gets this map with the job.</p>
+        <div className="chips mark-kinds">
+          {MARK_KINDS.map(k => (
+            <button key={k.kind} className={markKind === k.kind ? 'opt active' : 'opt'} style={{ borderColor: k.color }}
+              onClick={() => { setMarkKind(k.kind); setPending([]); }}>
+              <span className="mark-dot" style={{ background: k.color }} /> {k.label}
+            </button>
+          ))}
+        </div>
+        <PlanSvg sections={sections} activeId={activeId} onTap={onTap} pending={pending} />
+        {isLineKind(markKind) && (
+          <div className="chips">
+            <button className="primary" disabled={pending.length < 2} onClick={finishLine}>Finish line</button>
+            <button disabled={!pending.length} onClick={() => setPending(ps => ps.slice(0, -1))}>Undo point</button>
+            <button disabled={!pending.length} onClick={() => setPending([])}>Cancel line</button>
+          </div>
+        )}
+        {marks.length > 0 && (
+          <ol className="mark-list">
+            {marks.map(m => (
+              <li key={m.id}>
+                <strong>{m.n}.</strong> <span className="mark-dot" style={{ background: kindInfo(m.kind).color }} /> <strong>{kindInfo(m.kind).label}</strong>
+                <input placeholder="Note for the crew (e.g. sistered joist, 6 ft)" value={m.note ?? ''} onChange={e => patchMark(m.id, { note: e.target.value })} />
+                <button className="x" title="Remove" onClick={() => patchMark(m.id, null)}>×</button>
+              </li>
+            ))}
+          </ol>
+        )}
+      </>) : mode === 'drag' ? <DragDraw walls={active.walls} origin={active.origin} others={sections.filter(s => s.id !== activeId && s.walls.length).map(s => ({ id: s.id, label: s.label ?? '', pts: placedVertices(s), extra: sectionIsExtra(s) }))} onChange={walls => update({ walls })} /> : (<>
       <PlanSvg sections={sections} activeId={activeId} />
 
       <div className="wall-entry">

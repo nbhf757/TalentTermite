@@ -2,6 +2,8 @@
 // A section is drawn wall by wall: each wall has a length (ft) and a direction.
 // Direction is in degrees on screen: 0 = right, 90 = down, 180 = left, 270 = up.
 
+import type { Mark } from './crewMarks';
+
 export type Wall = { lengthFt: number; dirDeg: number };
 export type Point = { x: number; y: number };
 
@@ -23,6 +25,8 @@ export type Section = {
   /** Where this section's first corner sits on the main drawing, in ft from the main house's first corner.
    *  Set for a garage/porch read from a sketch so it shows in place; null = drawn on its own at (0,0). */
   origin?: Point | null;
+  /** Crew marks placed while this section was being edited (feet, on the shared drawing). */
+  marks?: Mark[];
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
