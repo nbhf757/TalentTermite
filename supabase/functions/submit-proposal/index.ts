@@ -13,6 +13,7 @@ import { chosenBlocks, choiceTotals, type Block, type Choice } from './choice.ts
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
+import { signedEmail, viewEmail } from './notify.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -446,6 +447,20 @@ async function finishSigned(db: Db, s: Signed) {
     return { emailed, email_note: note, bom_note: bomNote, fr };
 }
 
+// ---------- signed alert ----------
+/** Lindsey, John and the rep who sent it get an email whenever a proposal is signed, in person or online (Nathan 2026-12-04). */
+const signedAlertTo = () => (Deno.env.get('SIGNED_ALERT_TO') || 'lindsey@talenttermite.com,johntessier@talenttermite.com').split(',').map(x => x.trim()).filter(Boolean);
+type Alert = { id: string; number: number; customer: string; rep: string; online: boolean; payment: string; total: number; down: number; outNames: string[]; pdf: Uint8Array };
+async function signedAlert(db: Db, a: Alert) {
+  try {
+    const { data: row } = await db.from('proposals').select('rep_id').eq('id', a.id).maybeSingle();
+    const { data: u } = row?.rep_id ? await db.auth.admin.getUserById(String(row.rep_id)) : { data: null };
+    const to = [...new Set([u?.user?.email, ...signedAlertTo()].filter((x): x is string => !!x).map(x => x.toLowerCase()))];
+    const e = await sendEmail({ to, fromName: 'Talent Proposals', ...signedEmail(a), attachments: [{ filename: `proposal-${a.number}-signed.pdf`, content: b64(a.pdf) }] });
+    if ('response' in e) await db.from('fr_sync_log').insert({ proposal_id: a.id, action: 'email_signed_alert', response: { body: e.response }, ok: e.ok });
+  } catch (e) { console.error('signed alert', (e as Error).message); }
+}
+
 // ---------- email to sign ----------
 const appUrl = () => (Deno.env.get('APP_URL') || 'https://talenttermite.netlify.app').replace(/\/+$/, '');
 const tokenHash = (t: string) => sha256(new TextEncoder().encode(t));
@@ -491,13 +506,26 @@ function withPayment(doc: Doc, method: Exclude<Payload['payment_method'], ''>): 
 const methodOf = (pm: string | null, plan: string | null): Payload['payment_method'] =>
   pm === 'financing' ? (plan === 'regions_5yr' ? 'finance_5yr' : 'finance_sac') : (pm === 'check_cash' || pm === 'card' ? pm : '');
 
+/** Count the open and email the rep who sent it (email only, never text; Nathan 2026-12-04). At most one email per 12 hours. */
+async function noteView(db: Db, id: string, number: number, repId: string, cust: { first_name: string | null; last_name: string | null; phone?: string | null; address?: string | null }, total: number) {
+  const { data, error } = await db.rpc('record_proposal_view', { pid: id });
+  if (error) throw error;
+  const v = (data as { view_count: number; notify: boolean }[] | null)?.[0];
+  if (!v?.notify) return;
+  const { data: u } = await db.auth.admin.getUserById(repId);
+  const to = u?.user?.email;
+  if (!to) return;
+  const e = await sendEmail({ to: [to], fromName: 'Talent Proposals', ...viewEmail(number, cust, total, v.view_count), attachments: [] });
+  if ('response' in e) await db.from('fr_sync_log').insert({ proposal_id: id, action: 'email_rep_viewed', response: { body: e.response }, ok: e.ok });
+}
+
 type PublicReq = { action: 'view' | 'sign'; token?: string; updated_at?: string; name?: string; signature?: string; method?: string; agree?: boolean; declined?: unknown };
 async function customerLink(db: Db, req: Request, b: PublicReq) {
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(b.token ?? '')) return json({ error: 'This link is not valid.' }, 404);
   type LinkRow = { id: string; number: number; status: string; doc: Doc; total: number; down_payment_amount: number | null; payment_method: string | null;
     financing_plan: string | null; updated_at: string; sign_expires_at: string | null; first_viewed_at: string | null; rep_id: string; customer: unknown; rep: unknown };
   const { data: r } = await db.from('proposals')
-    .select('id, number, status, doc, total, down_payment_amount, payment_method, financing_plan, updated_at, sign_expires_at, first_viewed_at, rep_id, customer:customers(first_name, last_name, email, fr_customer_id), rep:profiles!proposals_rep_id_fkey(full_name)')
+    .select('id, number, status, doc, total, down_payment_amount, payment_method, financing_plan, updated_at, sign_expires_at, first_viewed_at, rep_id, customer:customers(first_name, last_name, email, phone, address, fr_customer_id), rep:profiles!proposals_rep_id_fkey(full_name)')
     .eq('sign_token_hash', await tokenHash(b.token!)).maybeSingle() as unknown as { data: LinkRow | null };
   if (!r) return json({ error: 'This link is not valid anymore. A newer one may have been sent, or call us.' }, 404);
   const doc = r.doc as Doc, phone = doc?.company?.phone ?? '';
@@ -508,8 +536,7 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
   const repName = (r.rep as unknown as { full_name: string } | null)?.full_name ?? 'Talent';
 
   if (b.action === 'view') {
-    if (r.status === 'sent' || !r.first_viewed_at)
-      await db.from('proposals').update({ status: 'viewed', first_viewed_at: r.first_viewed_at ?? new Date().toISOString() }).eq('id', r.id);
+    await noteView(db, r.id, r.number, r.rep_id, cust, Number(r.total)).catch(e => console.error('view', (e as Error).message));
     return json({ signed: false, number: r.number, doc, updated_at: r.updated_at, payment_method: methodOf(r.payment_method, r.financing_plan),
       customer_name: `${cust.first_name ?? ''} ${cust.last_name ?? ''}`.trim(), rep_name: repName, portal_url: await portalUrl(db) });
   }
@@ -562,16 +589,8 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
     const { data: lines } = await db.from('proposal_lines').select('price_item_id, name, qty').eq('proposal_id', r.id) as unknown as { data: Record<string, unknown>[] | null };
     const p: SoldInfo = { payment_method: method, doc: signedDoc, quote: kept ? { total: kept.total, down_amount: kept.down.amount } : { total: Number(r.total), down_amount: Number(r.down_payment_amount ?? 0) } };
     const done = await finishSigned(db, { id: r.id, number: r.number, pdf, frCustomerId: cust.fr_customer_id, email: cust.email, firstName: cust.first_name ?? '', names, p, lines: lines ?? [] });
-    // Tell the rep and the office it was signed online.
-    try {
-      const { data: u } = await db.auth.admin.getUserById(r.rep_id);
-      const to = [...new Set([u?.user?.email, Deno.env.get('MAIL_FROM')].filter((x): x is string => !!x))];
-      if (to.length) await sendEmail({ to, fromName: 'Talent Proposals', subject: `SIGNED online - proposal #${r.number} (${names.customer})`,
-        html: `<p>${esc(names.customer)} signed proposal #${r.number} online. Payment: ${esc(METHOD_TEXT[method])}.</p>` +
-          (outNames.length ? `<p><strong>Left out for now:</strong> ${esc(outNames.join(', '))}. New total ${esc(p.quote.total.toLocaleString('en-US', { style: 'currency', currency: 'USD' }))}. Worth a follow-up later.</p>` : '') +
-          `<p>The signed PDF is attached and is in FieldRoutes.</p>`,
-        attachments: [{ filename: `proposal-${r.number}-signed.pdf`, content: b64(pdf) }] });
-    } catch (e) { console.error('notify rep', (e as Error).message); }
+    await signedAlert(db, { id: r.id, number: r.number, customer: names.customer, rep: repName, online: true, payment: METHOD_TEXT[method],
+      total: p.quote.total, down: p.quote.down_amount, outNames, pdf });
     return json({ signed: true, number: r.number, emailed: done.emailed, card: method === 'card', portal_url: method === 'card' ? await portalUrl(db) : null, brand: doc.brand, phone });
   } catch (e) {
     // Put it back so the customer can try again.
@@ -682,6 +701,8 @@ Deno.serve(async req => {
     await db.from('proposals').update({ signed_pdf_path: `${dir}/signed.pdf`, signed_pdf_sha256: hash }).eq('id', id).throwOnError();
 
     const done = await finishSigned(db, { id, number, pdf, frCustomerId: cust.fr_customer_id, email: c.email, firstName: c.first_name ?? '', names, p, lines: p.lines });
+    await signedAlert(db, { id, number, customer: names.customer, rep: names.rep, online: false,
+      payment: p.payment_method ? METHOD_TEXT[p.payment_method] : 'not chosen', total: p.quote.total, down: p.quote.down_amount, outNames: [], pdf });
     return json({ proposal_id: id, number, status: 'signed', ...done });
   } catch (e) {
     const msg = (e as { message?: string }).message ?? String(e);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ageDays, loadOpenProposals, markLost, STALE_DAYS, summarize, type OpenRow } from '../lib/openProposals';
+import { ageDays, loadOpenProposals, viewText, markLost, STALE_DAYS, summarize, type OpenRow } from '../lib/openProposals';
 import { money as $ } from '../lib/proposalDoc';
 
 /** Saved, unsigned proposals, oldest first. Reopen one to get it signed, or mark it lost. */
@@ -46,6 +46,7 @@ export default function OpenProposals({ onOpen, onClose }: { onOpen: (r: OpenRow
               {r.rep && <>{r.rep} · </>}
               <span className={age > STALE_DAYS ? 'warn-text' : ''}>{age === 0 ? 'today' : `${age} day${age === 1 ? '' : 's'} open`}</span>
             </div>
+            {viewText(r) && <div className="small muted">{viewText(r)}</div>}
             <div className="chips">
               <button disabled={!r.app_draft} title={r.app_draft ? '' : 'Saved before reopening was available'} onClick={() => onOpen(r)}>
                 Open to sign
