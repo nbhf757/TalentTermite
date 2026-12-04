@@ -38,12 +38,13 @@ export type KindInfo = {
   fixed?: boolean;      // pick from the list only (damage type)
 };
 
-export const JOIST_SIZES = ['2x6x8', '2x6x10', '2x6x12', '2x6x16', '2x8x10', '2x8x12', '2x8x14', '2x8x16', '2x10x12', '2x10x14', '2x10x16', '2x12x16'];
+/** Joist sizes the price book prices (ArcSite, Nathan 2026-12-04); the rep can type another. */
+export const JOIST_SIZES = ['2x6x8', '2x8x8', '2x8x10', '2x8x12', '2x8x16', '2x10x8', '2x10x10', '2x10x12', '2x10x16', '2x12x12', '2x12x16'];
 /** Vapor barrier thickness (Nathan 2026-12-04); the rep can type another. */
 export const VAPOR_SIZES = ['10 mil', '45 mil'];
 /** Damage must say what kind (Nathan 2026-12-04). */
 export const DAMAGE_TYPES = ['Moisture damage', 'Termite damage', 'Other'];
-export const BEAM_SIZES = ['6x6x8', '6x6x10', '6x6x12', '4x6x8', 'Triple 2x10', 'Triple 2x12', 'LVL'];
+export const BEAM_SIZES = ['6x6x8', '4x6x8', 'Triple 2x8x8', '6x6x10', '6x6x12', 'Triple 2x10', 'Triple 2x12', 'LVL'];
 
 export const MARK_KINDS: KindInfo[] = [
   { kind: 'pier', label: 'Pier', plural: 'piers', color: '#57534e', shape: 'square', group: 'Structural' },

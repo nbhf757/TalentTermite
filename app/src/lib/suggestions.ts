@@ -17,7 +17,7 @@ const RULES: Rule[] = [
   { point: 'crawl_vapor_barrier', when: v => v === 'Needs Attention', reason: 'Vapor barrier needs attention', itemNames: ['Vapor Barrier (10 mil), taped seams'] },
   { point: 'crawl_encapsulated', when: v => v === 'No', reason: 'Not encapsulated', itemNames: ['Full Encapsulation (no foam board insulation)'], note: 'Offer as an option' },
   { point: 'crawl_ventilation', when: v => v === 'No', reason: 'Poor crawlspace ventilation', itemNames: ['Vent Covers'] },
-  { point: 'crawl_damaged_wood', when: yes, reason: 'Damaged wood members', itemNames: ['Floor Joist', 'Sill Plate (under 8 ft)', 'Beam'], note: 'Rep sets counts' },
+  { point: 'crawl_damaged_wood', when: yes, reason: 'Damaged wood members', itemNames: ['Sill Plate (under 8 ft)', 'Beam'], note: 'Rep sets counts; add floor joists by size' },
   { point: 'crawl_fungus', when: yes, reason: 'Fungus present', itemNames: ['Fungus/Beetle Treatment'] },
   { point: 'crawl_termites', when: yes, reason: 'Evidence of termites (crawlspace)', itemNames: ['Termidor HE Termite Treatment'] },
   { point: 'attic_termites', when: yes, reason: 'Evidence of termites (attic)', itemNames: ['Termidor HE Termite Treatment'] },

@@ -14,3 +14,6 @@ update price_items set initial_price = 225, recurring_price = 89, unit_price = 8
 -- supplemental beam, rim joist, pier mod shim/rebuild, pier rebuild no/with footer, strong post, push pier,
 -- crawl door cut-in, permit, Sentricon liquid upgrade) were inserted live with source 'arcsite_2026-12-04';
 -- see fallback_prices.json for their full rows.
+-- Nathan 2026-12-04: joists priced by size (11 items 'Floor Joist <size>', recipes/estimates copied from Floor Joist);
+-- band board per ArcSite: 'Band Board (minimum 3 sections)' $225 each, min $675. Old 'Floor Joist' and the two
+-- band board items deactivated (applied live).

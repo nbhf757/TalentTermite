@@ -19,7 +19,7 @@ describe('packages', () => {
   it('bundles lines and prices each package once', () => {
     const pk = buildPackages([
       line('Vapor Barrier (10 mil), taped seams', 1000), line('Dehumidifier (with electrician)', 1),
-      line('French Drain (inside)', 100), line('Floor Joist', 2), line('Termidor HE Termite Treatment', 40),
+      line('French Drain (inside)', 100), line('Floor Joist 2x8x12', 2), line('Termidor HE Termite Treatment', 40),
     ], defaultPackaging());
     expect(pk.map(p => p.key)).toEqual(['structural', 'moisture', 'termite']);
     const m = pk[1];
@@ -31,16 +31,16 @@ describe('packages', () => {
 
   it('rep can split water out, rename, and move lines', () => {
     const p = { ...defaultPackaging(), combineWater: false, names: { structural: 'Floor Repair' }, moves: { j: 'moisture' as const } };
-    const pk = buildPackages([line('French Drain (inside)', 50), line('Floor Joist', 1, 'j')], p);
+    const pk = buildPackages([line('French Drain (inside)', 50), line('Floor Joist 2x8x12', 1, 'j')], p);
     expect(pk.map(x => x.key)).toEqual(['water', 'moisture']);
-    expect(pk.find(x => x.key === 'moisture')!.lines[0].item.name).toBe('Floor Joist');
+    expect(pk.find(x => x.key === 'moisture')!.lines[0].item.name).toBe('Floor Joist 2x8x12');
   });
 
   it('scope text has quantities, never prices', () => {
     expect(scopeText(line('Vapor Barrier (10 mil), staked', 1452))).toMatch(/^Install a 10 mil .*staked .*\(1,452 sq ft\)\.$/);
-    expect(scopeText(line('Floor Joist', 3))).toMatch(/floor joists .*\(qty 3\)\.$/);
+    expect(scopeText(line('Floor Joist 2x8x12', 3))).toMatch(/floor joists .*\(qty 3\)\.$/);
     expect(scopeText(line('Talent Plus', 1))).toMatch(/^General pest and rodent control/);
-    expect(scopeText({ key: 'x', qty: 2, item: { ...get('Floor Joist'), description: null } })).toBe('Floor Joist (qty 2)');
+    expect(scopeText({ key: 'x', qty: 2, item: { ...get('Floor Joist 2x8x12'), description: null } })).toBe('Floor Joist 2x8x12 (qty 2)');
     expect(scopeText(line('Termidor HE Termite Treatment', 140))).not.toMatch(/\$/);
   });
 });
