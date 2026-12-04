@@ -66,7 +66,11 @@ export type Quote = {
   requiredDown: number;
 };
 
-/** military: a military discount under 10% doesn't flag the manager (Nathan 2026-11-23). */
+/** Military discount (Nathan 2026-12-04): checking Military sets 10% off the job AND 10% off recurring charges,
+ *  with no manager flag or approver needed. */
+export const MILITARY_PCT = 10;
+
+/** military: a military discount up to 10% doesn't flag the manager or need approval (Nathan 2026-11-23, 2026-12-04). */
 export function quote(lines: Line[], discountPct: number, opts: { military?: boolean } = {}): Quote {
   const subtotal = r2(lines.reduce((s, l) => s + lineTotal(l), 0));
   const pct = Math.max(0, discountPct);
@@ -75,7 +79,7 @@ export function quote(lines: Line[], discountPct: number, opts: { military?: boo
   const requiredDownPct = total > DEPOSIT_THRESHOLD ? DEPOSIT_PCT : 0;
   return {
     subtotal, discountPct: pct, discountAmount, total,
-    discountStatus: opts.military && discountStatus(pct) === 'manager_flag' ? 'ok' : discountStatus(pct),
+    discountStatus: opts.military && pct > 0 && pct <= MILITARY_PCT ? 'ok' : discountStatus(pct),
     requiredDownPct,
     requiredDown: r2(total * requiredDownPct / 100),
   };
@@ -90,11 +94,14 @@ export function downPayment(total: number, input: { amount?: number; pct?: numbe
 }
 
 /** Ongoing charges after the job, grouped by billing interval, e.g. { month: 99, year: 175 }. */
-export function recurringSummary(items: { recurring_price: number | null; recurring_interval: string | null }[]) {
+export function recurringSummary(items: { recurring_price: number | null; recurring_interval: string | null }[], offPct = 0) {
   const out: Record<string, number> = {};
   for (const i of items) {
     if (i.recurring_price == null || !i.recurring_interval) continue;
-    out[i.recurring_interval] = r2((out[i.recurring_interval] ?? 0) + i.recurring_price);
+    out[i.recurring_interval] = r2((out[i.recurring_interval] ?? 0) + recurringAfter(i.recurring_price, offPct));
   }
   return out;
 }
+
+/** A recurring charge after a percent off (military), to the cent. */
+export const recurringAfter = (price: number, offPct = 0) => r2(price * (1 - offPct / 100));

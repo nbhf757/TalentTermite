@@ -33,7 +33,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
   comments: string; signoff: Signoff; onSignoff: (s: Signoff) => void; onRetry: () => void; onSaveUnsigned: (emailToSign?: boolean) => void;
   onWork: (w: Work) => void;
 }) {
-  const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms } = proposalView({ book, totals, work });
+  const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff } = proposalView({ book, totals, work });
   // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
   const canChoose = allPackages.length > 1;
   const isOut = (k: PackageKey) => declined.some(p => p.key === k);
@@ -94,7 +94,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
             <ul className="pkg-scope">
               {p.lines.map((l, i) => (
                 <li key={l.key}>{p.scope[i]}
-                  {l.item.recurring_price != null && <span className="muted"> ({recurringNote(l.item)})</span>}
+                  {l.item.recurring_price != null && <span className="muted"> ({recurringNote(l.item, recurringOff)})</span>}
                   {isEncapsulation(l.item.name) && <div className="muted small">{encapsulationIncludes(work.ventCount)}</div>}
                 </li>
               ))}

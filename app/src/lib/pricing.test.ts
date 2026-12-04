@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultQty, discountStatus, downPayment, lineTotal, quote, recurringSummary, type PriceItem } from './pricing';
+import { defaultQty, discountStatus, downPayment, lineTotal, MILITARY_PCT, quote, recurringAfter, recurringSummary, type PriceItem } from './pricing';
 
 const item = (p: Partial<PriceItem>): PriceItem => ({
   id: 'x', section: 'moisture', name: 'x', unit: 'sf', qty_source: 'manual',
@@ -36,11 +36,18 @@ describe('pricing', () => {
     expect(discountStatus(12)).toBe('over_max');
   });
 
-  it('a military discount under 10% does not flag the manager', () => {
+  it('military is an automatic 10% off, no approval, initial and recurring', () => {
     const l = [{ item: item({ unit_price: 10 }), qty: 100 }];
     expect(quote(l, 8).discountStatus).toBe('manager_flag');
     expect(quote(l, 8, { military: true }).discountStatus).toBe('ok');
-    expect(quote(l, 10, { military: true }).discountStatus).toBe('needs_approval');
+    const q = quote(l, MILITARY_PCT, { military: true });
+    expect(q.discountStatus).toBe('ok');
+    expect(q.total).toBe(900);
+    expect(quote(l, 11, { military: true }).discountStatus).toBe('over_max');
+    const r = { ...item({ section: 'recurring' }), recurring_price: 55, recurring_interval: 'quarterly' };
+    expect(recurringAfter(55, MILITARY_PCT)).toBe(49.5);
+    expect(Object.values(recurringSummary([r], MILITARY_PCT))).toEqual([49.5]);
+    expect(Object.values(recurringSummary([r]))).toEqual([55]);
   });
 
   it('jobs over $4,000 require 25% down', () => {

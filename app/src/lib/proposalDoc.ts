@@ -2,7 +2,7 @@
 // The server renders these blocks into the PDF the customer receives, so the PDF says what the screen said.
 import type { Totals } from './footprint';
 import type { PriceBook } from './priceBook';
-import { DEPOSIT_PCT, DEPOSIT_THRESHOLD, defaultQty, downPayment, lineTotal, recurringSummary } from './pricing';
+import { DEPOSIT_PCT, DEPOSIT_THRESHOLD, MILITARY_PCT, defaultQty, downPayment, lineTotal, recurringAfter, recurringSummary } from './pricing';
 import type { Suggestion } from './suggestions';
 import { COMPANY, DRYING_WOOD_TERM, FINANCING, INTRO, NOTICES, TERMS_DRAFT, WARRANTY } from './terms';
 import { buildPackages, defaultPackaging } from './packages';
@@ -62,7 +62,8 @@ export function proposalView({ book, totals, work }: Pick<ProposalInput, 'book' 
     return [{ key: l.key, item, qty, variant: l.variant }];
   });
   const packaging = work.packaging ?? defaultPackaging();
-  const allPackages = buildPackages(allLines, packaging);
+  const recurringOff = work.military ? MILITARY_PCT : 0;
+  const allPackages = buildPackages(allLines, packaging, recurringOff);
   // The customer can leave whole packages out (never single lines). Prices, discount and down payment follow what is kept.
   const out = new Set(packaging.declined ?? []);
   const packages = allPackages.filter(p => !out.has(p.key));
@@ -78,10 +79,10 @@ export function proposalView({ book, totals, work }: Pick<ProposalInput, 'book' 
       ({ quote, down, problems } = workIsSellable({ ...kept, down: { pct: keptDownPct(down.pct, first.quote.total) } }, book, totals));
     }
   }
-  const ongoing = recurringSummary(lines.map(l => l.item));
+  const ongoing = recurringSummary(lines.map(l => l.item), recurringOff);
   const hasAprilaire = lines.some(l => /^(Dehumidifier|Full Encapsulation)/.test(l.item.name));
   const terms = [...TERMS_DRAFT, ...(hasAprilaire ? [DRYING_WOOD_TERM] : [])];
-  return { lines, packaging, allPackages, packages, declined, quote, down, problems, ongoing, hasAprilaire, terms };
+  return { lines, packaging, allPackages, packages, declined, quote, down, problems, ongoing, hasAprilaire, terms, recurringOff };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -147,9 +148,9 @@ export function packagePriceText(p: { price: number; recurring: Record<string, n
 export const totalLabel = (ongoing: Record<string, number>) => Object.keys(ongoing).length ? 'Total Investment (one-time and start-up)' : 'Total Investment';
 export const ONGOING_LABEL = 'Plus ongoing service';
 
-export function recurringNote(item: { initial_price: number | null; recurring_price: number | null; recurring_interval: string | null }) {
+export function recurringNote(item: { initial_price: number | null; recurring_price: number | null; recurring_interval: string | null }, offPct = 0) {
   if (item.recurring_price == null) return '';
-  return `${item.initial_price != null ? `${money(item.initial_price)} to start, then ` : ''}${money(item.recurring_price)} ${INTERVAL[item.recurring_interval ?? ''] ?? ''}`.trim();
+  return `${item.initial_price != null ? `${money(item.initial_price)} to start, then ` : ''}${money(recurringAfter(item.recurring_price, offPct))} ${INTERVAL[item.recurring_interval ?? ''] ?? ''}`.trim();
 }
 
 export function buildProposalDoc(input: ProposalInput, now = new Date()): ProposalDoc {
@@ -173,7 +174,7 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
     pb.push({ kind: 'sub', text: v.packaging.showPackagePrices ? `${p.name}  ${packagePriceText(p)}` : p.name });
     pb.push({ kind: 'small', text: p.pitch });
     p.lines.forEach((l, i) => {
-      const note = recurringNote(l.item);
+      const note = recurringNote(l.item, v.recurringOff);
       pb.push({ kind: 'li', text: p.scope[i] + (note ? ` (${note})` : '') });
       if (isEncapsulation(l.item.name)) pb.push({ kind: 'small', text: encapsulationIncludes(input.work.ventCount) });
     });

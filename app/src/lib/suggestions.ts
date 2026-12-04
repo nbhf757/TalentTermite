@@ -28,7 +28,6 @@ const RULES: Rule[] = [
   { point: 'int_droppings', when: yes, reason: 'Droppings inside', itemNames: ['Talent Plus'] },
   { point: 'int_pests', when: yes, reason: 'Pests inside', itemNames: ['Talent Basic (not advertised)', 'Talent Plus'] },
   { point: 'ext_nearby_water', when: yes, reason: 'Standing water nearby', itemNames: ['Talent Premium'], note: 'Mosquito coverage' },
-  { point: 'ext_prior_termite_treatment', when: v => v.startsWith('Yes'), reason: 'Prior termite treatment', itemNames: ['Termite Warranty'], note: 'Review bond / renewal' },
   { point: 'ext_gutters_clear', when: v => v === 'No', reason: 'Gutters not clear', itemNames: [], note: 'Refer out: gutter cleaning' },
   { point: 'ext_trees_over_roof', when: yes, reason: 'Trees over roof', itemNames: [], note: 'Recommend trimming (rodent access)' },
 ];

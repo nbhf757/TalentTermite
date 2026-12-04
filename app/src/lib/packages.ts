@@ -65,7 +65,8 @@ export function scopeText(l: PkgLine): string {
   return item.name + (q ? ` (${q})` : '');
 }
 
-export function buildPackages(lines: PkgLine[], p: Packaging): Package[] {
+/** recurringOffPct: military takes 10% off recurring charges too (Nathan 2026-12-04). */
+export function buildPackages(lines: PkgLine[], p: Packaging, recurringOffPct = 0): Package[] {
   const groups = new Map<PackageKey, PkgLine[]>();
   for (const l of lines) {
     let k = p.moves[l.key] ?? packageFor(l.item);
@@ -84,7 +85,7 @@ export function buildPackages(lines: PkgLine[], p: Packaging): Package[] {
         key, name: p.names[key]?.trim() || autoName, pitch: def.pitch, lines: ls,
         scope: ls.map(scopeText),
         price: Math.round(ls.reduce((s, l) => s + lineTotal({ item: l.item, qty: l.qty }), 0) * 100) / 100,
-        recurring: recurringSummary(ls.map(l => l.item)),
+        recurring: recurringSummary(ls.map(l => l.item), recurringOffPct),
         warranties,
       };
     });

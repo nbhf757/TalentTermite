@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Totals } from '../lib/footprint';
 import type { BookItem, PriceBook } from '../lib/priceBook';
 import {
-  defaultQty, DISCOUNT_ABSOLUTE_MAX, downPayment, lineTotal, quote, recurringSummary,
+  defaultQty, DISCOUNT_ABSOLUTE_MAX, downPayment, lineTotal, MILITARY_PCT, quote, recurringSummary,
 } from '../lib/pricing';
 import type { Suggestion } from '../lib/suggestions';
 import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, TOP_DOWN_SUBFLOOR, VARIANTS } from '../lib/variants';
@@ -43,7 +43,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
   const hasEncap = lines.some(l => isEncapsulation(l.item.name));
   const allowed = (i: BookItem) => !(hasEncap && includedWithEncapsulation(i.name));
   const dp = downPayment(q.total, work.down, q.requiredDown);
-  const ongoing = recurringSummary(lines.map(l => l.item));
+  const ongoing = recurringSummary(lines.map(l => l.item), work.military ? MILITARY_PCT : 0);
 
   const set = (patch: Partial<Work>) => onChange({ ...work, ...patch });
   const addItem = (item: BookItem) => {
@@ -139,7 +139,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
       {lines.length > 0 && (() => {
         const pk = work.packaging ?? defaultPackaging();
         const setPk = (patch: Partial<Packaging>) => set({ packaging: { ...pk, ...patch } });
-        const packages = buildPackages(lines, pk); // lines carry variant
+        const packages = buildPackages(lines, pk, work.military ? MILITARY_PCT : 0); // lines carry variant
         return (
           <section className="card">
             <h3>Packages the customer will see</h3>
@@ -187,7 +187,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
           </label>
           <span>−{$(q.discountAmount)}</span>
         </div>
-        <label className="check small"><input type="checkbox" checked={!!work.military} onChange={e => set({ military: e.target.checked })} />
+        <label className="check small"><input type="checkbox" checked={!!work.military} onChange={e => set({ military: e.target.checked, discountPct: e.target.checked ? MILITARY_PCT : 0 })} />
           Military discount</label>
         {q.discountStatus === 'manager_flag' && <p className="warn">Over 5%: your manager will be flagged.</p>}
         {q.discountStatus === 'needs_approval' && (

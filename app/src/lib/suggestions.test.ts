@@ -21,7 +21,7 @@ describe('suggestions', () => {
       ['crawl_encapsulated', { value: 'No' }], ['crawl_ventilation', { value: 'No' }], ['attic_insulation_depth', { value: '4' }],
       ['ext_prior_termite_treatment', { value: 'Yes - Bait' }], ['ext_gutters_clear', { value: 'No' }],
     ])));
-    expect(all.length).toBe(20);
+    expect(all.length).toBe(19); // prior treatment no longer suggests a warranty (Nathan 2026-12-04)
     for (const s of all) for (const n of s.itemNames) expect(names.has(n), n).toBe(true);
   });
 });
