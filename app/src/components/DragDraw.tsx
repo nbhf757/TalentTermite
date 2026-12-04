@@ -102,7 +102,7 @@ export default function DragDraw({ walls, onChange, origin, others = [] }: {
             <g key={i} className="dd-wall" data-i={i}>
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={14 / pxPerFt} />
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={sel === i ? 'fp-wall dd-sel' : 'fp-wall'} strokeWidth={sw} />
-              <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2} dy={-fs / 2} fontSize={fs} textAnchor="middle" className="fp-label">{w.lengthFt}'</text>
+              <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2} dy={-fs / 2} fontSize={fs} textAnchor="middle" className="fp-label">{Math.round(w.lengthFt * 10) / 10}'</text>
             </g>
           );
         })}

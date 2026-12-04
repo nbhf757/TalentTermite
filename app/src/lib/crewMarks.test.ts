@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crewMap, joistText, numberedMarks } from './crewMarks';
+import { crewMap, drawingProblems, joistText, numberedMarks, wallLabels, type Mark } from './crewMarks';
 import { cleanMap, fitter } from '../../../supabase/functions/submit-proposal/crewmap';
 import type { Section } from './footprint';
 
@@ -15,7 +15,7 @@ const garage: Section = { id: 'b', label: 'Garage', areaType: 'porch', includeIn
 
 describe('crew marks', () => {
   it('numbers finished marks across sections', () => {
-    expect(numberedMarks([house, garage]).map(m => [m.n, m.kind, m.section])).toEqual([[1, 'damage', 'Main house'], [2, 'drain', 'Main house'], [3, 'access', 'Garage']]);
+    expect(numberedMarks([house, garage]).map(m => [m.n, m.kind, m.section])).toEqual([[1, 'damage', 'Main house'], [0, 'drain', 'Main house'], [2, 'access', 'Garage']]);
   });
   it('no marks, no map', () => {
     expect(crewMap([{ ...house, marks: [] }], () => false)).toBeNull();
@@ -49,5 +49,23 @@ describe('joists', () => {
     expect(map.joists).toBe('6 x 2x8x12, 1 x 2x10x14');
     expect(joistText({ count: 3 })).toBe('3 joists');
     expect(cleanMap(map)!.joists).toBe('6 x 2x8x12, 1 x 2x10x14');
+  });
+});
+
+describe('crawl space door safeguard and wall dimensions', () => {
+  const box = (areaType: 'crawlspace' | 'slab', marks: Mark[] = []) => ({ label: 'Main house', areaType, marks,
+    walls: [{ lengthFt: 40, dirDeg: 0 }, { lengthFt: 30, dirDeg: 90 }, { lengthFt: 40, dirDeg: 180 }, { lengthFt: 30, dirDeg: 270 }] });
+  it('needs a crawl space door on a drawn crawl space only', () => {
+    expect(drawingProblems([box('crawlspace')])).toHaveLength(1);
+    expect(drawingProblems([box('crawlspace', [{ id: 'd', kind: 'door', pts: [{ x: 0, y: 10 }] }])])).toEqual([]);
+    expect(drawingProblems([box('crawlspace', [{ id: 'a', kind: 'access', pts: [{ x: 0, y: 10 }] }])])).toHaveLength(1);
+    expect(drawingProblems([box('slab'), { ...box('crawlspace'), walls: [] }])).toEqual([]);
+  });
+  it('labels every wall in feet and inches, outside the shape', () => {
+    const pts = [{ x: 0, y: 0 }, { x: 24.5, y: 0 }, { x: 24.5, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }];
+    const ls = wallLabels(pts);
+    expect(ls.map(l => l.text)).toEqual([`24' 6"`, `10'`, `24' 6"`, `10'`]);
+    expect([ls[0].ny, ls[1].nx, ls[2].ny, ls[3].nx]).toEqual([-1, 1, 1, -1]); // top up, right right, bottom down, left left
+    expect(wallLabels([...pts].reverse()).map(l => [l.nx, l.ny].map(v => Math.round(v) + 0))).toEqual([[-1, 0], [0, 1], [1, 0], [0, -1]]);
   });
 });

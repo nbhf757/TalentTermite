@@ -1,31 +1,75 @@
-// Marks the rep puts on the drawing so the crew knows where to look (Nathan 2026-12-04): damage, repairs,
-// drain lines, standing water, sump, dehumidifier, access, notes. Points are in feet on the shared drawing
-// (same coordinates as placedVertices). Drain lines are lines (two or more points); everything else is a pin.
+// Products and findings the rep puts on the drawing (Nathan 2026-12-04), ArcSite style: piers, beams, joists,
+// hangers, dehu, sump, drain lines, damage, rot, water, access, notes, and exclusion areas. Points are in feet on
+// the shared drawing (same coordinates as placedVertices).
+//  - pins: one point (piers, dehu, findings...)
+//  - lines: two or more points (beams, drain lines)
+//  - areas: two points = opposite corners of a hatched box (a work area, e.g. only this section of insulation comes out)
+// Exclusion = rodent exclusion point (seal an entry point, screen a gable vent), drawn as a red X (Nathan 2026-12-04).
+// Findings and notes get numbers for the legend; products are counted instead (e.g. "23 piers").
 import { placedVertices, type Point, type Section } from './footprint';
 
-export type MarkKind = 'damage' | 'repair' | 'joist' | 'drain' | 'water' | 'sump' | 'dehu' | 'access' | 'note';
-/** Joists (Nathan 2026-12-04): how many and what lumber, e.g. 4 of 2x8x12. */
+/** Safeguard (Nathan 2026-12-04): every drawn crawl space needs its crawl space door on the drawing before the rep moves on. */
+export function drawingProblems(sections: Pick<Section, 'label' | 'areaType' | 'walls' | 'marks'>[]): string[] {
+  return sections.flatMap((s, i) => s.areaType === 'crawlspace' && s.walls.length && !(s.marks ?? []).some(m => m.kind === 'door' && m.pts.length)
+    ? [`${(s.label ?? '').trim() || `Section ${i + 1}`}: add the crawl space door to the drawing (Products and marks, Crawl space door).`] : []);
+}
+
+export type MarkKind =
+  | 'pier' | 'beam' | 'joist' | 'hanger'
+  | 'dehu' | 'sump' | 'drain' | 'vapor'
+  | 'exclusion' | 'damage' | 'rot' | 'water' | 'repair' | 'door' | 'access' | 'note'
+  | 'area';
+/** count/size: joists and beams, e.g. 4 of 2x8x12, or 3 of 6x6x8. */
 export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string };
 
-export const MARK_KINDS: { kind: MarkKind; label: string; color: string; line?: boolean }[] = [
-  { kind: 'damage', label: 'Damage', color: '#c0392b' },
-  { kind: 'repair', label: 'Repair here', color: '#d35400' },
-  { kind: 'joist', label: 'Joists', color: '#92400e' },
-  { kind: 'drain', label: 'Drain line', color: '#2563eb', line: true },
-  { kind: 'water', label: 'Standing water', color: '#0891b2' },
-  { kind: 'sump', label: 'Sump pump', color: '#1d4ed8' },
-  { kind: 'dehu', label: 'Dehumidifier', color: '#7c3aed' },
-  { kind: 'access', label: 'Access / door', color: '#15803d' },
-  { kind: 'note', label: 'Note', color: '#475569' },
+export type Shape = 'pin' | 'square' | 'x' | 'line' | 'area';
+export type KindInfo = {
+  kind: MarkKind; label: string; plural: string; color: string; shape: Shape; group: 'Structural' | 'Moisture' | 'Findings' | 'Areas';
+  letter?: string;      // drawn on the icon
+  numbered?: boolean;   // gets a legend number (findings, notes)
+  sized?: boolean;      // takes a count and lumber size
+  sizes?: string[];
+};
+
+export const JOIST_SIZES = ['2x6x8', '2x6x10', '2x6x12', '2x6x16', '2x8x10', '2x8x12', '2x8x14', '2x8x16', '2x10x12', '2x10x14', '2x10x16', '2x12x16'];
+export const BEAM_SIZES = ['6x6x8', '6x6x10', '6x6x12', '4x6x8', 'Triple 2x10', 'Triple 2x12', 'LVL'];
+
+export const MARK_KINDS: KindInfo[] = [
+  { kind: 'pier', label: 'Pier', plural: 'piers', color: '#57534e', shape: 'square', group: 'Structural' },
+  { kind: 'beam', label: 'Beam', plural: 'beams', color: '#dc2626', shape: 'line', group: 'Structural', sized: true, sizes: BEAM_SIZES },
+  { kind: 'joist', label: 'Joists', plural: 'joists', color: '#2563eb', shape: 'pin', letter: 'J', group: 'Structural', sized: true, sizes: JOIST_SIZES },
+  { kind: 'hanger', label: 'Joist hanger', plural: 'joist hangers', color: '#64748b', shape: 'pin', letter: 'H', group: 'Structural' },
+  { kind: 'dehu', label: 'Dehumidifier', plural: 'dehumidifiers', color: '#7c3aed', shape: 'pin', letter: 'D', group: 'Moisture' },
+  { kind: 'sump', label: 'Sump pump', plural: 'sump pumps', color: '#1d4ed8', shape: 'pin', letter: 'S', group: 'Moisture' },
+  { kind: 'drain', label: 'Drain line', plural: 'drain lines', color: '#0284c7', shape: 'line', group: 'Moisture' },
+  { kind: 'vapor', label: 'Vapor barrier', plural: 'vapor barrier notes', color: '#0d9488', shape: 'pin', letter: 'V', group: 'Moisture' },
+  { kind: 'exclusion', label: 'Exclusion (rodent entry)', plural: 'exclusion points', color: '#dc2626', shape: 'x', group: 'Findings', numbered: true },
+  { kind: 'damage', label: 'Damage', plural: 'damage', color: '#c0392b', shape: 'pin', group: 'Findings', numbered: true },
+  { kind: 'rot', label: 'Wood rot / fungus', plural: 'wood rot', color: '#a16207', shape: 'pin', group: 'Findings', numbered: true },
+  { kind: 'water', label: 'Standing water', plural: 'standing water', color: '#0891b2', shape: 'pin', group: 'Findings', numbered: true },
+  { kind: 'repair', label: 'Repair here', plural: 'repairs', color: '#d35400', shape: 'pin', group: 'Findings', numbered: true },
+  { kind: 'door', label: 'Crawl space door', plural: 'crawl space doors', color: '#15803d', shape: 'pin', group: 'Findings', numbered: true },
+  { kind: 'access', label: 'Other access', plural: 'access', color: '#15803d', shape: 'pin', group: 'Findings', numbered: true },
+  { kind: 'note', label: 'Note', plural: 'notes', color: '#475569', shape: 'pin', group: 'Findings', numbered: true },
+  { kind: 'area', label: 'Work area (hatched)', plural: 'work areas', color: '#6b7280', shape: 'area', group: 'Areas' },
 ];
-export const kindInfo = (k: MarkKind) => MARK_KINDS.find(m => m.kind === k) ?? MARK_KINDS[MARK_KINDS.length - 1];
-export const isLineKind = (k: MarkKind) => !!kindInfo(k).line;
-export const JOIST_SIZES = ['2x6x8', '2x6x10', '2x6x12', '2x8x10', '2x8x12', '2x8x14', '2x8x16', '2x10x12', '2x10x14', '2x10x16', '2x12x16'];
+export const kindInfo = (k: MarkKind): KindInfo => MARK_KINDS.find(m => m.kind === k) ?? MARK_KINDS.find(m => m.kind === 'note')!;
+export const isLineKind = (k: MarkKind) => kindInfo(k).shape === 'line';
+export const isAreaKind = (k: MarkKind) => kindInfo(k).shape === 'area';
+/** A mark is finished when it has enough points: lines need two, areas exactly two corners. */
+export const isComplete = (m: Pick<Mark, 'kind' | 'pts'>) => m.pts.length >= (isLineKind(m.kind) || isAreaKind(m.kind) ? 2 : 1);
+
 /** "4 x 2x8x12", "4 joists", "2x8x12" or "" */
 export const joistText = (m: Pick<Mark, 'count' | 'size'>) => {
   const n = m.count && m.count > 0 ? m.count : null, size = (m.size ?? '').trim();
   return n && size ? `${n} x ${size}` : n ? `${n} joist${n === 1 ? '' : 's'}` : size;
 };
+const sizedText = (m: Pick<Mark, 'kind' | 'count' | 'size'>) => {
+  const n = m.count && m.count > 0 ? m.count : null, size = (m.size ?? '').trim();
+  if (m.kind === 'joist') return joistText(m);
+  return n && size ? `${n} x ${size}` : n ? `${n}` : size;
+};
+
 /** Joists added up by size across the job, for the crew: "6 x 2x8x12, 2 x 2x10x14". */
 export function joistTotals(marks: Pick<Mark, 'kind' | 'count' | 'size'>[]) {
   const by = new Map<string, number>();
@@ -35,27 +79,54 @@ export function joistTotals(marks: Pick<Mark, 'kind' | 'count' | 'size'>[]) {
   return [...by.entries()].map(([size, n]) => `${n} x ${size}`).join(', ');
 }
 
-/** All marks in drawing order, numbered 1, 2, 3 for the crew legend. Unfinished lines (one point) are left out. */
-export function numberedMarks(sections: Pick<Section, 'label' | 'marks'>[]) {
-  const out: (Mark & { n: number; section: string })[] = [];
-  for (const s of sections)
-    for (const m of s.marks ?? []) if (m.pts.length >= (isLineKind(m.kind) ? 2 : 1)) out.push({ ...m, n: out.length + 1, section: s.label ?? '' });
+/** Area of a hatched work-area box in sq ft. */
+export const boxSf = (a: Point, b: Point) => Math.round(Math.abs(b.x - a.x) * Math.abs(b.y - a.y) * 100) / 100;
+/** Running product counts for the drawing, like ArcSite's box: "23 piers", "12 x 6x6x8 beams", "36 x 2x8x16 joists". */
+export function productCounts(sections: Pick<Section, 'marks'>[]): string[] {
+  const all = sections.flatMap(s => s.marks ?? []).filter(isComplete);
+  const out: string[] = [];
+  for (const k of MARK_KINDS) {
+    if (k.numbered) continue;
+    const ms = all.filter(m => m.kind === k.kind);
+    if (!ms.length) continue;
+    if (k.kind === 'area') { out.push(`${ms.length} ${ms.length === 1 ? 'work area' : k.plural} (${Math.round(ms.reduce((t, m) => t + boxSf(m.pts[0], m.pts[1]), 0))} sq ft)`); continue; }
+    if (k.sized) {
+      const by = new Map<string, number>();
+      for (const m of ms) { const size = (m.size ?? '').trim() || 'size not set'; by.set(size, (by.get(size) ?? 0) + (m.count && m.count > 0 ? m.count : k.kind === 'beam' ? 1 : 0)); }
+      for (const [size, n] of by) out.push(n ? `${n} x ${size} ${k.plural}` : `${k.plural} (${size}): how many?`);
+      continue;
+    }
+    out.push(`${ms.length} ${ms.length === 1 ? k.label.toLowerCase() : k.plural}`);
+  }
   return out;
 }
 
-/** What the server needs to draw the crew map page: outlines plus numbered marks. Null when nothing is marked. */
+/** Every finished mark in drawing order; findings and notes are numbered 1, 2, 3 for the legend (others get 0). */
+export function numberedMarks(sections: Pick<Section, 'label' | 'marks'>[]) {
+  const out: (Mark & { n: number; section: string })[] = [];
+  let n = 0;
+  for (const s of sections)
+    for (const m of s.marks ?? []) if (isComplete(m)) out.push({ ...m, n: kindInfo(m.kind).numbered ? ++n : 0, section: s.label ?? '' });
+  return out;
+}
+
+/** What the server needs to draw the drawing: outlines plus marks. */
+export type MapMark = { n: number; kind: MarkKind; label: string; color: string; shape: Shape; letter: string; pts: Point[]; note: string; section: string };
 export type CrewMap = {
   sections: { label: string; pts: Point[]; extra: boolean }[];
-  marks: { n: number; kind: MarkKind; label: string; color: string; pts: Point[]; note: string; section: string }[];
+  marks: MapMark[];
   joists?: string;
+  counts?: string[];
 };
+
+/** Crew map (materials list): null when nothing is marked. Notes, sizes and counts included. */
 export function crewMap(sections: Section[], isExtra: (s: Section) => boolean): CrewMap | null {
   if (!numberedMarks(sections).length) return null;
   return drawingMap(sections, isExtra, true);
 }
 
 /** The drawing for the customer's proposal (Nathan 2026-12-04): every section with its marks, labels only
- *  (crew notes and joist counts stay on the crew map). Null when nothing is drawn. */
+ *  (crew notes stay on the crew map). Null when nothing is drawn. */
 export function proposalPlan(sections: Section[], isExtra: (s: Section) => boolean): CrewMap | null {
   if (!sections.some(s => s.walls.length)) return null;
   return drawingMap(sections, isExtra, false);
@@ -66,19 +137,40 @@ function drawingMap(sections: Section[], isExtra: (s: Section) => boolean, crew:
   const r = (n: number) => Math.round(n * 10) / 10;
   return {
     sections: sections.filter(s => s.walls.length).map(s => ({ label: s.label ?? '', pts: placedVertices(s).map(p => ({ x: r(p.x), y: r(p.y) })), extra: isExtra(s) })),
-    marks: marks.map(m => ({ n: m.n, kind: m.kind, label: kindInfo(m.kind).label, color: kindInfo(m.kind).color,
-      pts: m.pts.map(p => ({ x: r(p.x), y: r(p.y) })),
-      note: crew ? [m.kind === 'joist' ? joistText(m) : '', (m.note ?? '').trim()].filter(Boolean).join(' - ') : '', section: m.section })),
+    marks: marks.map(m => {
+      const k = kindInfo(m.kind);
+      return { n: m.n, kind: m.kind, label: k.label, color: k.color, shape: k.shape, letter: k.letter ?? '',
+        pts: m.pts.map(p => ({ x: r(p.x), y: r(p.y) })),
+        note: crew ? [k.sized ? sizedText(m) : '', (m.note ?? '').trim()].filter(Boolean).join(' - ') : (k.sized ? sizedText(m) : ''),
+        section: m.section };
+    }),
+    counts: productCounts(sections),
     ...(crew ? { joists: joistTotals(marks) } : {}),
   };
 }
 
-/** Wall labels for a drawn outline: each wall's length in whole feet at its middle. */
+/** Feet and inches for a wall: 24' or 24' 6". */
+export const ftIn = (len: number) => {
+  const inches = Math.round(len * 12), ft = Math.floor(inches / 12), rem = inches % 12;
+  return rem ? `${ft}' ${rem}"` : `${ft}'`;
+};
+
+/** Exterior dimensions (Nathan 2026-12-04): every wall's length, set just outside the shape.
+ *  x/y is the wall's middle; nx/ny is the unit direction pointing away from the inside. */
 export function wallLabels(pts: Point[]) {
-  const out: { x: number; y: number; text: string }[] = [];
+  let twice = 0;
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; twice += a.x * b.y - b.x * a.y; }
+  const sign = twice >= 0 ? 1 : -1;
+  const out: { x: number; y: number; nx: number; ny: number; text: string }[] = [];
   for (let i = 0; i + 1 < pts.length; i++) {
-    const a = pts[i], b = pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (len >= 2) out.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, text: `${Math.round(len)}'` });
+    const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+    if (len >= 0.5) out.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, nx: sign * dy / len, ny: -sign * dx / len, text: ftIn(len) });
   }
   return out;
 }
+
+/** Where to centre a wall label of width w and height h so it sits gap outside the wall. */
+export const labelAt = (l: { x: number; y: number; nx: number; ny: number }, w: number, h: number, gap: number) => {
+  const d = gap + Math.abs(l.nx) * w / 2 + Math.abs(l.ny) * h / 2;
+  return { x: l.x + l.nx * d, y: l.y + l.ny * d };
+};

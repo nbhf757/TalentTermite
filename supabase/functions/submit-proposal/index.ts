@@ -14,7 +14,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
 import { signedEmail, viewEmail } from './notify.ts';
-import { cleanMap, cleanPlan, fitter, rgbOf, wallLabels, type CrewMap } from './crewmap.ts';
+import { cleanMap, cleanPlan, fitter, labelAt, rgbOf, wallLabels, type CrewMap } from './crewmap.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -143,7 +143,7 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
         page.drawRectangle({ x: M, y: y - h, width: CW, height: h, borderColor: rgb(0.85, 0.85, 0.85), borderWidth: 0.75 });
         drawPlan(page, map, { x: M, y: y - h, w: CW, h }, reg, bold, true);
         y -= h + 8;
-        for (const m of map.marks) para(`${m.n}. ${m.label}`, 9, reg, ink, 4, 0);
+        for (const l of legendLines(map, false)) para(l.text, 9, l.bold ? bold : reg, ink, 4, 0);
         y -= 4; break;
       }
       case 'p': para(b.text, 10); break;
@@ -326,9 +326,12 @@ function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: n
   for (const s of map.sections) {
     const pts = s.pts.map(f.at), col = s.extra ? rgb(0.75, 0.54, 0.24) : rgb(0.17, 0.18, 0.2);
     for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: s.extra ? 1 : 1.8, color: col });
+    // Exterior dimensions on every wall, just outside the shape (Nathan 2026-12-04).
     if (lengths) for (const l of wallLabels(s.pts)) {
-      const p = f.at(l), t = clean(l.text);
-      page.drawText(t, { x: p.x - reg.widthOfTextAtSize(t, 7.5) / 2, y: p.y + 3, size: 7.5, font: reg, color: muted });
+      const m = f.at(l), o = f.at({ x: l.x + l.nx, y: l.y + l.ny }), k = Math.hypot(o.x - m.x, o.y - m.y) || 1;
+      const t = clean(l.text), size = 7.5, w = reg.widthOfTextAtSize(t, size);
+      const c = labelAt({ x: m.x, y: m.y, nx: (o.x - m.x) / k, ny: (o.y - m.y) / k }, w, size, 3);
+      page.drawText(t, { x: c.x - w / 2, y: c.y - size * 0.35, size, font: reg, color: s.extra ? muted : rgb(0.17, 0.18, 0.2) });
     }
     if (s.label && pts.length > 2) {
       const cx = pts.reduce((t, p) => t + p.x, 0) / pts.length, cy = pts.reduce((t, p) => t + p.y, 0) / pts.length;
@@ -336,13 +339,43 @@ function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: n
       page.drawText(l, { x: cx - reg.widthOfTextAtSize(l, 8) / 2, y: cy, size: 8, font: reg, color: muted });
     }
   }
-  for (const m of map.marks) {
-    const c = rgbOf(m.color), col = rgb(c.r, c.g, c.b), pts = m.pts.map(f.at);
-    for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: 2.5, color: col, dashArray: [6, 3] });
-    page.drawCircle({ x: pts[0].x, y: pts[0].y, size: 8, color: col, borderColor: rgb(1, 1, 1), borderWidth: 1 });
-    const n = String(m.n);
-    page.drawText(n, { x: pts[0].x - bold.widthOfTextAtSize(n, 8.5) / 2, y: pts[0].y - 3, size: 8.5, font: bold, color: rgb(1, 1, 1) });
+  // Hatched work areas under everything else
+  for (const m of map.marks.filter(k => k.shape === 'area' && k.pts.length >= 2)) {
+    const a = f.at(m.pts[0]), b = f.at(m.pts[1]), x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
+    page.drawRectangle({ x, y, width: w, height: h, color: rgb(0.95, 0.95, 0.95), borderColor: rgb(0.42, 0.45, 0.5), borderWidth: 0.8, borderDashArray: [3, 2] });
+    for (let d = -h; d < w; d += 6) {
+      const x1 = x + Math.max(d, 0), y1 = y + Math.max(-d, 0), len = Math.min(w - Math.max(d, 0), h - Math.max(-d, 0));
+      if (len > 0) page.drawLine({ start: { x: x1, y: y1 }, end: { x: x1 + len, y: y1 + len }, thickness: 0.4, color: rgb(0.6, 0.62, 0.66) });
+    }
   }
+  for (const m of map.marks.filter(k => k.shape !== 'area')) {
+    const c = rgbOf(m.color), col = rgb(c.r, c.g, c.b), pts = m.pts.map(f.at), p = pts[0], beam = m.kind === 'beam';
+    for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: beam ? 4 : 2.5, color: col, ...(beam ? {} : { dashArray: [6, 3] }) });
+    if (m.shape === 'line') { page.drawCircle({ x: p.x, y: p.y, size: 3, color: col }); continue; }
+    if (m.shape === 'square') {
+      page.drawRectangle({ x: p.x - 5, y: p.y - 5, width: 10, height: 10, color: rgb(1, 1, 1), borderColor: col, borderWidth: 1 });
+      page.drawRectangle({ x: p.x - 2.8, y: p.y - 2.8, width: 5.6, height: 5.6, color: col });
+      continue;
+    }
+    if (m.shape === 'x') {
+      page.drawLine({ start: { x: p.x - 5, y: p.y - 5 }, end: { x: p.x + 5, y: p.y + 5 }, thickness: 2.6, color: col });
+      page.drawLine({ start: { x: p.x - 5, y: p.y + 5 }, end: { x: p.x + 5, y: p.y - 5 }, thickness: 2.6, color: col });
+      if (m.n) page.drawText(String(m.n), { x: p.x + 6, y: p.y + 4, size: 8.5, font: bold, color: col });
+      continue;
+    }
+    page.drawCircle({ x: p.x, y: p.y, size: 8, color: col, borderColor: rgb(1, 1, 1), borderWidth: 1 });
+    const t = m.n ? String(m.n) : clean(m.letter ?? '');
+    if (t) page.drawText(t, { x: p.x - bold.widthOfTextAtSize(t, 8.5) / 2, y: p.y - 3, size: 8.5, font: bold, color: rgb(1, 1, 1) });
+  }
+}
+
+/** Legend lines: numbered findings/notes, then the product counts. */
+function legendLines(map: CrewMap, withNotes: boolean) {
+  const lines: { text: string; color: string; bold?: boolean }[] = [];
+  for (const m of map.marks) if (m.n) lines.push({ text: `${m.n}. ${m.label}${withNotes && m.section ? ` (${m.section})` : ''}${m.note && withNotes ? ` - ${m.note}` : ''}`, color: m.color });
+  if (withNotes) for (const m of map.marks) if (!m.n && m.note) lines.push({ text: `${m.label}: ${m.note}`, color: m.color });
+  if (map.counts?.length) lines.push({ text: `On this drawing: ${map.counts.join(', ')}`, color: '', bold: true });
+  return lines;
 }
 
 /** Crew map page: outline of each section, the rep's numbered marks, and a legend with notes (Nathan 2026-12-04). */
@@ -350,19 +383,18 @@ function drawCrewMap(page: PDFPage, map: CrewMap, reg: PDFFont, bold: PDFFont, n
   const W = 612, H = 792, M = 40, ink = rgb(0.1, 0.1, 0.1), muted = rgb(0.45, 0.45, 0.45);
   page.drawText(clean(`Crew map - proposal #${number}`), { x: M, y: H - M - 14, size: 15, font: bold, color: ink });
   page.drawText(clean(`${doc.customerLines.slice(0, 2).join(' - ')}. Marked by the rep: look here first.`), { x: M, y: H - M - 30, size: 9.5, font: reg, color: muted });
-  const legendH = Math.min(14 * map.marks.length + 24 + (map.joists ? 16 : 0), 316);
+  const legend = legendLines(map, true);
+  const legendH = Math.min(14 * legend.length + 24 + (map.joists ? 16 : 0), 316);
   const box = { x: M, y: M + legendH + 10, w: W - 2 * M, h: H - 2 * M - 50 - legendH - 10 };
   page.drawRectangle({ x: box.x, y: box.y, width: box.w, height: box.h, borderColor: rgb(0.8, 0.8, 0.8), borderWidth: 0.75 });
-  drawPlan(page, map, box, reg, bold, false);
+  drawPlan(page, map, box, reg, bold, true);
   let y = M + legendH - 4;
   page.drawText('Legend', { x: M, y, size: 10, font: bold, color: ink });
   if (map.joists) { y -= 15; page.drawText(clean(`Joists total: ${map.joists}`).slice(0, 110), { x: M, y, size: 9.5, font: bold, color: ink }); }
-  for (const m of map.marks) {
+  for (const l of legend) {
     y -= 14; if (y < M - 4) break;
-    const c = rgbOf(m.color);
-    page.drawCircle({ x: M + 6, y: y + 3, size: 5, color: rgb(c.r, c.g, c.b) });
-    const line = clean(`${m.n}. ${m.label}${m.section ? ` (${m.section})` : ''}${m.note ? ` - ${m.note}` : ''}`).slice(0, 110);
-    page.drawText(line, { x: M + 16, y, size: 9, font: reg, color: ink });
+    if (l.color) { const c = rgbOf(l.color); page.drawCircle({ x: M + 6, y: y + 3, size: 5, color: rgb(c.r, c.g, c.b) }); }
+    page.drawText(clean(l.text).slice(0, 110), { x: l.color ? M + 16 : M, y, size: 9, font: l.bold ? bold : reg, color: ink });
   }
 }
 

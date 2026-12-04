@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DrawingScreen, { newSection, sectionIsExtra } from './screens/DrawingScreen';
-import { proposalPlan } from './lib/crewMarks';
+import { drawingProblems, proposalPlan } from './lib/crewMarks';
 import InspectionScreen from './screens/InspectionScreen';
 import WorkScreen, { emptyWork, type Work } from './screens/WorkScreen';
 import CustomerScreen, { emptyCustomer, type Brand, type Customer } from './screens/CustomerScreen';
@@ -81,6 +81,13 @@ export default function App() {
     });
   }, [wdi.on, wdi.license, fullName]);
   const steps: readonly Step[] = wdi.on ? wdiSteps(wdi.kind) : STEPS;
+  // Safeguard (Nathan 2026-12-04): a drawn crawl space needs its door marked before the rep goes past the drawing.
+  const drawIssues = useMemo(() => drawingProblems(sections), [sections]);
+  const goStep = (s: Step) => {
+    const d = steps.indexOf('Drawing' as Step);
+    if (d >= 0 && steps.indexOf(s) > d && drawIssues.length) { setStep('Drawing'); window.alert(drawIssues.join('\n')); return; }
+    setStep(s);
+  };
   const shownStep: Step = steps.includes(step) ? step : 'Customer';
 
   const unsent = (signoff.signedAt && signoff.save?.status !== 'saved') || (!signoff.signedAt && signoff.unsigned?.status !== 'saved' && work.lines.length > 0);
@@ -227,7 +234,7 @@ export default function App() {
           onMaterials={() => { setEditingPrices(false); setEditingMaterials(true); }} /></main> : <>
       <nav className="steps">
         {steps.map((s, i) => (
-          <button key={s} className={s === shownStep ? 'step active' : 'step'} onClick={() => setStep(s)}>{i + 1}. {s}</button>
+          <button key={s} className={s === shownStep ? 'step active' : 'step'} onClick={() => goStep(s)}>{i + 1}. {s}</button>
         ))}
       </nav>
       <main>
@@ -245,7 +252,7 @@ export default function App() {
           <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} />
         )}
         {shownStep === 'Proposal' && (
-          <ProposalScreen plan={proposalPlan(sections, sectionIsExtra)} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
+          <ProposalScreen plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
             comments={comments} signoff={signoff} onSignoff={setSignoff} onRetry={trySend} onSaveUnsigned={saveUnsigned} onWork={setWork} />
         )}
       </main>

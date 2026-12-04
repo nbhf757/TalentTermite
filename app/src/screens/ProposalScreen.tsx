@@ -30,10 +30,10 @@ export const emptySignoff = (): Signoff => ({ method: '', customerSig: null, rep
 
 const METHODS = Object.entries(METHOD_LABEL) as [Exclude<PaymentMethod, ''>, string][];
 
-export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned, onWork, plan }: {
+export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned, onWork, plan, drawingIssues = [] }: {
   brand: Brand; customer: Customer; book: PriceBook; totals: Totals; work: Work; suggestions: Suggestion[]; answers: Answers;
   comments: string; signoff: Signoff; onSignoff: (s: Signoff) => void; onRetry: () => void; onSaveUnsigned: (emailToSign?: boolean) => void;
-  onWork: (w: Work) => void; plan?: CrewMap | null;
+  onWork: (w: Work) => void; plan?: CrewMap | null; drawingIssues?: string[];
 }) {
   const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff } = proposalView({ book, totals, work });
   // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
@@ -45,7 +45,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
     onWork({ ...work, packaging: { ...pk, declined: cur.includes(k) ? cur.filter(x => x !== k) : [...cur, k] } });
   };
   const portal = usePortalUrl();
-  const blockers = [...problems];
+  const blockers = [...drawingIssues, ...problems];
   if (!customerReady(customer)) blockers.unshift('Finish the customer details.');
   if (commentsMissing(answers)) blockers.push('Add a note under each inspection finding marked in orange.');
   if (!signoff.method) blockers.push('Choose a payment method.');
@@ -171,7 +171,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
             Accept and sign
           </button>
         </>)}
-        {!signed && <UnsignedSave state={signoff.unsigned} disabled={problems.length > 0 || !customerReady(customer)} onSave={onSaveUnsigned} emailBlock={emailBlock} email={customer.email} />}
+        {!signed && <UnsignedSave state={signoff.unsigned} disabled={problems.length > 0 || drawingIssues.length > 0 || !customerReady(customer)} onSave={onSaveUnsigned} emailBlock={emailBlock} email={customer.email} />}
         {signed && (<>
           <p><strong>Signed {new Date(signoff.signedAt!).toLocaleString()}.</strong> A copy will be emailed to you, and our office will contact you to schedule.</p>
           <SaveStatus save={signoff.save} email={customer.email} onRetry={onRetry} />

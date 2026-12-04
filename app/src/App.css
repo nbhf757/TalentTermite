@@ -195,3 +195,11 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .mark-list li input.joist-size { flex: 0 0 130px; min-width: 0; }
 .plan-legend { list-style: none; padding: 0; margin: 8px 0 0; columns: 2; }
 .plan-legend li { margin: 2px 0; break-inside: avoid; }
+.palette { display: grid; gap: 6px; margin-bottom: 8px; }
+.palette-title { font-size: 12px; font-weight: 700; color: var(--muted, #64748b); text-transform: uppercase; letter-spacing: .04em; }
+.palette-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.palette-item { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border: 1px solid var(--line, #e2e8f0); border-radius: 10px; background: #fff; touch-action: none; user-select: none; -webkit-user-select: none; }
+.palette-item.active { border-color: #111827; box-shadow: 0 0 0 2px rgba(17,24,39,.15); }
+.palette-item.dragging { opacity: .6; }
+.mark-edit { display: grid; gap: 6px; padding: 10px; margin: 8px 0; }
+.counts-box { background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 8px 10px; margin: 8px 0; }

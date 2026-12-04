@@ -4,8 +4,10 @@
 export type Pt = { x: number; y: number };
 export type CrewMap = {
   sections: { label: string; pts: Pt[]; extra: boolean }[];
-  marks: { n: number; kind: string; label: string; color: string; pts: Pt[]; note: string; section: string }[];
+  // n: legend number for findings/notes (0 = a counted product); shape: pin | square | x | line | area
+  marks: { n: number; kind: string; label: string; color: string; shape?: string; letter?: string; pts: Pt[]; note: string; section: string }[];
   joists?: string;   // joists added up by size, e.g. "6 x 2x8x12, 2 x 2x10x14"
+  counts?: string[]; // product counts, e.g. "23 piers", "12 x 6x6x8 beams"
 };
 
 /** Hex color to 0..1 rgb. */
@@ -21,7 +23,7 @@ export function fitter(map: CrewMap, box: { x: number; y: number; w: number; h: 
   const xs = all.map(p => p.x), ys = all.map(p => p.y);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
   const spanX = Math.max(maxX - minX, 10), spanY = Math.max(maxY - minY, 10);
-  const scale = Math.min((box.w - 30) / spanX, (box.h - 30) / spanY);
+  const scale = Math.min((box.w - 80) / spanX, (box.h - 50) / spanY);
   const ox = box.x + (box.w - spanX * scale) / 2, oy = box.y + box.h - (box.h - spanY * scale) / 2;
   return { scale, at: (p: Pt) => ({ x: ox + (p.x - minX) * scale, y: oy - (p.y - minY) * scale }) };
 }
@@ -32,8 +34,10 @@ function cleanParts(m: CrewMap): CrewMap {
   const str = (s: unknown, n: number) => String(s ?? '').slice(0, n);
   return {
     sections: (Array.isArray(m.sections) ? m.sections : []).slice(0, 20).map(s => ({ label: str(s.label, 40), extra: !!s.extra, pts: (s.pts ?? []).slice(0, 200).map(pt) })),
-    marks: (Array.isArray(m.marks) ? m.marks : []).slice(0, 60).map(k => ({ n: 0, kind: str(k.kind, 20), label: str(k.label, 30), color: str(k.color, 7),
-      pts: (k.pts ?? []).slice(0, 50).map(pt), note: str(k.note, 200), section: str(k.section, 40) })).filter(k => k.pts.length).map((k, i) => ({ ...k, n: i + 1 })),
+    marks: (Array.isArray(m.marks) ? m.marks : []).slice(0, 300).map(k => ({ n: Math.max(0, Math.floor(Number(k.n) || 0)), kind: str(k.kind, 20), label: str(k.label, 30), color: str(k.color, 7),
+      shape: ['pin', 'square', 'x', 'line', 'area'].includes(String(k.shape)) ? String(k.shape) : 'pin', letter: str(k.letter, 2),
+      pts: (k.pts ?? []).slice(0, 50).map(pt), note: str(k.note, 200), section: str(k.section, 40) })).filter(k => k.pts.length),
+    counts: (Array.isArray(m.counts) ? m.counts : []).slice(0, 20).map(c => str(c, 80)),
     joists: str(m.joists, 200),
   };
 }
@@ -50,12 +54,28 @@ export function cleanPlan(raw: unknown): CrewMap | null {
   return c.sections.some(s => s.pts.length > 1) ? c : null;
 }
 
-/** Each wall's length in whole feet at its middle (same as the app's wallLabels). */
+/** Feet and inches for a wall: 24' or 24' 6". */
+export const ftIn = (len: number) => {
+  const inches = Math.round(len * 12), ft = Math.floor(inches / 12), rem = inches % 12;
+  return rem ? `${ft}' ${rem}"` : `${ft}'`;
+};
+
+/** Same as the app's wallLabels (app/src/lib/crewMarks.ts); keep in step. Exterior dimensions (Nathan 2026-12-04): every wall's length, set just outside the shape.
+ *  x/y is the wall's middle; nx/ny is the unit direction pointing away from the inside. */
 export function wallLabels(pts: Pt[]) {
-  const out: { x: number; y: number; text: string }[] = [];
+  let twice = 0;
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; twice += a.x * b.y - b.x * a.y; }
+  const sign = twice >= 0 ? 1 : -1;
+  const out: { x: number; y: number; nx: number; ny: number; text: string }[] = [];
   for (let i = 0; i + 1 < pts.length; i++) {
-    const a = pts[i], b = pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (len >= 2) out.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, text: `${Math.round(len)}'` });
+    const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+    if (len >= 0.5) out.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, nx: sign * dy / len, ny: -sign * dx / len, text: ftIn(len) });
   }
   return out;
 }
+
+/** Where to centre a wall label of width w and height h so it sits gap outside the wall. */
+export const labelAt = (l: { x: number; y: number; nx: number; ny: number }, w: number, h: number, gap: number) => {
+  const d = gap + Math.abs(l.nx) * w / 2 + Math.abs(l.ny) * h / 2;
+  return { x: l.x + l.nx * d, y: l.y + l.ny * d };
+};
