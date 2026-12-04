@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crewMap, numberedMarks } from './crewMarks';
+import { crewMap, joistText, numberedMarks } from './crewMarks';
 import { cleanMap, fitter } from '../../../supabase/functions/submit-proposal/crewmap';
 import type { Section } from './footprint';
 
@@ -24,6 +24,7 @@ describe('crew marks', () => {
     const map = crewMap([house, garage], s => s.areaType === 'porch')!;
     expect(map.sections.map(s => [s.label, s.extra])).toEqual([['Main house', false], ['Garage', true]]);
     expect(map.marks[0]).toMatchObject({ n: 1, label: 'Damage', note: 'cracked beam' });
+    expect(map.joists).toBe('');
     const clean = cleanMap(JSON.parse(JSON.stringify(map)))!;
     expect(clean.marks).toHaveLength(3);
     const f = fitter(clean, { x: 40, y: 100, w: 532, h: 500 });
@@ -33,5 +34,20 @@ describe('crew marks', () => {
     }
     expect(cleanMap({ marks: [], sections: [] })).toBeNull();
     expect(cleanMap('junk')).toBeNull();
+  });
+});
+
+describe('joists', () => {
+  it('count and size show on the mark and add up by size', () => {
+    const s: Section = { ...house, marks: [
+      { id: 'j1', kind: 'joist', pts: [{ x: 5, y: 5 }], count: 4, size: '2x8x12', note: 'sister' },
+      { id: 'j2', kind: 'joist', pts: [{ x: 9, y: 5 }], count: 2, size: '2x8x12' },
+      { id: 'j3', kind: 'joist', pts: [{ x: 9, y: 9 }], count: 1, size: '2x10x14' },
+    ] };
+    const map = crewMap([s], () => false)!;
+    expect(map.marks[0].note).toBe('4 x 2x8x12 - sister');
+    expect(map.joists).toBe('6 x 2x8x12, 1 x 2x10x14');
+    expect(joistText({ count: 3 })).toBe('3 joists');
+    expect(cleanMap(map)!.joists).toBe('6 x 2x8x12, 1 x 2x10x14');
   });
 });

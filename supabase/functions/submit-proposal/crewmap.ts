@@ -5,6 +5,7 @@ export type Pt = { x: number; y: number };
 export type CrewMap = {
   sections: { label: string; pts: Pt[]; extra: boolean }[];
   marks: { n: number; kind: string; label: string; color: string; pts: Pt[]; note: string; section: string }[];
+  joists?: string;   // joists added up by size, e.g. "6 x 2x8x12, 2 x 2x10x14"
 };
 
 /** Hex color to 0..1 rgb. */
@@ -25,15 +26,36 @@ export function fitter(map: CrewMap, box: { x: number; y: number; w: number; h: 
   return { scale, at: (p: Pt) => ({ x: ox + (p.x - minX) * scale, y: oy - (p.y - minY) * scale }) };
 }
 
-/** Valid map from an untrusted payload, or null. Caps sizes so a bad payload can't blow up the PDF. */
-export function cleanMap(raw: unknown): CrewMap | null {
-  const m = raw as CrewMap | null;
-  if (!m || !Array.isArray(m.marks) || !m.marks.length || !Array.isArray(m.sections)) return null;
+/** Valid map from an untrusted payload. Caps sizes so a bad payload can't blow up the PDF. */
+function cleanParts(m: CrewMap): CrewMap {
   const pt = (p: Pt) => ({ x: Number(p?.x) || 0, y: Number(p?.y) || 0 });
   const str = (s: unknown, n: number) => String(s ?? '').slice(0, n);
   return {
-    sections: m.sections.slice(0, 20).map(s => ({ label: str(s.label, 40), extra: !!s.extra, pts: (s.pts ?? []).slice(0, 200).map(pt) })),
-    marks: m.marks.slice(0, 60).map((k, i) => ({ n: i + 1, kind: str(k.kind, 20), label: str(k.label, 30), color: str(k.color, 7),
-      pts: (k.pts ?? []).slice(0, 50).map(pt), note: str(k.note, 200), section: str(k.section, 40) })).filter(k => k.pts.length),
+    sections: (Array.isArray(m.sections) ? m.sections : []).slice(0, 20).map(s => ({ label: str(s.label, 40), extra: !!s.extra, pts: (s.pts ?? []).slice(0, 200).map(pt) })),
+    marks: (Array.isArray(m.marks) ? m.marks : []).slice(0, 60).map(k => ({ n: 0, kind: str(k.kind, 20), label: str(k.label, 30), color: str(k.color, 7),
+      pts: (k.pts ?? []).slice(0, 50).map(pt), note: str(k.note, 200), section: str(k.section, 40) })).filter(k => k.pts.length).map((k, i) => ({ ...k, n: i + 1 })),
+    joists: str(m.joists, 200),
   };
+}
+/** Crew map: needs at least one mark. */
+export function cleanMap(raw: unknown): CrewMap | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = cleanParts(raw as CrewMap);
+  return c.marks.length ? c : null;
+}
+/** The drawing on the customer's proposal: needs at least one drawn section; marks optional. */
+export function cleanPlan(raw: unknown): CrewMap | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = cleanParts(raw as CrewMap);
+  return c.sections.some(s => s.pts.length > 1) ? c : null;
+}
+
+/** Each wall's length in whole feet at its middle (same as the app's wallLabels). */
+export function wallLabels(pts: Pt[]) {
+  const out: { x: number; y: number; text: string }[] = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len >= 2) out.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, text: `${Math.round(len)}'` });
+  }
+  return out;
 }

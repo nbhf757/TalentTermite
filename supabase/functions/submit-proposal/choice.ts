@@ -1,6 +1,6 @@
 // Customer leaves whole packages out when signing from the email link (Nathan 2026-12-03). Never single lines.
 // Same math and wording as app/src/lib/proposalDoc.ts (choiceTotals, totalBlocks, chosenBlocks); keep them in step.
-export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'li' | 'row' | 'qr'; text: string; right?: string; bold?: boolean; png?: string; pkg?: string; tag?: 'total' | 'declined' };
+export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'li' | 'row' | 'qr' | 'plan'; text: string; right?: string; bold?: boolean; png?: string; pkg?: string; tag?: 'total' | 'declined'; map?: unknown };
 export type Choice = { packages: { key: string; name: string; price: number; recurring: Record<string, number> }[]; discountPct: number; downPct: number; military: boolean };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;

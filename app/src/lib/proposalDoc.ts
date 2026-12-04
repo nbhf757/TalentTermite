@@ -9,6 +9,7 @@ import { buildPackages, defaultPackaging } from './packages';
 import { workIsSellable, type Work } from '../screens/WorkScreen';
 import { encapsulationIncludes, isEncapsulation } from './variants';
 import { FINANCING_QR } from './financingQr';
+import type { CrewMap } from './crewMarks';
 import { BRANDS, type Brand, type Customer } from '../screens/CustomerScreen';
 import { LOGOS } from './logos';
 
@@ -26,6 +27,7 @@ export type DocBlock = (
   | { kind: 'li'; text: string }
   | { kind: 'row'; text: string; right: string; bold?: boolean }
   | { kind: 'qr'; text: string; png: string }    // base64 PNG with a caption
+  | { kind: 'plan'; text: string; map: CrewMap } // the foundation drawing with the rep's marks
 ) & {
   pkg?: string;                          // belongs to this package (customer can leave whole packages out)
   tag?: 'total' | 'declined';            // price summary rows / the "not included" note, rebuilt when packages are left out
@@ -51,6 +53,8 @@ export const money = (n: number) => n.toLocaleString('en-US', { style: 'currency
 export type ProposalInput = {
   brand: Brand; customer: Customer; book: PriceBook; totals: Totals; work: Work;
   suggestions: Suggestion[]; comments: string; method: PaymentMethod;
+  /** The drawing, shown after Recommended Solutions (Nathan 2026-12-04). */
+  plan?: CrewMap | null;
 };
 
 /** Everything the screen and the PDF both need. */
@@ -184,6 +188,12 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
   const q = v.quote;
   b.push(...totalBlocks({ ...q, ongoing: v.ongoing, down: v.down }, !!input.work.military));
   if (v.declined.length) b.push({ kind: 'small', text: declinedText(v.declined.map(p => p.name)), tag: 'declined' });
+
+  // The drawing goes after the solutions and before warranty and financing (Nathan 2026-12-04).
+  if (input.plan) {
+    b.push({ kind: 'h', text: 'Your Foundation Drawing' });
+    b.push({ kind: 'plan', text: input.plan.marks.length ? 'Numbers show what we found and where.' : '', map: input.plan });
+  }
 
   b.push({ kind: 'h', text: 'Warranty and Protection' });
   b.push({ kind: 'li', text: WARRANTY.workmanship });

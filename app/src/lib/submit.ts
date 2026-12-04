@@ -6,7 +6,7 @@ import { computeSection, countsExterior, exteriorLf } from './footprint';
 import type { Answers } from './inspection';
 import { buildProposalDoc, proposalView, savedLines, type ProposalInput } from './proposalDoc';
 import { supabase } from './supabase';
-import { crewMap } from './crewMarks';
+import { crewMap, proposalPlan } from './crewMarks';
 import { sectionIsExtra } from '../screens/DrawingScreen';
 
 export type SubmitResult = { proposal_id: string; number: number; status: 'sent' | 'signed'; emailed: boolean; email_note?: string;
@@ -47,7 +47,7 @@ export function buildSubmission(i: SubmitInput) {
     answers: Object.entries(i.answers).map(([point_key, a]) => ({ point_key, answer: a.value, notes: a.note ?? null })),
     comments: i.comments,
     top_down_ack: !!i.work.topDownAck,
-    doc: buildProposalDoc(i, i.signedAt ? new Date(i.signedAt) : new Date()),
+    doc: buildProposalDoc({ ...i, plan: proposalPlan(i.sections, sectionIsExtra) }, i.signedAt ? new Date(i.signedAt) : new Date()),
     // Everything needed to reopen this proposal later on any device (signatures are never included).
     app_draft: { v: 1, brand: i.brand, customer: i.customer, sections: i.sections, answers: i.answers, comments: i.comments, work: i.work },
     signatures: i.signedAt && i.customerSig && i.repSig ? { customer: i.customerSig, rep: i.repSig } : null,

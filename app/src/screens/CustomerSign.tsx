@@ -1,6 +1,7 @@
 // Customer-facing page from the "Review and sign" email link (/?sign=<token>). No login: the token is the key.
 // Shows the saved proposal exactly as the PDF says it, lets the customer pick how to pay, type their name and sign.
 import PortalSteps from '../components/PortalSteps';
+import PlanPreview from '../components/PlanPreview';
 import { useEffect, useState } from 'react';
 import SignaturePad from '../components/SignaturePad';
 import { METHOD_LABEL, chosenBlocks, type DocBlock, type PaymentMethod, type ProposalDoc } from '../lib/proposalDoc';
@@ -42,6 +43,7 @@ function Block({ b, pick }: { b: DocBlock; pick?: Pick }) {
     case 'small': return <p className="small muted">{b.text}</p>;
     case 'li': return <li>{b.text}</li>;
     case 'row': return <div className="row-between" style={{ fontWeight: b.bold ? 700 : 400 }}><span>{b.text}</span><span>{b.right}</span></div>;
+    case 'plan': return <>{b.text && <p className="small muted">{b.text}</p>}<PlanPreview map={b.map} /></>;
     case 'qr': return <figure className="qr"><img src={`data:image/png;base64,${b.png}`} alt={b.text} width={130} height={130} /><figcaption className="small">{b.text}</figcaption></figure>;
   }
 }

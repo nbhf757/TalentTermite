@@ -14,7 +14,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
 import { signedEmail, viewEmail } from './notify.ts';
-import { cleanMap, fitter, rgbOf, type CrewMap } from './crewmap.ts';
+import { cleanMap, cleanPlan, fitter, rgbOf, wallLabels, type CrewMap } from './crewmap.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -133,6 +133,18 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
         ensure(30); y -= 6; page.drawRectangle({ x: M, y: y - 13, width: 3, height: 12, color: green });
         for (const l of wrap(b.text, bold, 11, CW - 10)) { ensure(14); y -= 14; text(l, M + 9, 11, bold, ink); }
         y -= 3; break;
+      }
+      case 'plan': {
+        // The foundation drawing with the rep's marks (Nathan 2026-12-04), after the solutions.
+        const map = cleanPlan(b.map);
+        if (!map) break;
+        if (b.text) para(b.text, 8.5, reg, muted);
+        const h = 260; ensure(h + 10); y -= 4;
+        page.drawRectangle({ x: M, y: y - h, width: CW, height: h, borderColor: rgb(0.85, 0.85, 0.85), borderWidth: 0.75 });
+        drawPlan(page, map, { x: M, y: y - h, w: CW, h }, reg, bold, true);
+        y -= h + 8;
+        for (const m of map.marks) para(`${m.n}. ${m.label}`, 9, reg, ink, 4, 0);
+        y -= 4; break;
       }
       case 'p': para(b.text, 10); break;
       case 'small': para(b.text, 8.5, reg, muted); break;
@@ -308,18 +320,16 @@ async function renderBomPdf(bom: Bom, doc: Doc, number: number, repName: string,
   return await pdf.save();
 }
 
-/** Crew map page: outline of each section, the rep's numbered marks, and a legend with notes (Nathan 2026-12-04). */
-function drawCrewMap(page: PDFPage, map: CrewMap, reg: PDFFont, bold: PDFFont, number: number, doc: Doc) {
-  const W = 612, H = 792, M = 40, ink = rgb(0.1, 0.1, 0.1), muted = rgb(0.45, 0.45, 0.45);
-  page.drawText(clean(`Crew map - proposal #${number}`), { x: M, y: H - M - 14, size: 15, font: bold, color: ink });
-  page.drawText(clean(`${doc.customerLines.slice(0, 2).join(' - ')}. Marked by the rep: look here first.`), { x: M, y: H - M - 30, size: 9.5, font: reg, color: muted });
-  const legendH = Math.min(14 * map.marks.length + 24, 300);
-  const box = { x: M, y: M + legendH + 10, w: W - 2 * M, h: H - 2 * M - 50 - legendH - 10 };
-  page.drawRectangle({ x: box.x, y: box.y, width: box.w, height: box.h, borderColor: rgb(0.8, 0.8, 0.8), borderWidth: 0.75 });
-  const f = fitter(map, box);
+/** Draws the outlines (with wall lengths when asked) and the numbered marks into a box on the page. */
+function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: number; h: number }, reg: PDFFont, bold: PDFFont, lengths: boolean) {
+  const muted = rgb(0.45, 0.45, 0.45), f = fitter(map, box);
   for (const s of map.sections) {
     const pts = s.pts.map(f.at), col = s.extra ? rgb(0.75, 0.54, 0.24) : rgb(0.17, 0.18, 0.2);
     for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: s.extra ? 1 : 1.8, color: col });
+    if (lengths) for (const l of wallLabels(s.pts)) {
+      const p = f.at(l), t = clean(l.text);
+      page.drawText(t, { x: p.x - reg.widthOfTextAtSize(t, 7.5) / 2, y: p.y + 3, size: 7.5, font: reg, color: muted });
+    }
     if (s.label && pts.length > 2) {
       const cx = pts.reduce((t, p) => t + p.x, 0) / pts.length, cy = pts.reduce((t, p) => t + p.y, 0) / pts.length;
       const l = clean(s.label).slice(0, 30);
@@ -333,8 +343,20 @@ function drawCrewMap(page: PDFPage, map: CrewMap, reg: PDFFont, bold: PDFFont, n
     const n = String(m.n);
     page.drawText(n, { x: pts[0].x - bold.widthOfTextAtSize(n, 8.5) / 2, y: pts[0].y - 3, size: 8.5, font: bold, color: rgb(1, 1, 1) });
   }
+}
+
+/** Crew map page: outline of each section, the rep's numbered marks, and a legend with notes (Nathan 2026-12-04). */
+function drawCrewMap(page: PDFPage, map: CrewMap, reg: PDFFont, bold: PDFFont, number: number, doc: Doc) {
+  const W = 612, H = 792, M = 40, ink = rgb(0.1, 0.1, 0.1), muted = rgb(0.45, 0.45, 0.45);
+  page.drawText(clean(`Crew map - proposal #${number}`), { x: M, y: H - M - 14, size: 15, font: bold, color: ink });
+  page.drawText(clean(`${doc.customerLines.slice(0, 2).join(' - ')}. Marked by the rep: look here first.`), { x: M, y: H - M - 30, size: 9.5, font: reg, color: muted });
+  const legendH = Math.min(14 * map.marks.length + 24 + (map.joists ? 16 : 0), 316);
+  const box = { x: M, y: M + legendH + 10, w: W - 2 * M, h: H - 2 * M - 50 - legendH - 10 };
+  page.drawRectangle({ x: box.x, y: box.y, width: box.w, height: box.h, borderColor: rgb(0.8, 0.8, 0.8), borderWidth: 0.75 });
+  drawPlan(page, map, box, reg, bold, false);
   let y = M + legendH - 4;
   page.drawText('Legend', { x: M, y, size: 10, font: bold, color: ink });
+  if (map.joists) { y -= 15; page.drawText(clean(`Joists total: ${map.joists}`).slice(0, 110), { x: M, y, size: 9.5, font: bold, color: ink }); }
   for (const m of map.marks) {
     y -= 14; if (y < M - 4) break;
     const c = rgbOf(m.color);

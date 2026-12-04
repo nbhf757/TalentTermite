@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import DrawingScreen, { newSection } from './screens/DrawingScreen';
+import DrawingScreen, { newSection, sectionIsExtra } from './screens/DrawingScreen';
+import { proposalPlan } from './lib/crewMarks';
 import InspectionScreen from './screens/InspectionScreen';
 import WorkScreen, { emptyWork, type Work } from './screens/WorkScreen';
 import CustomerScreen, { emptyCustomer, type Brand, type Customer } from './screens/CustomerScreen';
@@ -244,7 +245,7 @@ export default function App() {
           <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} />
         )}
         {shownStep === 'Proposal' && (
-          <ProposalScreen brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
+          <ProposalScreen plan={proposalPlan(sections, sectionIsExtra)} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
             comments={comments} signoff={signoff} onSignoff={setSignoff} onRetry={trySend} onSaveUnsigned={saveUnsigned} onWork={setWork} />
         )}
       </main>

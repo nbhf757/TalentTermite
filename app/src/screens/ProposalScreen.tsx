@@ -1,4 +1,6 @@
 import type { Totals } from '../lib/footprint';
+import PlanPreview from '../components/PlanPreview';
+import type { CrewMap } from '../lib/crewMarks';
 import type { PriceBook } from '../lib/priceBook';
 import type { Suggestion } from '../lib/suggestions';
 import { COMPANY, FINANCING, INTRO, NOTICES, WARRANTY } from '../lib/terms';
@@ -28,10 +30,10 @@ export const emptySignoff = (): Signoff => ({ method: '', customerSig: null, rep
 
 const METHODS = Object.entries(METHOD_LABEL) as [Exclude<PaymentMethod, ''>, string][];
 
-export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned, onWork }: {
+export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned, onWork, plan }: {
   brand: Brand; customer: Customer; book: PriceBook; totals: Totals; work: Work; suggestions: Suggestion[]; answers: Answers;
   comments: string; signoff: Signoff; onSignoff: (s: Signoff) => void; onRetry: () => void; onSaveUnsigned: (emailToSign?: boolean) => void;
-  onWork: (w: Work) => void;
+  onWork: (w: Work) => void; plan?: CrewMap | null;
 }) {
   const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff } = proposalView({ book, totals, work });
   // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
@@ -112,6 +114,14 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
           {declined.length > 0 && <p className="small muted">{declinedText(declined.map(p => p.name))}</p>}
         </div>
       </section>
+
+      {plan && (
+        <section className="card prop-sec">
+          <h3>Your Foundation Drawing</h3>
+          {plan.marks.length > 0 && <p className="small muted">Numbers show what we found and where.</p>}
+          <PlanPreview map={plan} />
+        </section>
+      )}
 
       <section className="card prop-sec">
         <h3>Warranty and Protection</h3>

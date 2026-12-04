@@ -189,3 +189,9 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .mark-list li { margin: 6px 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .mark-list li input { flex: 1; min-width: 160px; }
 .ongoing-prices label { display: block; }
+.footprint.marking { touch-action: none; }
+.mark-handle { cursor: grab; }
+.mark-list li input.joist-count { flex: 0 0 80px; min-width: 0; }
+.mark-list li input.joist-size { flex: 0 0 130px; min-width: 0; }
+.plan-legend { list-style: none; padding: 0; margin: 8px 0 0; columns: 2; }
+.plan-legend li { margin: 2px 0; break-inside: avoid; }
