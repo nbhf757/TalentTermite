@@ -26,7 +26,7 @@ export function packageFor(item: Pick<BookItem, 'section' | 'name'>): PackageKey
   if (item.section === 'foundation') return 'structural';
   if (item.section === 'pest') return 'termite';
   if (/french drain|sump pump/.test(n)) return 'water';
-  if (/drip edge|siding shield|screen crawl vents/.test(n)) return 'exterior';
+  if (/drip edge|siding shield|screen crawl vents|exclusion|vinyl corner/.test(n)) return 'exterior';
   return 'moisture';
 }
 

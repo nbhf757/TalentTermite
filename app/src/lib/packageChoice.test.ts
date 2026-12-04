@@ -12,8 +12,8 @@ const id = (name: string) => items.find(i => i.name === name)!.id;
 const totals = { perimeterLf: 0, interiorSf: 0, atticSf: 0, exteriorLf: 0 };
 const work = (declined: PackageKey[] = [], discountPct = 0): Work => ({
   lines: [
-    { key: 'vb', itemId: id('Vapor Barrier (10 mil), taped seams'), qty: 1000 },   // moisture 1,750
-    { key: 'dh', itemId: id('Dehumidifier (with electrician)'), qty: 1 },           // moisture 3,900
+    { key: 'vb', itemId: id('Vapor Barrier (10 mil), taped seams'), qty: 1000 },   // moisture 1,650
+    { key: 'dh', itemId: id('Dehumidifier (with electrician)'), qty: 1 },           // moisture 3,985
     { key: 'tm', itemId: id('Termidor HE Termite Treatment'), qty: 40 },            // termite 425 (minimum)
   ],
   discountPct, approver: '', down: { pct: 25 }, packaging: { ...defaultPackaging(), declined },
@@ -23,12 +23,12 @@ const input = (w: Work) => ({ brand: 'talent_pest' as const, customer: emptyCust
 describe('customer leaves whole packages out', () => {
   it('drops the package from the price, discount and down payment', () => {
     const all = proposalView({ book, totals, work: work() });
-    expect(all.quote.total).toBe(6075);
+    expect(all.quote.total).toBe(6060);
     const v = proposalView({ book, totals, work: work(['termite'], 5) });
     expect(v.packages.map(p => p.key)).toEqual(['moisture']);
     expect(v.declined.map(p => p.key)).toEqual(['termite']);
-    expect(v.quote.subtotal).toBe(5650);
-    expect(v.quote.total).toBe(5367.5);
+    expect(v.quote.subtotal).toBe(5635);
+    expect(v.quote.total).toBe(5353.25);
     expect(v.down.pct).toBe(25);
     expect(v.lines.map(l => l.key)).toEqual(['vb', 'dh']);
   });
@@ -69,7 +69,7 @@ describe('ongoing service thrown in', () => {
     const base = work();
     const w: Work = { ...base, lines: [...base.lines, { key: 'tp', itemId: plus.id, qty: 1, initialPrice: 0, recurringPrice: 25 }] };
     const v = proposalView({ book, totals, work: w });
-    expect(v.quote.total).toBe(6075);
+    expect(v.quote.total).toBe(6060);
     expect(Object.values(v.ongoing)).toEqual([25]);
   });
 });

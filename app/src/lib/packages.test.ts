@@ -24,7 +24,7 @@ describe('packages', () => {
     expect(pk.map(p => p.key)).toEqual(['structural', 'moisture', 'termite']);
     const m = pk[1];
     expect(m.name).toBe('Crawl Space Waterproofing & Moisture Control Package');
-    expect(m.price).toBe(1750 + 3900 + 3500);
+    expect(m.price).toBe(1650 + 3985 + 3500);
     expect(m.warranties).toContain('Aprilaire 5-year dehumidifier warranty');
     expect(pk[2].price).toBe(425); // minimum applies inside the package
   });
