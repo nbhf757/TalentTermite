@@ -22,13 +22,14 @@ export type MarkKind =
   | 'pier' | 'beam' | 'joist' | 'hanger'
   | 'dehu' | 'sump' | 'drain' | 'vapor'
   | 'exclusion' | 'damage' | 'rot' | 'water' | 'repair' | 'door' | 'access' | 'note'
-  | 'area';
-/** count/size: joists and beams, e.g. 4 of 2x8x12, or 3 of 6x6x8. */
-export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string };
+  | 'area' | 'text';
+/** count/size: joists and beams, e.g. 4 of 2x8x12, or 3 of 6x6x8.
+ *  Text on the drawing (Nathan 2026-12-04): note is the words, textFt the letter height in feet, pts[0] where the first line starts. */
+export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string; textFt?: number };
 
-export type Shape = 'pin' | 'square' | 'x' | 'line' | 'area';
+export type Shape = 'pin' | 'square' | 'x' | 'line' | 'area' | 'text';
 export type KindInfo = {
-  kind: MarkKind; label: string; plural: string; color: string; shape: Shape; group: 'Structural' | 'Moisture' | 'Findings' | 'Areas';
+  kind: MarkKind; label: string; plural: string; color: string; shape: Shape; group: 'Structural' | 'Moisture' | 'Findings' | 'Areas' | 'Text';
   letter?: string;      // drawn on the icon
   numbered?: boolean;   // gets a legend number (findings, notes)
   sized?: boolean;      // takes a count and lumber size
@@ -64,7 +65,32 @@ export const MARK_KINDS: KindInfo[] = [
   { kind: 'access', label: 'Other access', plural: 'access', color: '#15803d', shape: 'pin', group: 'Findings', numbered: true },
   { kind: 'note', label: 'Note', plural: 'notes', color: '#475569', shape: 'pin', group: 'Findings', numbered: true },
   { kind: 'area', label: 'Work area (hatched)', plural: 'work areas', color: '#6b7280', shape: 'area', group: 'Areas' },
+  { kind: 'text', label: 'Type text', plural: 'text', color: '#111827', shape: 'text', group: 'Text' },
 ];
+
+/** Text on the drawing: default letter height and the limits for resizing (feet). */
+export const TEXT_FT = 1.5, TEXT_MIN_FT = 0.5, TEXT_MAX_FT = 12;
+export const clampTextFt = (n: number) => Math.round(Math.min(TEXT_MAX_FT, Math.max(TEXT_MIN_FT, n)) * 10) / 10;
+/** Lines of a text mark, and roughly how far it reaches (Helvetica-ish width), so the view and the PDF leave room for it. */
+export const textLines = (t: string) => t.replace(/\s+$/, '').split('\n').map(l => l.trimEnd());
+export function textExtent(m: Pick<Mark, 'pts' | 'note' | 'textFt'>) {
+  const p = m.pts[0], h = m.textFt ?? TEXT_FT, lines = textLines(m.note ?? '');
+  const w = Math.max(1, ...lines.map(l => l.length)) * h * 0.62;
+  const tall = h * (1.2 * lines.length - 0.2);
+  return { x: p.x, y: p.y - h, w, h: tall, corner: { x: p.x + w, y: p.y - h + tall } };
+}
+/** Letter height when the rep drags the resize handle to p (keeps the top-left corner still). */
+export function textFtForHandle(m: Pick<Mark, 'pts' | 'note' | 'textFt'>, p: Point) {
+  const lines = textLines(m.note ?? ''), longest = Math.max(1, ...lines.map(l => l.length));
+  const top = m.pts[0].y - (m.textFt ?? TEXT_FT);
+  const byW = (p.x - m.pts[0].x) / (longest * 0.62), byH = (p.y - top) / (1.2 * lines.length - 0.2);
+  return clampTextFt(Math.max(byW, byH));
+}
+/** Moving the top-left as the size changes would jump the text; keep the top where it was. */
+export const resizeText = (m: Pick<Mark, 'pts' | 'note' | 'textFt'>, ft: number): Pick<Mark, 'pts' | 'textFt'> => {
+  const top = m.pts[0].y - (m.textFt ?? TEXT_FT), h = clampTextFt(ft);
+  return { textFt: h, pts: [{ x: m.pts[0].x, y: Math.round((top + h) * 10) / 10 }] };
+};
 export const kindInfo = (k: MarkKind): KindInfo => MARK_KINDS.find(m => m.kind === k) ?? MARK_KINDS.find(m => m.kind === 'note')!;
 export const isLineKind = (k: MarkKind) => kindInfo(k).shape === 'line';
 export const isAreaKind = (k: MarkKind) => kindInfo(k).shape === 'area';
@@ -98,7 +124,7 @@ export function productCounts(sections: Pick<Section, 'marks'>[]): string[] {
   const all = sections.flatMap(s => s.marks ?? []).filter(isComplete);
   const out: string[] = [];
   for (const k of MARK_KINDS) {
-    if (k.numbered) continue;
+    if (k.numbered || k.shape === 'text') continue;
     const ms = all.filter(m => m.kind === k.kind);
     if (!ms.length) continue;
     if (k.kind === 'area') { out.push(`${ms.length} ${ms.length === 1 ? 'work area' : k.plural} (${Math.round(ms.reduce((t, m) => t + boxSf(m.pts[0], m.pts[1]), 0))} sq ft)`); continue; }
@@ -129,7 +155,7 @@ export function numberedMarks(sections: Pick<Section, 'label' | 'marks'>[]) {
 }
 
 /** What the server needs to draw the drawing: outlines plus marks. */
-export type MapMark = { n: number; kind: MarkKind; label: string; color: string; shape: Shape; letter: string; pts: Point[]; note: string; section: string };
+export type MapMark = { n: number; kind: MarkKind; label: string; color: string; shape: Shape; letter: string; pts: Point[]; note: string; section: string; size?: number };
 export type CrewMap = {
   sections: { label: string; pts: Point[]; extra: boolean }[];
   marks: MapMark[];
@@ -139,19 +165,19 @@ export type CrewMap = {
 
 /** Crew map (materials list): null when nothing is marked. Notes, sizes and counts included. */
 export function crewMap(sections: Section[], isExtra: (s: Section) => boolean): CrewMap | null {
-  if (!numberedMarks(sections).length) return null;
+  if (!numberedMarks(sections).some(m => m.kind !== 'text' || (m.note ?? '').trim())) return null;
   return drawingMap(sections, isExtra, true);
 }
 
-/** The drawing for the customer's proposal (Nathan 2026-12-04): every section with its marks, labels only
- *  (crew notes stay on the crew map). Null when nothing is drawn. */
+/** The drawing for the customer's proposal (Nathan 2026-12-04): every section with its marks. The rep's notes and
+ *  typed text show too (Nathan 2026-12-04: helpful for the customer); joist totals stay on the crew map. Null when nothing is drawn. */
 export function proposalPlan(sections: Section[], isExtra: (s: Section) => boolean): CrewMap | null {
   if (!sections.some(s => s.walls.length)) return null;
   return drawingMap(sections, isExtra, false);
 }
 
 function drawingMap(sections: Section[], isExtra: (s: Section) => boolean, crew: boolean): CrewMap {
-  const marks = numberedMarks(sections);
+  const marks = numberedMarks(sections).filter(m => m.kind !== 'text' || (m.note ?? '').trim());
   const r = (n: number) => Math.round(n * 10) / 10;
   return {
     sections: sections.filter(s => s.walls.length).map(s => ({ label: s.label ?? '', pts: placedVertices(s).map(p => ({ x: r(p.x), y: r(p.y) })), extra: isExtra(s) })),
@@ -159,9 +185,11 @@ function drawingMap(sections: Section[], isExtra: (s: Section) => boolean, crew:
       const k = kindInfo(m.kind);
       // Fixed choices (damage type) become the label: "Termite damage" rather than "Damage".
       const named = k.fixed && (m.size ?? '').trim() && m.size !== 'Other', sz = k.sized && !k.fixed ? sizedText(m) : '';
+      if (k.shape === 'text') return { n: 0, kind: m.kind, label: '', color: k.color, shape: k.shape, letter: '', pts: [{ x: r(m.pts[0].x), y: r(m.pts[0].y) }],
+        note: textLines(m.note ?? '').join('\n'), section: m.section, size: m.textFt ?? TEXT_FT };
       return { n: m.n, kind: m.kind, label: named ? m.size!.trim() : k.label, color: k.color, shape: k.shape, letter: k.letter ?? '',
         pts: m.pts.map(p => ({ x: r(p.x), y: r(p.y) })),
-        note: crew ? [sz, (m.note ?? '').trim()].filter(Boolean).join(' - ') : sz,
+        note: [sz, (m.note ?? '').trim()].filter(Boolean).join(' - '),
         section: m.section };
     }),
     counts: productCounts(sections),

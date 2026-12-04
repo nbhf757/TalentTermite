@@ -4,8 +4,9 @@
 export type Pt = { x: number; y: number };
 export type CrewMap = {
   sections: { label: string; pts: Pt[]; extra: boolean }[];
-  // n: legend number for findings/notes (0 = a counted product); shape: pin | square | x | line | area
-  marks: { n: number; kind: string; label: string; color: string; shape?: string; letter?: string; pts: Pt[]; note: string; section: string }[];
+  // n: legend number for findings/notes (0 = a counted product); shape: pin | square | x | line | area | text
+  // text (Nathan 2026-12-04): words the rep typed on the drawing; note = the words, size = letter height in feet, pts[0] = start of the first line
+  marks: { n: number; kind: string; label: string; color: string; shape?: string; letter?: string; pts: Pt[]; note: string; section: string; size?: number }[];
   joists?: string;   // joists added up by size, e.g. "6 x 2x8x12, 2 x 2x10x14"
   counts?: string[]; // product counts, e.g. "23 piers", "12 x 6x6x8 beams"
 };
@@ -16,9 +17,17 @@ export const rgbOf = (hex: string) => {
   return m ? { r: parseInt(m[1], 16) / 255, g: parseInt(m[2], 16) / 255, b: parseInt(m[3], 16) / 255 } : { r: 0.3, g: 0.3, b: 0.3 };
 };
 
+/** Lines of typed text and the corner it reaches (rough Helvetica width), same as the app's textExtent. */
+export const textLines = (t: string) => t.replace(/\s+$/, '').split('\n').map(l => l.trimEnd());
+export function textCorner(m: { pts: Pt[]; note: string; size?: number }) {
+  const h = m.size ?? 1.5, lines = textLines(m.note);
+  return { x: m.pts[0].x + Math.max(1, ...lines.map(l => l.length)) * h * 0.62, y: m.pts[0].y - h + h * (1.2 * lines.length - 0.2) };
+}
+
 /** Fit the drawing (feet, y down) into a PDF box (points, y up). Returns a mapper from feet to page points. */
 export function fitter(map: CrewMap, box: { x: number; y: number; w: number; h: number }) {
-  const all = [...map.sections.flatMap(s => s.pts), ...map.marks.flatMap(m => m.pts)];
+  const all = [...map.sections.flatMap(s => s.pts), ...map.marks.flatMap(m => m.pts),
+    ...map.marks.filter(m => m.shape === 'text' && m.pts.length).flatMap(m => [textCorner(m), { x: m.pts[0].x, y: m.pts[0].y - (m.size ?? 1.5) }])];
   if (!all.length) all.push({ x: 0, y: 0 });
   const xs = all.map(p => p.x), ys = all.map(p => p.y);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
@@ -35,8 +44,10 @@ function cleanParts(m: CrewMap): CrewMap {
   return {
     sections: (Array.isArray(m.sections) ? m.sections : []).slice(0, 20).map(s => ({ label: str(s.label, 40), extra: !!s.extra, pts: (s.pts ?? []).slice(0, 200).map(pt) })),
     marks: (Array.isArray(m.marks) ? m.marks : []).slice(0, 300).map(k => ({ n: Math.max(0, Math.floor(Number(k.n) || 0)), kind: str(k.kind, 20), label: str(k.label, 30), color: str(k.color, 7),
-      shape: ['pin', 'square', 'x', 'line', 'area'].includes(String(k.shape)) ? String(k.shape) : 'pin', letter: str(k.letter, 2),
-      pts: (k.pts ?? []).slice(0, 50).map(pt), note: str(k.note, 200), section: str(k.section, 40) })).filter(k => k.pts.length),
+      shape: ['pin', 'square', 'x', 'line', 'area', 'text'].includes(String(k.shape)) ? String(k.shape) : 'pin', letter: str(k.letter, 2),
+      pts: (k.pts ?? []).slice(0, 50).map(pt), note: str(k.note, k.shape === 'text' ? 300 : 200), section: str(k.section, 40),
+      ...(k.shape === 'text' ? { size: Math.min(12, Math.max(0.5, Number(k.size) || 1.5)) } : {}) }))
+      .filter(k => k.pts.length && (k.shape !== 'text' || k.note.trim())),
     counts: (Array.isArray(m.counts) ? m.counts : []).slice(0, 20).map(c => str(c, 80)),
     joists: str(m.joists, 200),
   };

@@ -14,7 +14,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
 import { signedEmail, viewEmail } from './notify.ts';
-import { cleanMap, cleanPlan, fitter, labelAt, rgbOf, wallLabels, type CrewMap } from './crewmap.ts';
+import { cleanMap, cleanPlan, fitter, labelAt, rgbOf, textLines, wallLabels, type CrewMap } from './crewmap.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -349,7 +349,7 @@ function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: n
       if (len > 0) page.drawLine({ start: { x: x1, y: y1 }, end: { x: x1 + len, y: y1 + len }, thickness: 0.4, color: rgb(0.6, 0.62, 0.66) });
     }
   }
-  for (const m of map.marks.filter(k => k.shape !== 'area')) {
+  for (const m of map.marks.filter(k => k.shape !== 'area' && k.shape !== 'text')) {
     const c = rgbOf(m.color), col = rgb(c.r, c.g, c.b), pts = m.pts.map(f.at), p = pts[0], beam = m.kind === 'beam';
     for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: beam ? 4 : 2.5, color: col, ...(beam ? {} : { dashArray: [6, 3] }) });
     if (m.shape === 'line') { page.drawCircle({ x: p.x, y: p.y, size: 3, color: col }); continue; }
@@ -368,13 +368,24 @@ function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: n
     const t = m.n ? String(m.n) : clean(m.letter ?? '');
     if (t) page.drawText(t, { x: p.x - bold.widthOfTextAtSize(t, 8.5) / 2, y: p.y - 3, size: 8.5, font: bold, color: rgb(1, 1, 1) });
   }
+  // Text the rep typed on the drawing (Nathan 2026-12-04), on top, at its size, with a white backing so walls don't cut through it.
+  for (const m of map.marks.filter(k => k.shape === 'text')) {
+    const size = Math.min(Math.max((m.size ?? 1.5) * f.scale, 5), 40), p = f.at(m.pts[0]);
+    textLines(m.note).forEach((line, i) => {
+      const t = clean(line); if (!t) return;
+      const y = p.y - i * size * 1.2, w = bold.widthOfTextAtSize(t, size);
+      page.drawRectangle({ x: p.x - 1, y: y - size * 0.22, width: w + 2, height: size * 1.0, color: rgb(1, 1, 1), opacity: 0.85 });
+      page.drawText(t, { x: p.x, y, size, font: bold, color: rgb(0.07, 0.09, 0.15) });
+    });
+  }
 }
 
-/** Legend lines: numbered findings/notes, then the product counts. */
-function legendLines(map: CrewMap, withNotes: boolean) {
+/** Legend lines: numbered findings/notes, then the product counts. The rep's notes show on the customer's copy too
+ *  (Nathan 2026-12-04); the crew copy also names the section. Typed text is on the drawing itself, not the legend. */
+function legendLines(map: CrewMap, crew: boolean) {
   const lines: { text: string; color: string; bold?: boolean }[] = [];
-  for (const m of map.marks) if (m.n) lines.push({ text: `${m.n}. ${m.label}${withNotes && m.section ? ` (${m.section})` : ''}${m.note && withNotes ? ` - ${m.note}` : ''}`, color: m.color });
-  if (withNotes) for (const m of map.marks) if (!m.n && m.note) lines.push({ text: `${m.label}: ${m.note}`, color: m.color });
+  for (const m of map.marks) if (m.n) lines.push({ text: `${m.n}. ${m.label}${crew && m.section ? ` (${m.section})` : ''}${m.note ? ` - ${m.note}` : ''}`, color: m.color });
+  for (const m of map.marks) if (!m.n && m.note && m.shape !== 'text') lines.push({ text: `${m.label}: ${m.note}`, color: m.color });
   if (map.counts?.length) lines.push({ text: `On this drawing: ${map.counts.join(', ')}`, color: '', bold: true });
   return lines;
 }

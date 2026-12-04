@@ -1,11 +1,12 @@
 // The drawing as the customer sees it in the proposal (Nathan 2026-12-04): outline, wall lengths, numbered marks
 // and a short legend. Same data the PDF draws (CrewMap from lib/crewMarks).
 import { fitBox } from '../lib/footprint';
-import { labelAt, wallLabels, type CrewMap } from '../lib/crewMarks';
-import { MarkIcon } from './PlanEditor';
+import { labelAt, textExtent, TEXT_FT, wallLabels, type CrewMap } from '../lib/crewMarks';
+import { DrawnText, MarkIcon } from './PlanEditor';
 
 export default function PlanPreview({ map }: { map: CrewMap }) {
-  const box = fitBox([...map.sections.flatMap(s => s.pts), ...map.marks.flatMap(m => m.pts)]);
+  const texts = map.marks.filter(m => m.shape === 'text');
+  const box = fitBox([...map.sections.flatMap(s => s.pts), ...map.marks.flatMap(m => m.pts), ...texts.map(m => textExtent({ ...m, textFt: m.size }).corner)]);
   const fs = box.span / 26, sw = box.span / 150, r = box.span / 40;
   return (
     <div className="plan-preview">
@@ -30,7 +31,8 @@ export default function PlanPreview({ map }: { map: CrewMap }) {
           const [a, b] = m.pts, x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
           return <rect key={`a${i}`} x={x} y={y} width={w} height={h} fill="url(#pv-hatch)" stroke="#6b7280" strokeWidth={sw} strokeDasharray={`${sw * 3} ${sw * 2}`} />;
         })}
-        {map.marks.filter(m => m.shape !== 'area').map((m, i) => (
+        {texts.map((m, i) => <DrawnText key={`t${i}`} x={m.pts[0].x} y={m.pts[0].y} text={m.note} ft={m.size ?? TEXT_FT} />)}
+        {map.marks.filter(m => m.shape !== 'area' && m.shape !== 'text').map((m, i) => (
           <g key={i}>
             {m.pts.length > 1 && <polyline points={m.pts.map(q => `${q.x},${q.y}`).join(' ')} fill="none" stroke={m.color}
               strokeWidth={sw * (m.kind === 'beam' ? 3 : 1.6)} strokeDasharray={m.kind === 'beam' ? undefined : `${sw * 4} ${sw * 2}`} strokeLinecap="round" />}
@@ -43,6 +45,11 @@ export default function PlanPreview({ map }: { map: CrewMap }) {
         <ol className="plan-legend small">
           {map.marks.filter(m => m.n).map(m => <li key={m.n}><span className="mark-dot" style={{ background: m.color }} /> {m.n}. {m.label}{m.note ? `: ${m.note}` : ''}</li>)}
         </ol>
+      )}
+      {map.marks.some(m => !m.n && m.shape !== 'text' && m.note) && (
+        <ul className="plan-legend small">
+          {map.marks.filter(m => !m.n && m.shape !== 'text' && m.note).map((m, i) => <li key={i}><span className="mark-dot" style={{ background: m.color }} /> {m.label}: {m.note}</li>)}
+        </ul>
       )}
       {map.counts && map.counts.length > 0 && <p className="small"><strong>On this drawing:</strong> {map.counts.join(', ')}</p>}
     </div>

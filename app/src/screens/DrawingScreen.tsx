@@ -3,7 +3,7 @@ import {
   computeSection, countsExterior, exteriorLf, needsOverrideReview, placedVertices, totals,
   type AreaType, type Point, type Section, type Wall,
 } from '../lib/footprint';
-import { drawingProblems, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, type Mark, type MarkKind } from '../lib/crewMarks';
+import { clampTextFt, drawingProblems, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
 import { addCorner, moveCorner, removeCorner } from '../lib/shapeEdit';
 import PlanEditor, { MarkIcon, type ToPt } from '../components/PlanEditor';
 import DragDraw from '../components/DragDraw';
@@ -82,11 +82,14 @@ export default function DrawingScreen({ sections, setSections }: {
       else { setMarkKind(kind); setPending([p]); }
     } else if (isLineKind(kind)) {
       if (kind !== markKind) { setMarkKind(kind); setPending([p]); } else setPending(ps => [...ps, p]);
-    } else setSelected(addMark({ kind, pts: [p] }));
+    } else setSelected(addMark({ kind, pts: [p], ...(kind === 'text' ? { note: '', textFt: TEXT_FT } : {}) }));
   };
   const onTap = (p: Point) => placeAt(markKind, p);
   const moveMark = (id: string, idx: number, p: Point) => setSections(ss => ss.map(s => !s.marks?.some(m => m.id === id) ? s
     : { ...s, marks: s.marks.map(m => (m.id === id ? { ...m, pts: m.pts.map((q, i) => (i === idx ? p : q)) } : m)) }));
+  const resizeMark = (id: string, ft: number) => setSections(ss => ss.map(s => !s.marks?.some(m => m.id === id) ? s
+    : { ...s, marks: s.marks.map(m => (m.id === id ? { ...m, ...resizeText(m, ft) } : m)) }));
+  const onResize = (id: string, p: Point) => { const m = marks.find(k => k.id === id); if (m) resizeMark(id, textFtForHandle(m, p)); };
   const finishLine = () => { if (pending.length >= 2) setSelected(addMark({ kind: markKind, pts: pending })); setPending([]); };
   const marks = numberedMarks(sections);
   const counts = productCounts(sections);
@@ -183,9 +186,9 @@ export default function DrawingScreen({ sections, setSections }: {
           <button disabled={selCorner == null} onClick={() => { if (selCorner != null) update(removeCorner(active, selCorner)); setSelCorner(null); }}>Remove selected corner</button>
         </div>
       </>) : mode === 'mark' ? (<>
-        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it; tap it to select it. Beams and drain lines: tap each point, then Finish line. Work area (hatched box, e.g. where insulation comes out): tap two opposite corners. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note.</p>
+        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it; tap it to select it. Beams and drain lines: tap each point, then Finish line. Work area (hatched box, e.g. where insulation comes out): tap two opposite corners. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. Notes and text show on the customer's proposal and the crew map.</p>
         <div className="palette">
-          {(['Structural', 'Moisture', 'Findings', 'Areas'] as const).map(g => (
+          {(['Structural', 'Moisture', 'Findings', 'Areas', 'Text'] as const).map(g => (
             <div key={g} className="palette-group">
               <div className="palette-title">{g}</div>
               <div className="palette-items">
@@ -196,6 +199,7 @@ export default function DrawingScreen({ sections, setSections }: {
                       {k.shape === 'line' ? <line x1="-10" y1="6" x2="10" y2="-6" stroke={k.color} strokeWidth={k.kind === 'beam' ? 5 : 3} strokeDasharray={k.kind === 'beam' ? undefined : '4 2'} />
                         : k.shape === 'x' ? <g stroke={k.color} strokeWidth={4} strokeLinecap="round"><line x1="-8" y1="-8" x2="8" y2="8" /><line x1="8" y1="-8" x2="-8" y2="8" /></g>
                         : k.shape === 'area' ? <rect x="-10" y="-8" width="20" height="16" fill="#e5e7eb" stroke={k.color} strokeDasharray="3 2" />
+                        : k.shape === 'text' ? <text x="0" y="1" fontSize="18" fontWeight="700" textAnchor="middle" dominantBaseline="central" fill={k.color}>T</text>
                         : <MarkIcon kind={k.kind} x={0} y={0} r={9} n={k.numbered ? 1 : undefined} sw={1.5} />}
                     </svg>
                     <span>{k.label}</span>
@@ -206,7 +210,7 @@ export default function DrawingScreen({ sections, setSections }: {
           ))}
         </div>
         <PlanEditor sections={sections} activeId={activeId} mode="mark" pending={pending} toPtRef={toPtRef}
-          onTap={onTap} onMove={moveMark} selected={selected} onSelect={setSelected} />
+          onTap={onTap} onMove={moveMark} onResize={onResize} selected={selected} onSelect={setSelected} />
         {(isLineKind(markKind) || isAreaKind(markKind)) && pending.length > 0 && (
           <div className="chips">
             {isLineKind(markKind) && <button className="primary" disabled={pending.length < 2} onClick={finishLine}>Finish {kindInfo(markKind).label.toLowerCase()}</button>}
@@ -215,7 +219,21 @@ export default function DrawingScreen({ sections, setSections }: {
             <button onClick={() => setPending([])}>Cancel</button>
           </div>
         )}
-        {sel && (
+        {sel && sel.kind === 'text' && (
+          <div className="card mark-edit">
+            <div className="row-between"><strong>Text on the drawing</strong>
+              <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></div>
+            <textarea autoFocus rows={2} placeholder="Type what should show on the drawing (e.g. Sump pit here, standing water 2 in.)" value={sel.note ?? ''}
+              onChange={e => patchMark(sel.id, { note: e.target.value })} />
+            <div className="chips">
+              <span className="small">Size</span>
+              <button aria-label="Smaller text" onClick={() => resizeMark(sel.id, clampTextFt((sel.textFt ?? TEXT_FT) / 1.25))}>A−</button>
+              <button aria-label="Bigger text" onClick={() => resizeMark(sel.id, clampTextFt((sel.textFt ?? TEXT_FT) * 1.25))}>A+</button>
+              <span className="muted small">Or drag the corner square on the drawing. Drag the text to move it.</span>
+            </div>
+          </div>
+        )}
+        {sel && sel.kind !== 'text' && (
           <div className="card mark-edit">
             <div className="row-between"><strong>{sel.n ? `${sel.n}. ` : ''}{kindInfo(sel.kind).label}</strong>
               <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></div>
@@ -229,7 +247,7 @@ export default function DrawingScreen({ sections, setSections }: {
                 <datalist id={`sizes-${sel.kind}`}>{(kindInfo(sel.kind).sizes ?? []).map(z => <option key={z} value={z} />)}</datalist>
               </div>
             )}
-            <input placeholder="Note for the crew" value={sel.note ?? ''} onChange={e => patchMark(sel.id, { note: e.target.value })} />
+            <input placeholder="Note (shows on the proposal and crew map)" value={sel.note ?? ''} onChange={e => patchMark(sel.id, { note: e.target.value })} />
           </div>
         )}
         {counts.length > 0 && (
@@ -240,7 +258,7 @@ export default function DrawingScreen({ sections, setSections }: {
             {marks.filter(m => m.n).map(m => (
               <li key={m.id}>
                 <strong>{m.n}.</strong> <span className="mark-dot" style={{ background: kindInfo(m.kind).color }} /> <strong>{kindInfo(m.kind).label}</strong>
-                <input placeholder="Note for the crew (e.g. cracked beam, 6 ft)" value={m.note ?? ''} onChange={e => patchMark(m.id, { note: e.target.value })} />
+                <input placeholder="Note (e.g. cracked beam, 6 ft)" value={m.note ?? ''} onChange={e => patchMark(m.id, { note: e.target.value })} />
                 <button className="x" title="Remove" onClick={() => patchMark(m.id, null)}>×</button>
               </li>
             ))}

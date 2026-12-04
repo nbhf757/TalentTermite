@@ -5,10 +5,10 @@
 //  - shape: press and drag a corner of the section being edited; tap a "+" in the middle of a wall to add a corner
 import { useRef, useState, type MouseEvent, type MutableRefObject, type PointerEvent } from 'react';
 import { fitBox, placedVertices, type Point, type Section } from '../lib/footprint';
-import { kindInfo, labelAt, numberedMarks, wallLabels, type MarkKind } from '../lib/crewMarks';
+import { kindInfo, labelAt, numberedMarks, textExtent, textLines, TEXT_FT, wallLabels, type MarkKind } from '../lib/crewMarks';
 import { corners } from '../lib/shapeEdit';
 
-type Grab = { type: 'mark'; id: string; idx: number } | { type: 'corner'; idx: number };
+type Grab = { type: 'mark'; id: string; idx: number } | { type: 'corner'; idx: number } | { type: 'resize'; id: string };
 
 /** Icon for a product or finding, drawn at (x, y) with radius r. Shared by the drawing and the palette. */
 export function MarkIcon({ kind, x, y, r, n, sw }: { kind: MarkKind; x: number; y: number; r: number; n?: number; sw: number }) {
@@ -38,10 +38,20 @@ export function MarkIcon({ kind, x, y, r, n, sw }: { kind: MarkKind; x: number; 
 
 export type ToPt = (e: { clientX: number; clientY: number }) => Point | null;
 
-export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef }: {
+/** Text the rep typed onto the drawing; multi-line, letter height in feet. */
+export function DrawnText({ x, y, text, ft, color = '#111827', placeholder }: { x: number; y: number; text: string; ft: number; color?: string; placeholder?: string }) {
+  const lines = text.trim() ? textLines(text) : [placeholder ?? ''];
+  return (
+    <text x={x} y={y} fontSize={ft} fill={text.trim() ? color : '#9ca3af'} fontWeight={600} className="fp-text" style={{ paintOrder: 'stroke', stroke: '#fff', strokeWidth: ft * 0.18, strokeLinejoin: 'round' }}>
+      {lines.map((l, i) => <tspan key={i} x={x} dy={i ? ft * 1.2 : 0}>{l || '\u00a0'}</tspan>)}
+    </text>
+  );
+}
+
+export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onResize, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef }: {
   sections: Section[]; activeId: string; mode?: 'view' | 'mark' | 'shape'; pending?: Point[];
   selected?: string | null; onSelect?: (id: string | null) => void;
-  onTap?: (p: Point) => void; onMove?: (id: string, idx: number, p: Point) => void;
+  onTap?: (p: Point) => void; onMove?: (id: string, idx: number, p: Point) => void; onResize?: (id: string, p: Point) => void;
   onCorner?: (idx: number, p: Point) => void; onAddCorner?: (wall: number) => void;
   selCorner?: number | null; onSelectCorner?: (i: number | null) => void;
   toPtRef?: MutableRefObject<ToPt | null>;
@@ -55,7 +65,8 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   const all = sections.filter(s => s.walls.length);
   const placed = all.map(s => ({ s, pts: placedVertices(s) }));
   const marks = numberedMarks(sections);
-  const fitted = fitBox([...placed.flatMap(p => p.pts), ...placedVertices({ walls: [], origin: active.origin }), ...marks.flatMap(m => m.pts), ...pending]);
+  const texts = marks.filter(m => m.kind === 'text').map(m => ({ m, e: textExtent({ ...m, note: m.note?.trim() ? m.note : 'Text' }) }));
+  const fitted = fitBox([...placed.flatMap(p => p.pts), ...placedVertices({ walls: [], origin: active.origin }), ...marks.flatMap(m => m.pts), ...texts.map(t => t.e.corner), ...pending]);
   const box = grab && frozen.current ? frozen.current : fitted; // keep the view still while dragging
   const fs = box.span / 22, sw = box.span / 150, r = box.span / 38;
   const order = [...placed.filter(p => p.s.id !== activeId), ...placed.filter(p => p.s.id === activeId)];
@@ -79,12 +90,12 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
     if (!grab) return;
     const p = toPt(e); if (!p) return;
     moved.current = true;
-    if (grab.type === 'mark') onMove?.(grab.id, grab.idx, p); else onCorner?.(grab.idx, p);
+    if (grab.type === 'mark') onMove?.(grab.id, grab.idx, p); else if (grab.type === 'resize') onResize?.(grab.id, p); else onCorner?.(grab.idx, p);
   };
   const end = () => {
     if (!grab) return;
     if (!moved.current) { // a tap on a mark or corner selects it
-      if (grab.type === 'mark') onSelect?.(selected === grab.id ? null : grab.id); else onSelectCorner?.(selCorner === grab.idx ? null : grab.idx);
+      if (grab.type === 'mark') onSelect?.(selected === grab.id ? null : grab.id); else if (grab.type === 'corner') onSelectCorner?.(selCorner === grab.idx ? null : grab.idx);
     }
     justDragged.current = true; setGrab(null);
   };
@@ -140,7 +151,21 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
         );
       })}
 
-      {marks.filter(m => kindInfo(m.kind).shape !== 'area').map(m => {
+      {/* Typed text (Nathan 2026-12-04): drag it to move it; when selected, drag the corner handle to make it bigger or smaller */}
+      {texts.map(({ m, e }) => (
+        <g key={m.id} className={selected === m.id ? 'mark-selected' : undefined}>
+          {mode === 'mark' && <rect x={e.x - sw * 2} y={e.y - sw * 2} width={e.w + sw * 4} height={e.h + sw * 4} fill="transparent"
+            stroke={selected === m.id ? '#111827' : 'none'} strokeWidth={sw} strokeDasharray={`${sw * 2} ${sw * 2}`}
+            className="mark-handle" onPointerDown={start({ type: 'mark', id: m.id, idx: 0 })} />}
+          <g pointerEvents="none"><DrawnText x={m.pts[0].x} y={m.pts[0].y} text={m.note ?? ''} ft={m.textFt ?? TEXT_FT} placeholder="Type the text below" /></g>
+          {mode === 'mark' && selected === m.id && (
+            <rect x={e.corner.x - r * 0.5} y={e.corner.y - r * 0.5} width={r} height={r} fill="#fff" stroke="#111827" strokeWidth={sw * 1.2}
+              className="mark-handle text-resize" aria-label="Resize text" onPointerDown={start({ type: 'resize', id: m.id })} />
+          )}
+        </g>
+      ))}
+
+      {marks.filter(m => !['area', 'text'].includes(kindInfo(m.kind).shape)).map(m => {
         const k = kindInfo(m.kind), p = m.pts[0];
         const isBeam = m.kind === 'beam';
         return (
