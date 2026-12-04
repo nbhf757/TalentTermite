@@ -13,6 +13,7 @@ export type Work = {
   lines: WorkLine[]; discountPct: number; approver: string; down: { amount?: number; pct?: number }; packaging?: Packaging; topDownAck?: boolean;
   military?: boolean;   // military discount: under 10% doesn't flag the manager
   ventCount?: number;   // required with encapsulation
+  education?: string[]; // educational content ids attached to the end of the proposal
 };
 export const emptyWork = (): Work => ({ lines: [], discountPct: 0, approver: '', down: {}, packaging: defaultPackaging() });
 

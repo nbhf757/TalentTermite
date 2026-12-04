@@ -16,6 +16,7 @@ import { buildSubmission, submitProposal } from './lib/submit';
 import PriceEditor from './screens/PriceEditor';
 import OpenProposals from './screens/OpenProposals';
 import MaterialsEditor from './screens/MaterialsEditor';
+import EducationEditor from './screens/EducationEditor';
 import JobsScreen from './screens/JobsScreen';
 import CloseoutScreen from './screens/CloseoutScreen';
 import type { OpenRow } from './lib/openProposals';
@@ -60,6 +61,7 @@ export default function App() {
   const [editingPrices, setEditingPrices] = useState(false);
   const [showOpen, setShowOpen] = useState(false);
   const [editingMaterials, setEditingMaterials] = useState(false);
+  const [editingEducation, setEditingEducation] = useState(false);
   useEffect(() => {
     if (!session || !supabase) { setIsAdmin(false); setCanSeeJobs(false); setRole(''); return; }
     supabase.from('profiles').select('role, full_name').eq('id', session.user.id).maybeSingle()
@@ -230,8 +232,9 @@ export default function App() {
       : showJobs ? <main><JobsScreen onClose={() => setShowJobs(false)} /></main>
       : showOpen ? <main><OpenProposals onOpen={reopen} onClose={() => setShowOpen(false)} /></main>
       : editingMaterials ? <main><MaterialsEditor onClose={() => setEditingMaterials(false)} /></main>
+      : editingEducation ? <main><EducationEditor onClose={() => setEditingEducation(false)} /></main>
       : editingPrices ? <main><PriceEditor onClose={() => { setEditingPrices(false); loadPriceBook().then(setBook); }}
-          onMaterials={() => { setEditingPrices(false); setEditingMaterials(true); }} /></main> : <>
+          onMaterials={() => { setEditingPrices(false); setEditingMaterials(true); }} onEducation={() => { setEditingPrices(false); setEditingEducation(true); }} /></main> : <>
       <nav className="steps">
         {steps.map((s, i) => (
           <button key={s} className={s === shownStep ? 'step active' : 'step'} onClick={() => goStep(s)}>{i + 1}. {s}</button>

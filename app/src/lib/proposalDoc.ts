@@ -45,6 +45,7 @@ export type ProposalDoc = {
   customerLines: string[];               // name, address, phone/email
   date: string; blocks: DocBlock[];
   choice?: DocChoice;                    // only when there are 2+ packages
+  education?: string[];                  // educational content ids, attached after the last page (Nathan 2026-12-04)
 };
 
 export const INTERVAL: Record<string, string> = { month: 'per month', quarter: 'per quarter', year: 'per year', service: 'per service' };
@@ -221,6 +222,7 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
     ],
     date: now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
     blocks: b,
+    ...(input.work.education?.length ? { education: input.work.education.slice(0, 20) } : {}),
     ...(v.packages.length > 1 ? { choice: {
       packages: v.packages.map(p => ({ key: p.key, name: p.name, price: p.price, recurring: p.recurring })),
       discountPct: q.discountPct, downPct: v.down.pct, military: !!input.work.military,

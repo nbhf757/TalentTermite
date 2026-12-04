@@ -25,6 +25,7 @@ const json = (body: unknown, status = 200) =>
 
 type Doc = {
   brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string; choice?: Choice;
+  education?: string[];   // educational content attached after the last page (Nathan 2026-12-04)
   company: { legal: string; address: string; license: string; phone: string; email: string };
 };
 type Payload = {
@@ -398,6 +399,49 @@ function drawCrewMap(page: PDFPage, map: CrewMap, reg: PDFFont, bold: PDFFont, n
   }
 }
 
+/** Educational content the rep ticked (Nathan 2026-12-04): a cover page listing it, then each PDF's pages or each
+ *  picture on its own page. Never fails the proposal: anything that can't be read is left out. */
+async function withEducation(db: Db, pdfBytes: Uint8Array, brand: string, ids?: string[]): Promise<Uint8Array> {
+  const want = (ids ?? []).filter(x => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 20);
+  if (!want.length) return pdfBytes;
+  try {
+    const { data: rows } = await db.from('edu_content').select('id, title, source, file_path, kind').in('id', want).eq('active', true);
+    const items = want.map(id => (rows ?? []).find(r => r.id === id)).filter(Boolean) as { id: string; title: string; source: string; file_path: string; kind: string }[];
+    if (!items.length) return pdfBytes;
+    const pdf = await PDFDocument.load(pdfBytes);
+    const reg = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+    const W = 612, H = 792, M = 50, ink = rgb(0.17, 0.18, 0.2), muted = rgb(0.45, 0.45, 0.45);
+    const cover = pdf.addPage([W, H]);
+    let y = H - 80;
+    cover.drawText('Educational Resources', { x: M, y, size: 18, font: bold, color: ink }); y -= 22;
+    cover.drawText(clean(`Attached by ${brand} to explain the recommended work. Each comes from the source shown.`).slice(0, 110), { x: M, y, size: 9.5, font: reg, color: muted }); y -= 26;
+    const added: string[] = [];
+    for (const it of items) {
+      try {
+        const { data: blob } = await db.storage.from('education').download(it.file_path);
+        if (!blob) continue;
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (it.kind === 'pdf') {
+          const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+          const pages = await pdf.copyPages(src, src.getPageIndices().slice(0, 30));
+          pages.forEach(pg => pdf.addPage(pg));
+        } else {
+          const img = /\.png$/i.test(it.file_path) ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
+          const page = pdf.addPage([W, H]);
+          page.drawText(clean(it.title).slice(0, 80), { x: M, y: H - 60, size: 13, font: bold, color: ink });
+          if (it.source) page.drawText(clean(`Source: ${it.source}`).slice(0, 100), { x: M, y: H - 76, size: 9, font: reg, color: muted });
+          const bw = W - 2 * M, bh = H - 140, sc = Math.min(bw / img.width, bh / img.height, 1.5);
+          page.drawImage(img, { x: M + (bw - img.width * sc) / 2, y: H - 90 - img.height * sc, width: img.width * sc, height: img.height * sc });
+        }
+        added.push(`${clean(it.title)}${it.source ? ` (${clean(it.source)})` : ''}`);
+      } catch { /* unreadable file: leave it out */ }
+    }
+    if (!added.length) return pdfBytes;
+    for (const [i, t] of added.entries()) { cover.drawText(`${i + 1}. ${t}`.slice(0, 105), { x: M, y, size: 10.5, font: reg, color: ink }); y -= 16; }
+    return await pdf.save();
+  } catch { return pdfBytes; }
+}
+
 // ---------- FieldRoutes write-back ----------
 // Keys live only in Supabase secrets FR_SUBDOMAIN, FR_AUTH_KEY, FR_AUTH_TOKEN. Every call is logged to fr_sync_log.
 type Db = ReturnType<typeof createClient>;
@@ -677,7 +721,7 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
   try {
     const signedDoc = withPayment(keptDoc, method);
     const names = { customer: name, rep: repName };
-    const pdf = await renderPdf(signedDoc, r.number, { customer: sig, rep: null }, names, signedAt);
+    const pdf = await withEducation(db, await renderPdf(signedDoc, r.number, { customer: sig, rep: null }, names, signedAt), signedDoc.brand, signedDoc.education);
     const hash = await sha256(pdf), dir = `${r.number}`, up = store(db);
     await up(`${dir}/signed.pdf`, pdf, 'application/pdf');
     await up(`${dir}/sig-customer.png`, sig, 'image/png');
@@ -783,7 +827,7 @@ Deno.serve(async req => {
 
     // PDF
     const names = { customer: `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim(), rep: rep.full_name };
-    const pdf = await renderPdf(p.doc, number, sigs, names, signing ? p.signed_at : null);
+    const pdf = await withEducation(db, await renderPdf(p.doc, number, sigs, names, signing ? p.signed_at : null), p.doc.brand, p.doc.education);
     const hash = await sha256(pdf);
     const dir = `${number}`;
     const up = store(db);

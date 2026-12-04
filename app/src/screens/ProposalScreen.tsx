@@ -15,6 +15,7 @@ import { encapsulationIncludes, isEncapsulation } from '../lib/variants';
 import { FINANCING_QR } from '../lib/financingQr';
 import { LOGOS } from '../lib/logos';
 import { usePortalUrl } from '../lib/portal';
+import { suggestedEducation, useEducation } from '../lib/education';
 
 export type { PaymentMethod };
 export type SaveState =
@@ -35,7 +36,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
   comments: string; signoff: Signoff; onSignoff: (s: Signoff) => void; onRetry: () => void; onSaveUnsigned: (emailToSign?: boolean) => void;
   onWork: (w: Work) => void; plan?: CrewMap | null; drawingIssues?: string[];
 }) {
-  const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff } = proposalView({ book, totals, work });
+  const { lines, packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff } = proposalView({ book, totals, work });
   // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
   const canChoose = allPackages.length > 1;
   const isOut = (k: PackageKey) => declined.some(p => p.key === k);
@@ -45,6 +46,10 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
     onWork({ ...work, packaging: { ...pk, declined: cur.includes(k) ? cur.filter(x => x !== k) : [...cur, k] } });
   };
   const portal = usePortalUrl();
+  const edu = useEducation();
+  const eduSuggested = suggestedEducation(edu, lines.map(l => l.item.name));
+  const eduOn = new Set(work.education ?? []);
+  const toggleEdu = (id: string) => onWork({ ...work, education: eduOn.has(id) ? [...eduOn].filter(x => x !== id) : [...eduOn, id] });
   const blockers = [...drawingIssues, ...problems];
   if (!customerReady(customer)) blockers.unshift('Finish the customer details.');
   if (commentsMissing(answers)) blockers.push('Add a note under each inspection finding marked in orange.');
@@ -160,6 +165,19 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
         <h3>Terms and Conditions <span className="draft-tag">DRAFT wording, needs approval</span></h3>
         {terms.map(t => <p key={t.title} className="small"><strong>{t.title}.</strong> {t.text}</p>)}
       </section>
+
+      {edu.length > 0 && !signoff.signedAt && (
+        <section className="card prop-sec edu-pick">
+          <h3>Educational material</h3>
+          <p className="small muted">Tick what to attach at the end of the proposal. Suggested ones go with the work you recommended.</p>
+          {[...edu].sort((a, b) => Number(eduSuggested.has(b.id)) - Number(eduSuggested.has(a.id))).map(e => (
+            <label key={e.id} className="check">
+              <input type="checkbox" checked={eduOn.has(e.id)} onChange={() => toggleEdu(e.id)} />
+              <span><strong>{e.title}</strong>{e.source ? ` (${e.source})` : ''}{eduSuggested.has(e.id) && <span className="draft-tag">Suggested</span>}</span>
+            </label>
+          ))}
+        </section>
+      )}
 
       <section className="card prop-sec">
         <h3>Acceptance</h3>
