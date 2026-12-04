@@ -105,3 +105,16 @@ export function recurringSummary(items: { recurring_price: number | null; recurr
 
 /** A recurring charge after a percent off (military), to the cent. */
 export const recurringAfter = (price: number, offPct = 0) => r2(price * (1 - offPct / 100));
+
+/** Ongoing services only (Nathan 2026-12-04): the rep may set any initial and recurring price, no limits, e.g. to throw
+ *  service in on a larger job. Blank (null/undefined) keeps the price book. Other sections are never changed here. */
+export type PriceOverride = { initialPrice?: number | null; recurringPrice?: number | null };
+export function withOverride<T extends { section: string; initial_price: number | null; recurring_price?: number | null }>(item: T, o: PriceOverride): T {
+  if (item.section !== 'recurring') return item;
+  const ok = (n: number | null | undefined): n is number => n != null && Number.isFinite(n) && n >= 0;
+  return {
+    ...item,
+    ...(ok(o.initialPrice) ? { initial_price: r2(o.initialPrice) } : {}),
+    ...(ok(o.recurringPrice) ? { recurring_price: r2(o.recurringPrice) } : {}),
+  };
+}

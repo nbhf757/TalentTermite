@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react';
 import type { Totals } from '../lib/footprint';
 import type { BookItem, PriceBook } from '../lib/priceBook';
 import {
-  defaultQty, DISCOUNT_ABSOLUTE_MAX, downPayment, lineTotal, MILITARY_PCT, quote, recurringSummary,
+  defaultQty, DISCOUNT_ABSOLUTE_MAX, downPayment, lineTotal, MILITARY_PCT, quote, recurringSummary, withOverride, type PriceOverride,
 } from '../lib/pricing';
 import type { Suggestion } from '../lib/suggestions';
 import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, TOP_DOWN_SUBFLOOR, VARIANTS } from '../lib/variants';
 import { buildPackages, defaultPackaging, PACKAGE_DEFS, type PackageKey, type Packaging } from '../lib/packages';
 
-export type WorkLine = { key: string; itemId: string; qty: number | null; note?: string; variant?: string }; // qty null = follow the drawing
+export type WorkLine = { key: string; itemId: string; qty: number | null; note?: string; variant?: string } & PriceOverride; // qty null = follow the drawing
 export type Work = {
   lines: WorkLine[]; discountPct: number; approver: string; down: { amount?: number; pct?: number }; packaging?: Packaging; topDownAck?: boolean;
   military?: boolean;   // military discount: under 10% doesn't flag the manager
@@ -24,6 +24,7 @@ const GROUPS: { key: string; title: string; sections: BookItem['section'][] }[] 
 ];
 const APPROVERS = ['John Tessier', 'Ian Shiner', 'Nathan Bullock'];
 const INTERVAL: Record<string, string> = { month: '/mo', quarter: '/qtr', year: '/yr', service: '/service' };
+const EVERY: Record<string, string> = { month: 'Monthly', quarter: 'Quarterly', year: 'Yearly', service: 'Per service' };
 const $ = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
 export default function WorkScreen({ book, totals, suggestions, work, onChange }: {
@@ -34,8 +35,9 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
   const [picker, setPicker] = useState<Record<string, string>>({});
 
   const lines = work.lines.flatMap(l => {
-    const item = byId.get(l.itemId);
-    if (!item) return [];
+    const base = byId.get(l.itemId);
+    if (!base) return [];
+    const item = withOverride(base, l);
     const qty = l.qty ?? defaultQty(item, totals);
     return [{ ...l, item, qty, total: lineTotal({ item, qty }) }];
   });
@@ -97,12 +99,18 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
                   {l.item.name}
                   {l.item.rep_notes && <div className="muted small">{l.item.rep_notes}</div>}
                 </div>
-                {g.key === 'recurring' ? (
-                  <div className="line-qty muted small">
-                    {l.item.initial_price != null && <>Initial {$(l.item.initial_price)}<br /></>}
-                    {l.item.recurring_price != null && <>{$(l.item.recurring_price)}{INTERVAL[l.item.recurring_interval ?? ''] ?? ''}</>}
-                  </div>
-                ) : (
+                {g.key === 'recurring' ? (() => {
+                  const b = byId.get(l.itemId)!;
+                  return (
+                    <div className="line-qty small ongoing-prices">
+                      <label>Initial $<PriceInput value={l.initialPrice} book={b.initial_price ?? 0} onChange={v => patchLine(l.key, { initialPrice: v })} /></label>
+                      {b.recurring_price != null && (
+                        <label>{EVERY[b.recurring_interval ?? ''] ?? 'Recurring'} $
+                          <PriceInput value={l.recurringPrice} book={b.recurring_price} onChange={v => patchLine(l.key, { recurringPrice: v })} /></label>
+                      )}
+                    </div>
+                  );
+                })() : (
                   <label className="line-qty">{l.item.unit === 'lump' ? 'qty' : l.item.unit}
                     <QtyInput value={l.qty} onChange={qty => patchLine(l.key, { qty })} />
                   </label>
@@ -225,7 +233,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
 
 export function workIsSellable(work: Work, book: PriceBook, totals: Totals) {
   const byId = new Map(book.items.map(i => [i.id, i]));
-  const lines = work.lines.flatMap(l => { const item = byId.get(l.itemId); return item ? [{ item, qty: l.qty ?? defaultQty(item, totals) }] : []; });
+  const lines = work.lines.flatMap(l => { const b = byId.get(l.itemId); const item = b && withOverride(b, l); return item ? [{ item, qty: l.qty ?? defaultQty(item, totals) }] : []; });
   const q = quote(lines, work.discountPct, { military: work.military });
   const dp = downPayment(q.total, work.down, q.requiredDown);
   const problems: string[] = [];
@@ -251,5 +259,17 @@ function QtyInput({ value, onChange }: { value: number; onChange: (qty: number |
         if (t !== '' && Number.isFinite(n) && n > 0) onChange(n);
       }}
       onBlur={() => { if (text === '' || !(Number(text) > 0)) onChange(null); setText(null); }} />
+  );
+}
+
+/** Ongoing service price the rep can change freely (blank = price book). Shows the book price when changed. */
+function PriceInput({ value, book, onChange }: { value: number | null | undefined; book: number; onChange: (v: number | null) => void }) {
+  const [text, setText] = useState(value == null ? '' : String(value));
+  return (
+    <>
+      <input inputMode="decimal" style={{ width: 80 }} placeholder={String(book)} value={text}
+        onChange={e => { setText(e.target.value); const t = e.target.value.trim(), n = Number(t); onChange(t === '' || !Number.isFinite(n) || n < 0 ? null : n); }} />
+      {value != null && value !== book && <span className="muted"> (book {$(book)})</span>}
+    </>
   );
 }

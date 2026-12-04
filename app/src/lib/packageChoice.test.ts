@@ -62,3 +62,14 @@ describe('customer leaves whole packages out', () => {
     expect(buildProposalDoc(input(w)).choice).toBeUndefined();
   });
 });
+
+describe('ongoing service thrown in', () => {
+  it('rep price override flows to the total and the ongoing charge', () => {
+    const plus = items.find(i => i.name === 'Talent Plus')!;
+    const base = work();
+    const w: Work = { ...base, lines: [...base.lines, { key: 'tp', itemId: plus.id, qty: 1, initialPrice: 0, recurringPrice: 25 }] };
+    const v = proposalView({ book, totals, work: w });
+    expect(v.quote.total).toBe(6075);
+    expect(Object.values(v.ongoing)).toEqual([25]);
+  });
+});

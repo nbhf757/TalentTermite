@@ -2,7 +2,7 @@
 // The server renders these blocks into the PDF the customer receives, so the PDF says what the screen said.
 import type { Totals } from './footprint';
 import type { PriceBook } from './priceBook';
-import { DEPOSIT_PCT, DEPOSIT_THRESHOLD, MILITARY_PCT, defaultQty, downPayment, lineTotal, recurringAfter, recurringSummary } from './pricing';
+import { DEPOSIT_PCT, DEPOSIT_THRESHOLD, MILITARY_PCT, defaultQty, downPayment, lineTotal, recurringAfter, recurringSummary, withOverride } from './pricing';
 import type { Suggestion } from './suggestions';
 import { COMPANY, DRYING_WOOD_TERM, FINANCING, INTRO, NOTICES, TERMS_DRAFT, WARRANTY } from './terms';
 import { buildPackages, defaultPackaging } from './packages';
@@ -57,8 +57,8 @@ export type ProposalInput = {
 export function proposalView({ book, totals, work }: Pick<ProposalInput, 'book' | 'totals' | 'work'>) {
   const byId = new Map(book.items.map(i => [i.id, i]));
   const allLines = work.lines.flatMap(l => {
-    const item = byId.get(l.itemId); if (!item) return [];
-    const qty = l.qty ?? defaultQty(item, totals);
+    const book = byId.get(l.itemId); if (!book) return [];
+    const item = withOverride(book, l), qty = l.qty ?? defaultQty(item, totals);
     return [{ key: l.key, item, qty, variant: l.variant }];
   });
   const packaging = work.packaging ?? defaultPackaging();

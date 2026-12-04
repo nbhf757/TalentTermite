@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultQty, discountStatus, downPayment, lineTotal, MILITARY_PCT, quote, recurringAfter, recurringSummary, type PriceItem } from './pricing';
+import { defaultQty, discountStatus, downPayment, lineTotal, MILITARY_PCT, quote, recurringAfter, recurringSummary, withOverride, type PriceItem } from './pricing';
 
 const item = (p: Partial<PriceItem>): PriceItem => ({
   id: 'x', section: 'moisture', name: 'x', unit: 'sf', qty_source: 'manual',
@@ -82,5 +82,21 @@ describe('packagePriceText', () => {
     expect(packagePriceText({ price: 979, recurring: { month: 99 } })).toBe('$979.00 to start + $99.00 per month');
     expect(packagePriceText({ price: 0, recurring: { month: 99 } })).toBe('$99.00 per month');
     expect(packagePriceText({ price: 1200, recurring: {} })).toBe('$1,200.00');
+  });
+});
+
+describe('ongoing service price override', () => {
+  const svc = { ...item({ section: 'recurring', initial_price: 199 }), recurring_price: 55, recurring_interval: 'month' };
+  it('rep can set any initial and recurring price on ongoing services', () => {
+    const o = withOverride(svc, { initialPrice: 0, recurringPrice: 39.999 });
+    expect(o.initial_price).toBe(0);
+    expect(o.recurring_price).toBe(40);
+    expect(lineTotal({ item: o, qty: 1 })).toBe(0);
+    expect(withOverride(svc, { initialPrice: null }).initial_price).toBe(199);
+    expect(withOverride(svc, { recurringPrice: -5 }).recurring_price).toBe(55);
+  });
+  it('never changes other sections', () => {
+    const job = item({ section: 'moisture', initial_price: 10 });
+    expect(withOverride(job, { initialPrice: 0 })).toBe(job);
   });
 });
