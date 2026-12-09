@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newDraft, queueDraft, readQueue, statusText, unqueue, unseenCount } from './feedback';
+import { newDraft, queueDraft, readQueue, statusText, unqueue, unseenCount, type FeedbackRow } from './feedback';
 
 const mem = (limit = Infinity) => {
   const m = new Map<string, string>();
@@ -45,7 +45,7 @@ describe('feedback', () => {
   });
 
   it('counts shipped notes since the rep last looked', () => {
-    const rows = [
+    const rows: Pick<FeedbackRow, 'status' | 'shipped_at' | 'created_at'>[] = [
       { status: 'shipped', shipped_at: '2026-12-06T10:00:00Z', created_at: '2026-12-05T10:00:00Z' },
       { status: 'shipped', shipped_at: '2026-12-01T10:00:00Z', created_at: '2026-12-01T09:00:00Z' },
       { status: 'received', shipped_at: null, created_at: '2026-12-06T11:00:00Z' },
