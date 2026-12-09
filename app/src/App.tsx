@@ -25,6 +25,7 @@ import { buildWdiSubmission, reviseDraft, submitWdi, type SavedWdi } from './lib
 import WdiList from './screens/WdiList';
 import { MoistureScreen, NpmaScreen, WdiSetup } from './screens/WdiForms';
 import WdiReportScreen from './screens/WdiReportScreen';
+import FeedbackButton from './components/FeedbackButton';
 import './App.css';
 
 const STEPS = ['Customer', 'Drawing', 'Inspection', 'Work', 'Proposal'] as const;
@@ -208,9 +209,16 @@ export default function App() {
         </span>
       </header>
       <main><CloseoutScreen /></main>
+      <FeedbackButton screen="Close-out" proposalRef={null} />
     </div>
   );
 
+  // Which screen the rep is on and which proposal, sent with each feedback note.
+  const fbScreen = showWdis ? 'WDIs' : showCloseout ? 'Close-out' : showJobs ? 'Jobs' : showOpen ? 'Open proposals'
+    : editingMaterials ? 'Materials' : editingEducation ? 'Educational material' : editingPrices ? 'Prices'
+    : wdi.on ? `WDI: ${shownStep}` : shownStep;
+  const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
+    : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
   const hideAll = () => { setEditingPrices(false); setEditingMaterials(false); setShowOpen(false); setShowJobs(false); setShowCloseout(false); setShowWdis(false); };
   return (
     <div className="app">
@@ -260,6 +268,7 @@ export default function App() {
         )}
       </main>
       </>}
+      <FeedbackButton screen={fbScreen} proposalRef={fbProposal != null ? String(fbProposal) : null} showAuthor={isAdmin} />
     </div>
   );
 }
