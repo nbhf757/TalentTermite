@@ -1,5 +1,5 @@
 // My schedule (Nathan 2026-12-10): a rep's FieldRoutes appointments for the next week, read-only.
-// Reps' sales appointments are booked in FieldRoutes on the rep's own route, under their name (Nathan 2026-12-10).
+// Reps' sales appointments are booked in FieldRoutes on the rep's own route (route.assignedTech = the rep), per Nathan 2026-12-10.
 // Each login is matched once to its FieldRoutes employee by first and last name and stored in profiles.fr_employee_id;
 // admins can fix a match in the app (set_fr_employee). Nothing is ever written to FieldRoutes.
 // Request: POST { profile_id?: string, days?: number }      -> { person, appointments }
@@ -107,15 +107,18 @@ Deno.serve(async req => {
 
     const days = Math.min(14, Math.max(1, Number(body.days) || 7));
     const from = etDate(new Date()), to = etDate(new Date(Date.now() + (days - 1) * 86_400_000));
-    const d = await call('appointment/search', {
-      date: JSON.stringify({ operator: 'BETWEEN', value: [from, to] }),
-      employeeIDs: JSON.stringify([Number(emp)]),
-      includeData: '1',
-    });
-    // Keep only this person's appointments, in case FieldRoutes ignored the employee filter; drop cancelled ones (status below 0).
-    const mine = (a: Row) => [a.employeeID, a.servicedBy, a.assignedTech].some(v => s(v) === emp);
-    let appts = ((d.appointments ?? []) as Row[]).filter(a => Number(a.status ?? 0) >= 0);
-    if (appts.some(a => a.employeeID != null || a.servicedBy != null)) appts = appts.filter(mine);
+    // A rep's appointments are the ones on their own route (FieldRoutes route.assignedTech; checked 2026-12-10).
+    // FieldRoutes' employeeIDs filter matches whoever booked the appointment, so it is not used.
+    const range = JSON.stringify({ operator: 'BETWEEN', value: [from, to] });
+    const r = await call('route/search', { date: range, includeData: '1' });
+    const routeIds = new Set(((r.routes ?? []) as Row[]).filter(x => s(x.assignedTech) === emp).map(x => s(x.routeID)));
+    const d = routeIds.size
+      ? await call('appointment/search', { date: range, routeIDs: JSON.stringify([...routeIds].map(Number)), includeData: '1' })
+      : { appointments: [] };
+    // Keep only this person's appointments (in case the route filter was ignored); drop cancelled ones (status below 0).
+    let appts = ((d.appointments ?? []) as Row[])
+      .filter(a => routeIds.has(s(a.routeID)) || s(a.assignedTech) === emp)
+      .filter(a => Number(a.status ?? 0) >= 0);
     appts.sort((a, b) => `${s(a.date)} ${s(a.start)}`.localeCompare(`${s(b.date)} ${s(b.start)}`));
     appts = appts.slice(0, 60);
 
@@ -135,8 +138,9 @@ Deno.serve(async req => {
       person,
       appointments: appts.map(a => {
         const c = customers[s(a.customerID)] ?? {};
+        // FieldRoutes often sends end = start when an appointment has no length; show no end time then.
         return {
-          appointment_id: s(a.appointmentID), date: s(a.date), start: s(a.start), end: s(a.end), time_window: s(a.timeWindow),
+          appointment_id: s(a.appointmentID), date: s(a.date), start: s(a.start), end: s(a.end) > s(a.start) ? s(a.end) : '', time_window: s(a.timeWindow),
           status: Number(a.status ?? 0) === 1 ? 'completed' : 'pending',
           type: types[s(a.type)] || s(a.serviceType) || 'Appointment',
           notes: s(a.notes || a.appointmentNotes),
