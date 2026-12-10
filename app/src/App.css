@@ -324,3 +324,12 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .pw-video { display: flex; align-items: center; justify-content: center; height: 100%; padding: 8px; color: #fff; font-size: 14px; text-align: center; }
 .pw-big { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px; }
 .pw-big img, .pw-big video { max-width: 100%; max-height: calc(100vh - 140px); object-fit: contain; }
+.pw-item { margin: 2px 0 8px; }
+.pw-add { background: none; border: none; color: var(--green); padding: 4px 0; text-decoration: underline; cursor: pointer; }
+.pw-pick { margin: 4px 0 8px 0; }
+.pw-opt { position: relative; padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; width: 124px; text-align: center; cursor: pointer; }
+.pw-opt img, .pw-opt .pw-ph { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; display: block; }
+.pw-opt.on { border-color: var(--green); }
+.pw-tick { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 12px; background: rgba(255,255,255,.92); color: #222; font-weight: 700; line-height: 24px; }
+.pw-opt.on .pw-tick { background: var(--green); color: #fff; }
+.pw-cap { display: block; font-size: 11px; color: var(--muted); line-height: 1.2; padding: 2px; }

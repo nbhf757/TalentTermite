@@ -12,7 +12,7 @@ import { FINANCING_QR } from './financingQr';
 import type { CrewMap } from './crewMarks';
 import { BRANDS, type Brand, type Customer } from '../screens/CustomerScreen';
 import { LOGOS } from './logos';
-import { photosForItem, type DocPhoto, type Photo } from './pastWork';
+import { pickedForItem, type DocPhoto, type Photo } from './pastWork';
 
 export type PaymentMethod = '' | 'check_cash' | 'card' | 'finance_sac' | 'finance_5yr';
 export const METHOD_LABEL: Record<Exclude<PaymentMethod, ''>, string> = {
@@ -58,7 +58,7 @@ export type ProposalInput = {
   suggestions: Suggestion[]; comments: string; method: PaymentMethod;
   /** The drawing, shown after Recommended Solutions (Nathan 2026-12-04). */
   plan?: CrewMap | null;
-  /** Past-work photos synced from SharePoint (Nathan 2026-12-10): two go under each matching item. */
+  /** Past-work photos synced from SharePoint (Nathan 2026-12-10): the ones the rep picked go under their item. */
   photos?: Photo[];
 };
 
@@ -178,7 +178,6 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
   }
 
   b.push({ kind: 'h', text: 'Recommended Solutions' });
-  const usedPhotos = new Set<string>();
   for (const p of v.packages) {
     const pb: DocBlock[] = [];
     pb.push({ kind: 'sub', text: v.packaging.showPackagePrices ? `${p.name}  ${packagePriceText(p)}` : p.name });
@@ -187,8 +186,8 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
       const note = recurringNote(l.item, v.recurringOff);
       pb.push({ kind: 'li', text: p.scope[i] + (note ? ` (${note})` : '') });
       if (isEncapsulation(l.item.name)) pb.push({ kind: 'small', text: encapsulationIncludes(input.work.ventCount) });
-      const ph = input.photos?.length ? photosForItem(input.photos, l.item.name, usedPhotos, input.work.pastWorkOff) : null;
-      if (ph) pb.push({ kind: 'photo', text: ph.title, photos: ph.photos });
+      const ph = pickedForItem(input.photos ?? [], l.item.name, input.work.pastWorkPicks?.[l.key]);
+      if (ph.length) pb.push({ kind: 'photo', text: '', photos: ph });
     });
     if (p.warranties.length) pb.push({ kind: 'small', text: `Includes: ${p.warranties.join(' | ')}` });
     b.push(...pb.map(x => ({ ...x, pkg: p.key })));

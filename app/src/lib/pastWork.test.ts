@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captionOf, groupPhotos, matchGroups, photosForItem, pickFolder, type Photo } from './pastWork';
+import { captionOf, groupOptions, itemOptions, matchGroups, pickedForItem, pickFolder, type Photo } from './pastWork';
 
 const ph = (folder_key: Photo['folder_key'], n: number, kind: Photo['kind'] = 'image'): Photo =>
   ({ id: `${folder_key}${n}`, folder_key, name: `${n}.jpg`, kind, storage_path: `${folder_key}/${n}.jpg`, sp_modified: `2026-12-${String(n).padStart(2, '0')}` });
@@ -11,16 +11,15 @@ describe('past work photos', () => {
     expect(matchGroups(['Dehumidifier Maintenance', 'Talent Plus'])).toEqual([]);
   });
 
-  it('puts two photos under the first matching item, beams as before and after, skipping groups turned off', () => {
+  it('offers every photo of the matching folder, befores first, and only puts in what the rep picked', () => {
     const photos = [ph('encap', 1), ph('encap', 2), ph('encap', 3), ph('beam_before', 1), ph('beam_before', 2), ph('beam_after', 4), ph('videos', 6, 'video')];
-    expect(groupPhotos(photos, 'encap').map(p => p.path)).toEqual(['encap/3.jpg', 'encap/2.jpg']);
-    expect(groupPhotos(photos, 'beam').map(p => p.caption)).toEqual(['Before: 2', 'After: 4']);
-    const used = new Set<string>();
-    expect(photosForItem(photos, 'Full Encapsulation (with foam board insulation)', used)?.group).toBe('encap');
-    expect(photosForItem(photos, 'Encapsulation repair', used)).toBeNull(); // encap already shown
-    expect(photosForItem(photos, 'Push Pier', used)).toBeNull();           // no pier photos yet
-    expect(photosForItem(photos, 'Supplemental Beam (6x6x8)', used, ['beam'])).toBeNull();
-    expect(photosForItem(photos, 'Supplemental Beam (6x6x8)', used)?.photos).toHaveLength(2);
+    expect(groupOptions(photos, 'encap').map(p => p.path)).toEqual(['encap/3.jpg', 'encap/2.jpg', 'encap/1.jpg']);
+    expect(groupOptions(photos, 'beam').map(p => p.caption)).toEqual(['Before: 2', 'Before: 1', 'After: 4']);
+    expect(itemOptions(photos, 'Supplemental Beam (6x6x8)')?.photos).toHaveLength(3);
+    expect(itemOptions(photos, 'Push Pier')).toBeNull(); // no pier photos yet
+    expect(pickedForItem(photos, 'Full Encapsulation (with foam board insulation)', undefined)).toEqual([]); // none by default
+    expect(pickedForItem(photos, 'Full Encapsulation (with foam board insulation)', ['encap/1.jpg', 'gone/x1234.jpg', 'encap/3.jpg']).map(p => p.path))
+      .toEqual(['encap/3.jpg', 'encap/1.jpg']); // shown order, gone photos dropped
   });
 
   it('captions from file names and shows a before/after set from one job', () => {

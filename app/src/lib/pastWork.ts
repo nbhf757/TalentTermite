@@ -1,7 +1,8 @@
 // Past-work photos (Nathan 2026-12-10). The office drops photos into the SharePoint folders under
 // "03. Operations/Proposal Photos for Sales App"; the server copies them into the app every 15 minutes.
-// Each folder goes with a type of work. When that work is on a proposal, two of its photos go right under that item's
-// description (Nathan 2026-12-10; the rep can turn a folder off), and reps can flip through every folder on the iPad.
+// Each folder goes with a type of work. When that work is on a proposal, the rep can tap photos from its folder to put
+// them right under that item's description (Nathan 2026-12-10: optional, rep picks; none by default), and reps can
+// flip through every folder on the iPad.
 // Folder numbers are what count: "1 Good encapsulation" is folder 1 even if the words change.
 // Keep in step with supabase/functions/sync-past-work/index.ts (FOLDER_KEYS).
 import { useEffect, useState } from 'react';
@@ -66,14 +67,13 @@ export function pickFolder(list: Photo[], n: number): Photo[] {
 }
 
 export type DocPhoto = { path: string; caption: string };
-export const PHOTOS_PER_ITEM = 2;
+export const MAX_PICKS_PER_ITEM = 4;
 
-/** The photos for one group, as they go next to the work on the proposal: two per item; for beams one before and
- *  one after; for folders whose files are named before/after, a matching pair. */
-export function groupPhotos(photos: Photo[], group: string, n = PHOTOS_PER_ITEM): DocPhoto[] {
+/** Every photo the rep can choose from for one group, befores first (beams: the before folder, then the after folder). */
+export function groupOptions(photos: Photo[], group: string): DocPhoto[] {
   const folders = FOLDERS.filter(f => f.group === group);
   const pair = folders.length > 1;
-  return folders.flatMap(f => pickFolder(photos.filter(p => p.folder_key === f.key), pair ? Math.max(1, Math.floor(n / folders.length)) : n).map(p => {
+  return folders.flatMap(f => pickFolder(photos.filter(p => p.folder_key === f.key), 1000).map(p => {
     const c = captionOf(p.name);
     if (!pair) return { path: p.storage_path, caption: c };
     const tag = f.key.endsWith('before') ? 'Before' : 'After';
@@ -81,16 +81,21 @@ export function groupPhotos(photos: Photo[], group: string, n = PHOTOS_PER_ITEM)
   }));
 }
 
-/** Photos to show next to one quoted item (Nathan 2026-12-10: "pics next to the description"), or null. Each group
- *  shows once, at the first item it matches; groups the rep turned off are skipped. `used` collects shown groups.
+/** The photo group that goes with one quoted item, with every photo the rep can pick, or null.
  *  Stats and graphics (folder 9) stay in the viewer. */
-export function photosForItem(photos: Photo[], itemName: string, used: Set<string>, off: string[] = []): { group: string; title: string; photos: DocPhoto[] } | null {
-  const f = FOLDERS.find(x => x.match && x.group !== 'dehu_stats' && x.match.test(itemName) && !used.has(x.group) && !off.includes(x.group));
+export function itemOptions(photos: Photo[], itemName: string): { group: string; title: string; photos: DocPhoto[] } | null {
+  const f = FOLDERS.find(x => x.match && x.group !== 'dehu_stats' && x.match.test(itemName));
   if (!f) return null;
-  const ph = groupPhotos(photos, f.group);
-  if (!ph.length) return null;
-  used.add(f.group);
-  return { group: f.group, title: GROUP_LABEL[f.group] ?? f.group, photos: ph };
+  const ph = groupOptions(photos, f.group);
+  return ph.length ? { group: f.group, title: GROUP_LABEL[f.group] ?? f.group, photos: ph } : null;
+}
+
+/** Photos the rep picked for one item (Nathan 2026-12-10: optional, rep chooses which). None by default. Picks that
+ *  are no longer in SharePoint drop out; at most MAX_PICKS_PER_ITEM, in the order shown. */
+export function pickedForItem(photos: Photo[], itemName: string, picks: string[] | undefined): DocPhoto[] {
+  if (!picks?.length) return [];
+  const o = itemOptions(photos, itemName);
+  return o ? o.photos.filter(p => picks.includes(p.path)).slice(0, MAX_PICKS_PER_ITEM) : [];
 }
 
 const KEY = 'talent.pastwork.v1';

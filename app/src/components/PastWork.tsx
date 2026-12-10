@@ -1,37 +1,17 @@
-// Past-work photos on the Proposal step (Nathan 2026-12-10): the groups that match the work quoted, each with an
-// on/off checkbox (two photos go right under the matching item on the proposal), and a full-screen viewer of every folder (videos too)
-// for showing the homeowner on the iPad. The photos come from the SharePoint folders; nothing is uploaded here.
-import { useEffect, useMemo, useState } from 'react';
-import { FOLDERS, GROUP_LABEL, groupPhotos, photoUrls, type DocPhoto, type Photo } from '../lib/pastWork';
+// Past-work photos on the Proposal step (Nathan 2026-12-10): under each quoted item that has a matching SharePoint
+// folder, the rep taps "Add photos" and picks which ones go on the proposal (none by default). The picked photos show
+// under the item here and on the PDF. A card at the bottom opens a full-screen viewer of every folder (videos too)
+// for showing the homeowner on the iPad. Nothing is uploaded here.
+import { useEffect, useState } from 'react';
+import { FOLDERS, MAX_PICKS_PER_ITEM, photoUrls, type DocPhoto, type Photo } from '../lib/pastWork';
 
-export function PastWorkPick({ photos, groups, off, onToggle }: { photos: Photo[]; groups: string[]; off: string[]; onToggle: (g: string) => void }) {
-  const all = useMemo(() => groups.filter(g => g !== 'dehu_stats').map(g => ({ group: g, title: GROUP_LABEL[g] ?? g, photos: groupPhotos(photos, g) })).filter(g => g.photos.length), [photos, groups]);
-  const [urls, setUrls] = useState<Record<string, string>>({});
+export function PastWorkPick({ photos }: { photos: Photo[] }) {
   const [viewer, setViewer] = useState(false);
-  useEffect(() => { photoUrls(all.flatMap(g => g.photos.map(p => p.path))).then(setUrls); }, [all]);
   if (!photos.length) return null;
   return (
     <section className="card prop-sec">
-      <div className="row-between"><h3>Our past work</h3><button onClick={() => setViewer(true)}>Show photos</button></div>
-      {all.length ? <>
-        <p className="small muted">Two photos from jobs like this one go right under the matching work on the proposal. Untick any you don't want.</p>
-        {all.map(g => (
-          <div key={g.group} className="pw-group">
-            <label className="check">
-              <input type="checkbox" checked={!off.includes(g.group)} onChange={() => onToggle(g.group)} />
-              <span><strong>{g.title}</strong> ({g.photos.length} photo{g.photos.length > 1 ? 's' : ''})</span>
-            </label>
-            {!off.includes(g.group) && (
-              <div className="pw-thumbs">
-                {g.photos.map(p => (
-                  <figure key={p.path}>{urls[p.path] ? <img src={urls[p.path]} alt={p.caption || g.title} loading="lazy" /> : <div className="pw-ph" />}
-                    {p.caption && <figcaption>{p.caption}</figcaption>}</figure>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-      </> : <p className="small muted">No photos match the work on this proposal yet. Show photos has everything.</p>}
+      <div className="row-between"><h3>Photos from past jobs</h3><button onClick={() => setViewer(true)}>Show photos</button></div>
+      <p className="small muted">To put photos on this proposal, tap "Add photos" under an item above. None are included unless you pick them.</p>
       {viewer && <PastWorkViewer photos={photos} onClose={() => setViewer(false)} />}
     </section>
   );
@@ -74,18 +54,46 @@ export function PastWorkViewer({ photos, onClose }: { photos: Photo[]; onClose: 
   );
 }
 
-/** Two photos under a quoted item, as on the PDF. */
-export function ItemPhotos({ photos }: { photos: DocPhoto[] }) {
+/** Under one quoted item: the photos picked for it (as on the PDF) and, while editable, a picker of every photo in
+ *  its folder. Tap a thumbnail to add or remove it. */
+export function ItemPhotoPick({ options, picked, editable, onChange }: { options: DocPhoto[]; picked: string[]; editable: boolean; onChange: (paths: string[]) => void }) {
+  const [open, setOpen] = useState(false);
   const [urls, setUrls] = useState<Record<string, string>>({});
-  const key = photos.map(p => p.path).join('|');
+  const chosen = options.filter(p => picked.includes(p.path)).slice(0, MAX_PICKS_PER_ITEM);
+  const need = (open ? options : chosen).map(p => p.path).filter(x => !urls[x]);
+  const needKey = need.join('|');
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { photoUrls(photos.map(p => p.path)).then(setUrls); }, [key]);
+  useEffect(() => { if (need.length) photoUrls(need).then(u => setUrls(prev => ({ ...prev, ...u }))); }, [needKey]);
+  const toggle = (path: string) => onChange(picked.includes(path) ? picked.filter(x => x !== path)
+    : chosen.length >= MAX_PICKS_PER_ITEM ? picked : [...picked, path]);
+  if (!chosen.length && !editable) return null;
   return (
-    <div className="pw-thumbs pw-inline">
-      {photos.map(p => (
-        <figure key={p.path}>{urls[p.path] ? <img src={urls[p.path]} alt={p.caption} loading="lazy" /> : <div className="pw-ph" />}
-          {p.caption && <figcaption>{p.caption}</figcaption>}</figure>
-      ))}
+    <div className="pw-item">
+      {chosen.length > 0 && (
+        <div className="pw-thumbs pw-inline">
+          {chosen.map(p => (
+            <figure key={p.path}>{urls[p.path] ? <img src={urls[p.path]} alt={p.caption} loading="lazy" /> : <div className="pw-ph" />}
+              {p.caption && <figcaption>{p.caption}</figcaption>}</figure>
+          ))}
+        </div>
+      )}
+      {editable && <button type="button" className="link small pw-add" onClick={() => setOpen(!open)}>
+        {open ? 'Done picking photos' : chosen.length ? `Change photos (${chosen.length} of ${options.length})` : `Add photos (${options.length} from past jobs)`}</button>}
+      {editable && open && (
+        <div className="pw-thumbs pw-pick">
+          {options.map(p => {
+            const on = picked.includes(p.path);
+            return (
+              <button key={p.path} type="button" className={on ? 'pw-opt on' : 'pw-opt'} onClick={() => toggle(p.path)} aria-pressed={on}>
+                {urls[p.path] ? <img src={urls[p.path]} alt={p.caption} loading="lazy" /> : <div className="pw-ph" />}
+                <span className="pw-tick">{on ? '✓' : '+'}</span>
+                <span className="pw-cap">{p.caption}</span>
+              </button>
+            );
+          })}
+          <p className="small muted" style={{ width: '100%' }}>Up to {MAX_PICKS_PER_ITEM} photos per item.</p>
+        </div>
+      )}
     </div>
   );
 }

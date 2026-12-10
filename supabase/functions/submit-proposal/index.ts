@@ -150,21 +150,24 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
         y -= 4; break;
       }
       case 'photo': {
-        // Two past-work photos under the item they go with (Nathan 2026-12-10), side by side, caption under each.
-        const ps = cleanBlockPhotos(b.photos).filter(p => photos.has(p.path)).slice(0, 2);
+        // Past-work photos the rep picked for this item (Nathan 2026-12-10), two per row, caption under each.
+        const ps = cleanBlockPhotos(b.photos).filter(p => photos.has(p.path)).slice(0, 4);
         const imgs = [];
         for (const p of ps) { try { imgs.push({ img: p.path.endsWith('.png') ? await pdf.embedPng(photos.get(p.path)!) : await pdf.embedJpg(photos.get(p.path)!), caption: p.caption }); } catch { /* skip */ } }
         if (!imgs.length) break;
         const GAP = 10, cellW = (CW - 14 - GAP) / 2, cellH = Math.round(cellW * 0.62), x0 = M + 14;
-        ensure(cellH + 26); y -= 4;
-        for (const [j, it] of imgs.entries()) {
-          const s = Math.min(cellW / it.img.width, cellH / it.img.height), w = it.img.width * s, h = it.img.height * s, x = x0 + j * (cellW + GAP);
-          page.drawImage(it.img, { x: x + (cellW - w) / 2, y: y - cellH + (cellH - h) / 2, width: w, height: h });
-          let cap = clean(it.caption), sz = 8;
-          while (cap.length > 4 && reg.widthOfTextAtSize(cap, sz) > cellW) cap = cap.replace(/\.\.\.$/, '').slice(0, -1).trimEnd() + '...';
-          if (cap) page.drawText(cap, { x: x + cellW / 2 - reg.widthOfTextAtSize(cap, sz) / 2, y: y - cellH - 10, size: sz, font: reg, color: muted });
+        for (let i = 0; i < imgs.length; i += 2) {
+          ensure(cellH + 26); y -= 4;
+          for (const [j, it] of imgs.slice(i, i + 2).entries()) {
+            const s = Math.min(cellW / it.img.width, cellH / it.img.height), w = it.img.width * s, h = it.img.height * s, x = x0 + j * (cellW + GAP);
+            page.drawImage(it.img, { x: x + (cellW - w) / 2, y: y - cellH + (cellH - h) / 2, width: w, height: h });
+            let cap = clean(it.caption), sz = 8;
+            while (cap.length > 4 && reg.widthOfTextAtSize(cap, sz) > cellW) cap = cap.replace(/\.\.\.$/, '').slice(0, -1).trimEnd() + '...';
+            if (cap) page.drawText(cap, { x: x + cellW / 2 - reg.widthOfTextAtSize(cap, sz) / 2, y: y - cellH - 10, size: sz, font: reg, color: muted });
+          }
+          y -= cellH + 18;
         }
-        y -= cellH + 18; break;
+        break;
       }
       case 'p': para(b.text, 10); break;
       case 'small': para(b.text, 8.5, reg, muted); break;
