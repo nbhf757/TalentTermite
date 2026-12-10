@@ -39,13 +39,42 @@ export function matchGroups(itemNames: string[]): string[] {
 export type Photo = { id: string; folder_key: FolderKey; name: string; kind: 'image' | 'video'; storage_path: string; sp_modified: string | null };
 export const MAX_PER_FOLDER = 4;
 
-/** What goes in the proposal: per matched group (minus the ones the rep turned off), the newest photos of each folder. */
+/** Caption from the file name (the office names files): "Job 1 before - fungus on joist.jpg" -> "Before - fungus on joist". */
+export function captionOf(name: string): string {
+  const t = name.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/^job\s*\d+\s*/i, '').replace(/[_]+/g, ' ').trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : '';
+}
+const isBefore = (p: Photo) => /\bbefore\b/i.test(p.name);
+const isAfter = (p: Photo) => /\b(after|during)\b/i.test(p.name);
+const jobOf = (p: Photo) => p.name.match(/^job\s*(\d+)/i)?.[1] ?? '';
+const newest = (a: Photo, b: Photo) => (b.sp_modified ?? '').localeCompare(a.sp_modified ?? '') || a.name.localeCompare(b.name);
+
+/** Up to n photos from one folder. When the files are named before/after, show a before/after set (same job when the
+ *  names say "Job 1 ..."), befores first; otherwise the newest. */
+export function pickFolder(list: Photo[], n: number): Photo[] {
+  const imgs = list.filter(p => p.kind === 'image').sort(newest);
+  const bef = imgs.filter(isBefore), aft = imgs.filter(p => !isBefore(p) && isAfter(p));
+  if (!bef.length || !aft.length) return imgs.slice(0, n);
+  const half = Math.ceil(n / 2);
+  const score = (j: string) => Math.min(half, bef.filter(p => jobOf(p) === j).length) + Math.min(half, aft.filter(p => jobOf(p) === j).length);
+  const job = [...new Set(bef.map(jobOf))].filter(j => j && aft.some(p => jobOf(p) === j)).sort((x, y) => score(y) - score(x))[0];
+  const b = job ? bef.filter(p => jobOf(p) === job) : bef, a = job ? aft.filter(p => jobOf(p) === job) : aft;
+  const pick = [...b.slice(0, Math.max(half, n - a.length)), ...a].slice(0, n);
+  const byName = (x: Photo, y: Photo) => x.name.localeCompare(y.name);
+  return [...pick.filter(isBefore).sort(byName), ...pick.filter(p => !isBefore(p)).sort(byName)];
+}
+
+/** What goes in the proposal: per matched group (minus the ones the rep turned off), photos from each folder. */
 export function pastWorkForDoc(photos: Photo[], groups: string[], off: string[] = []) {
   return groups.filter(g => !off.includes(g)).map(g => {
     const folders = FOLDERS.filter(f => f.group === g);
-    const pick = (k: FolderKey) => photos.filter(p => p.folder_key === k && p.kind === 'image')
-      .sort((a, b) => (b.sp_modified ?? '').localeCompare(a.sp_modified ?? '')).slice(0, folders.length > 1 ? 2 : MAX_PER_FOLDER);
-    const items = folders.flatMap(f => pick(f.key).map(p => ({ path: p.storage_path, caption: folders.length > 1 ? (f.key.endsWith('before') ? 'Before' : 'After') : '' })));
+    const pair = folders.length > 1;
+    const items = folders.flatMap(f => pickFolder(photos.filter(p => p.folder_key === f.key), pair ? 2 : MAX_PER_FOLDER).map(p => {
+      const c = captionOf(p.name);
+      if (!pair) return { path: p.storage_path, caption: c };
+      const tag = f.key.endsWith('before') ? 'Before' : 'After';
+      return { path: p.storage_path, caption: /^(before|after)\b/i.test(c) ? c : `${tag}: ${c}` };
+    }));
     return { group: g, title: GROUP_LABEL[g] ?? g, photos: items };
   }).filter(x => x.photos.length);
 }

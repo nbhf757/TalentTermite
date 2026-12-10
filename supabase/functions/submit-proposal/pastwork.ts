@@ -16,7 +16,7 @@ export function cleanPastWork(raw: unknown): PastWork {
   return raw.slice(0, 7).map(g => ({
     group: clean(g?.group), title: clean(g?.title),
     photos: (Array.isArray(g?.photos) ? g.photos : []).filter((p: { path?: string }) => PATH.test(String(p?.path ?? ''))).slice(0, 4)
-      .map((p: { path: string; caption?: string }) => ({ path: p.path, caption: clean(p.caption ?? '').slice(0, 20) })),
+      .map((p: { path: string; caption?: string }) => ({ path: p.path, caption: clean(p.caption ?? '').slice(0, 70) })),
   })).filter(g => g.photos.length);
 }
 
@@ -53,7 +53,12 @@ export async function withPastWork(db: Db, pdfBytes: Uint8Array, brand: string, 
           const s = Math.min(cellW / it.img.width, cellH / it.img.height), w = it.img.width * s, h = it.img.height * s;
           const x = M + j * (cellW + GAP);
           page.drawImage(it.img, { x: x + (cellW - w) / 2, y: y - cellH + (cellH - h) / 2, width: w, height: h });
-          if (it.caption) page.drawText(it.caption, { x: x + cellW / 2 - bold.widthOfTextAtSize(it.caption, 9) / 2, y: y - cellH - 12, size: 9, font: bold, color: muted });
+          if (it.caption) {
+            let cap = it.caption, sz = 9;
+            while (reg.widthOfTextAtSize(cap, sz) > cellW && sz > 7) sz -= 0.5;
+            while (reg.widthOfTextAtSize(cap, sz) > cellW && cap.length > 4) cap = cap.replace(/\.\.\.$/, '').slice(0, -1).trimEnd() + '...';
+            page.drawText(cap, { x: x + cellW / 2 - reg.widthOfTextAtSize(cap, sz) / 2, y: y - cellH - 12, size: sz, font: reg, color: muted });
+          }
           added++;
         }
         y -= cellH + 20;
