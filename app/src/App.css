@@ -254,7 +254,8 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .step-foot { display: flex; gap: 10px; align-items: center; padding: 10px 120px 10px 0; margin-top: 16px; background: var(--bg); }
 .step-foot.pinned { position: sticky; bottom: var(--tabbar-h); border-top: 1px solid var(--line); z-index: 700; }
 .save-bar { bottom: var(--tabbar-h); }
-.fb-fab { bottom: calc(var(--tabbar-h) + 14px); }
+/* Sits above the "Powered by Netlify" badge in the bottom-right corner (Nathan 2026-12-10: the badge covered it). */
+.fb-fab { bottom: calc(var(--tabbar-h) + 64px); }
 @media (max-width: 700px) {
   :root { --tabbar-h: calc(60px + env(safe-area-inset-bottom)); }
   .wide-only { display: none; }
