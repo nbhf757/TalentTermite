@@ -26,6 +26,7 @@ export type SaveState =
   | { status: 'saved'; number: number; emailed: boolean; emailNote?: string; frNote?: string; frTasks?: number; frDoc?: boolean };
 export type Signoff = {
   method: PaymentMethod; customerSig: string | null; repSig: string | null; signedAt: string | null;
+  customerPrintName?: string; // who actually signed, printed under the signature (Nathan 2026-12-10 feedback)
   clientRef?: string; save?: SaveState;
   unsigned?: { status: 'sending'; email?: boolean } | { status: 'saved'; number: number; at: string; frNote?: string; frDoc?: boolean; emailedTo?: string; emailNote?: string } | { status: 'error'; note: string };
 };
@@ -64,6 +65,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
   // Emailing to sign later: everything but the payment choice, which the customer makes online.
   const emailBlock = !customer.email ? 'Add the customer\'s email to send it to them.' : blockers.find(b => b !== 'Choose a payment method.');
   const signed = !!signoff.signedAt;
+  const printName = signoff.customerPrintName ?? `${customer.first_name} ${customer.last_name}`.trim();
 
   return (
     <div className="screen proposal">
@@ -192,9 +194,12 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
         <h3>Acceptance</h3>
         {!canSign && <ul className="warn small">{blockers.map(b => <li key={b}>{b}</li>)}</ul>}
         {canSign && !signed && (<>
-          <SignaturePad label={`Customer: ${customer.first_name} ${customer.last_name}`} value={signoff.customerSig} onChange={v => set({ customerSig: v })} />
+          <label className="field" style={{ display: "block", marginBottom: 8 }}>Customer's printed name
+            <input value={printName} onChange={e => set({ customerPrintName: e.target.value })} autoComplete="off" placeholder="Name of the person signing" />
+          </label>
+          <SignaturePad label={`Customer: ${printName || 'sign here'}`} value={signoff.customerSig} onChange={v => set({ customerSig: v })} />
           <SignaturePad label="Talent representative" value={signoff.repSig} onChange={v => set({ repSig: v })} />
-          <button className="primary wide" disabled={!signoff.customerSig || !signoff.repSig} onClick={() => set({ signedAt: new Date().toISOString(), clientRef: signoff.clientRef ?? crypto.randomUUID(), save: { status: 'waiting' } })}>
+          <button className="primary wide" disabled={!signoff.customerSig || !signoff.repSig || printName.trim().length < 2} onClick={() => set({ customerPrintName: printName.trim(), signedAt: new Date().toISOString(), clientRef: signoff.clientRef ?? crypto.randomUUID(), save: { status: 'waiting' } })}>
             Accept and sign
           </button>
         </>)}

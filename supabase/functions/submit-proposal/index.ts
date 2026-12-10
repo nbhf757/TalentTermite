@@ -39,7 +39,7 @@ type Payload = {
   lines: Record<string, unknown>[]; drawings: Record<string, unknown>[];
   answers: { point_key: string; answer: string; notes: string | null }[];
   comments: string; top_down_ack: boolean; doc: Doc; app_draft?: Record<string, unknown> | null;
-  signatures?: { customer: string; rep: string } | null;
+  signatures?: { customer: string; rep: string; customer_name?: string } | null;
   email_to_sign?: boolean;
   crew_map?: unknown;
 };
@@ -199,15 +199,15 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
     y -= 4; page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.5, color: green }); y -= 10;
     const when = new Date(signedAt).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'long', timeStyle: 'short' }) + ' ET';
     const boxW = (CW - 20) / 2, boxH = 70, top = y;
-    for (const [i, [label, png, name]] of ([['Customer', sigs.customer, names.customer], ['Talent representative', sigs.rep, names.rep]] as const).entries()) {
+    for (const [i, [label, png, name]] of ([['Customer (printed name)', sigs.customer, names.customer], ['Talent representative', sigs.rep, names.rep]] as const).entries()) {
       const x = M + i * (boxW + 20);
       if (png) {
         const img = await pdf.embedPng(png); const scale = Math.min(boxW / img.width, boxH / img.height);
         page.drawImage(img, { x, y: top - boxH, width: img.width * scale, height: img.height * scale });
       } else page.drawText('Prepared and sent for e-signature', { x, y: top - boxH + 8, size: 9, font: reg, color: muted });
       page.drawLine({ start: { x, y: top - boxH - 4 }, end: { x: x + boxW, y: top - boxH - 4 }, thickness: 0.75, color: muted });
-      page.drawText(clean(`${label}: ${name}`), { x, y: top - boxH - 16, size: 9, font: bold, color: ink });
-      if (png || i === 0) page.drawText(clean(`Signed ${when}${!sigs.rep ? ' (online)' : ''}`), { x, y: top - boxH - 28, size: 8.5, font: reg, color: muted });
+      page.drawText(clean(`${label}: ${name}`), { x, y: top - boxH - 17, size: 10.5, font: bold, color: ink });
+      if (png || i === 0) page.drawText(clean(`Signed ${when}${!sigs.rep ? ' (online)' : ''}`), { x, y: top - boxH - 29, size: 8.5, font: reg, color: muted });
     }
     y = top - boxH - 40;
   }
@@ -871,7 +871,9 @@ Deno.serve(async req => {
     await db.from('inspection_header').insert({ proposal_id: id, technician_id: rep.id, inspected_on: now.slice(0, 10), comments: p.comments || null }).throwOnError();
 
     // PDF
-    const names = { customer: `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim(), rep: rep.full_name };
+    // Printed name of whoever signed (Nathan 2026-12-10: signatures can be hard to read); falls back to the customer record.
+    const printed = String(p.signatures?.customer_name ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    const names = { customer: (sigs && printed.length >= 2 ? printed : '') || `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim(), rep: rep.full_name };
     const pdf = await withEducation(db, await withPastWork(db, await renderPdf(p.doc, number, sigs, names, signing ? p.signed_at : null, await loadBlockPhotos(db, p.doc.blocks)), p.doc.brand, p.doc.pastWork), p.doc.brand, p.doc.education);
     const hash = await sha256(pdf);
     const dir = `${number}`;

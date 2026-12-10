@@ -168,7 +168,7 @@ export default function App() {
     try {
       const payload = buildSubmission({
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
-        clientRef: so.clientRef, sections, answers, customerSig: so.customerSig, repSig: so.repSig, signedAt: so.signedAt, photos,
+        clientRef: so.clientRef, sections, answers, customerSig: so.customerSig, repSig: so.repSig, signedAt: so.signedAt, customerPrintName: so.customerPrintName, photos,
       });
       const r = await submitProposal(payload);
       setSignoff({ ...so, save: { status: 'saved', number: r.number, emailed: r.emailed, emailNote: r.email_note, frNote: r.fr?.note, frTasks: r.fr?.task_ids?.length, frDoc: !!r.fr?.document_id } });

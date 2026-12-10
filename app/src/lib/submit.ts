@@ -16,6 +16,7 @@ export type SubmitResult = { proposal_id: string; number: number; status: 'sent'
 export type SubmitInput = ProposalInput & {
   clientRef: string; sections: Section[]; answers: Answers;
   customerSig: string | null; repSig: string | null; signedAt: string | null; // all null = save unsigned
+  customerPrintName?: string; // printed under the customer's signature
   photos?: Photo[]; // synced past-work photos (Nathan 2026-12-10)
 };
 
@@ -52,7 +53,7 @@ export function buildSubmission(i: SubmitInput) {
     doc: buildProposalDoc({ ...i, plan: proposalPlan(i.sections, sectionIsExtra), photos: i.photos ?? [] }, i.signedAt ? new Date(i.signedAt) : new Date()),
     // Everything needed to reopen this proposal later on any device (signatures are never included).
     app_draft: { v: 1, brand: i.brand, customer: i.customer, sections: i.sections, answers: i.answers, comments: i.comments, work: i.work },
-    signatures: i.signedAt && i.customerSig && i.repSig ? { customer: i.customerSig, rep: i.repSig } : null,
+    signatures: i.signedAt && i.customerSig && i.repSig ? { customer: i.customerSig, rep: i.repSig, ...(i.customerPrintName?.trim() ? { customer_name: i.customerPrintName.trim().slice(0, 80) } : {}) } : null,
   };
 }
 
