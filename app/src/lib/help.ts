@@ -1,0 +1,80 @@
+// In-app Help and What's new (Nathan 2026-12-10, borrowed from Heartwood Stringline).
+// Each section or topic can name roles, so people only read about what their login can use.
+// Any change people would notice adds an entry at the top of UPDATES, in the same commit.
+
+export type Role = 'admin' | 'manager' | 'office' | 'rep' | 'crew';
+export type HelpTopic = { title: string; text: string; roles?: Role[] };
+export type HelpSection = { title: string; roles?: Role[]; topics: HelpTopic[] };
+export type Update = { id: string; date: string; title: string; text: string; roles?: Role[] };
+
+const OFFICE: Role[] = ['admin', 'manager', 'office'];
+const STAFF: Role[] = ['admin', 'manager', 'office', 'rep'];
+
+export const HELP: HelpSection[] = [
+  { title: 'Getting started', roles: STAFF, topics: [
+    { title: 'The tabs', text: 'Schedule lists your FieldRoutes appointments. Proposal is the proposal you are working on (Customer, Drawing, Inspection, Work, Proposal). Open lists saved proposals that are not signed yet. The office also has Jobs, Close out and WDIs, and admins have Prices. On a phone the tabs are a bar at the bottom of the screen; on a computer they sit under the header.' },
+    { title: 'Next and Back', text: 'On each step of a proposal, Next and Back stay at the bottom of the screen, so you never scroll to find them. You can also tap a step at the top to jump to it. You cannot go past the Drawing until every crawl space has its door marked.' },
+    { title: 'Starting over', text: '+ New at the top clears the proposal on this device and starts a fresh one. If the current one was not saved to the office, the app asks first.' },
+    { title: 'No signal', text: 'The app keeps working with no signal once you have signed in. Prices and your schedule are kept on the device. A signed proposal waits on the phone and sends itself when signal comes back. Searching FieldRoutes needs signal.' },
+    { title: 'Search', text: 'Press 🔍 at the top, or Ctrl+K (Cmd+K on a Mac) or the / key on a computer. Type a customer name, address or proposal number to find a saved proposal or WDI, or a word to find a Help topic or a tab. Press Search FieldRoutes to look up a customer and start a proposal for them.' },
+    { title: 'This month so far', text: 'The strip at the top of Schedule and Open shows the proposals you wrote this month, how many sold, the dollars sold and your close rate (sold divided by written). Managers and the office also see the team total and each rep.' },
+  ]},
+  { title: 'My schedule', roles: STAFF, topics: [
+    { title: 'What shows', text: 'Your FieldRoutes appointments for the next 7 days, booked on your route under your name. Each shows the time, customer, address and appointment type. It loads when you open the tab; Refresh pulls the latest. The last list loaded stays on your phone, so it still shows in a crawl space.' },
+    { title: 'Start a proposal from an appointment', text: 'Tap Start proposal on an appointment. The app starts a new proposal with the customer\'s name, address, phone, email and FieldRoutes number filled in, so the signed copy lands on the right customer in FieldRoutes. If the proposal on your phone was not saved to the office yet, the app asks first.' },
+    { title: 'Nothing shows?', text: 'Your login is matched to your FieldRoutes employee by first and last name. If your name is spelled differently in FieldRoutes, ask an admin to fix the match under Who is who on the Schedule tab.' },
+    { title: 'Other people\'s schedules', roles: OFFICE, text: 'Pick a person at the top of the Schedule tab to see their appointments and start a proposal for one of them.' },
+    { title: 'Who is who', roles: ['admin'], text: 'Who is who on the Schedule tab lists every login with the FieldRoutes employee it is matched to. Type a FieldRoutes employee number to change a match, or clear it to match by name again.' },
+    { title: 'Changing an appointment', text: 'The schedule is read only. Book, move or cancel appointments in FieldRoutes as usual; the app shows the change the next time you refresh.' },
+  ]},
+  { title: 'Building a proposal', roles: STAFF, topics: [
+    { title: 'Customer', text: 'Search FieldRoutes by last name, phone or street address and tap the customer, or type a new one. Pick Talent Foundation Solutions or Talent Pest Control for the branding. Last name, address and a phone or email are needed.' },
+    { title: 'Drawing', text: 'Draw each crawl space or foundation section. The app works out linear feet of wall and interior square feet, and you can override them. Mark each crawl space door. You can add notes and text to the drawing; the customer sees it on the proposal.' },
+    { title: 'Inspection', text: 'Answer the 27-point inspection. Findings suggest work on the Work step. Add a note under each finding marked in orange.' },
+    { title: 'Work', text: 'Pick the work and quantities. Suggested items come from the inspection. Prices come from the price book.' },
+    { title: 'Proposal and signing', text: 'The customer sees packages with one total, not a price on every line. Pick the payment method and down payment (jobs over $4,000 need at least 25% down). Discounts over 5% flag your manager; 10% is the most. Then sign in person on the screen, Email to customer to sign later, or Save, not signed yet to finish later from Open.' },
+    { title: 'When the customer opens it', text: 'When you email a proposal to sign, you get an alert the first time the customer opens it. Open shows how many times it was opened.' },
+  ]},
+  { title: 'Open proposals', roles: STAFF, topics: [
+    { title: 'What is listed', text: 'Proposals saved but not signed yet, oldest first. Reps see their own; managers and the office see everyone\'s. Ones open more than 30 days are marked.' },
+    { title: 'Open to sign and Mark lost', text: 'Open to sign loads the proposal on your device so the customer can sign it. Mark lost takes it off the list with a reason.' },
+  ]},
+  { title: 'WDI inspections', roles: STAFF, topics: [
+    { title: 'Doing a WDI', text: 'On the Customer step, turn on WDI inspection and pick pre-listing or buyer side. Fill in the NPMA-33 and Moisture steps, then Report. Sending puts an email draft in office@ for a CSR to send and adds the PDFs to FieldRoutes.' },
+    { title: 'Correct and re-issue', roles: OFFICE, text: 'WDIs lists saved WDI reports. Correct and re-issue reopens one, and sending it again marks the PDFs Revised.' },
+  ]},
+  { title: 'Office', roles: OFFICE, topics: [
+    { title: 'Jobs', text: 'Sold and open proposals from the last 6 months. Enter the FieldRoutes ticket number on each sold job. Admins also see estimated cost and margin, and jobs that need a look.' },
+    { title: 'Close out', text: 'When a crew finishes a job, fill in days on site, hours, materials used and any extra work. Crew leads with their own login see only this screen.' },
+    { title: 'Prices', roles: ['admin'], text: 'Prices edits the price book, material costs and the educational material attached to proposals. Changes reach phones the next time they sign in with signal.' },
+  ]},
+  { title: 'Help and feedback', topics: [
+    { title: 'Leave feedback', text: 'Press Feedback at the bottom right of any screen, type or say what should change, and send. A picture of the screen goes with it. My notes shows what happened to each one.' },
+    { title: 'What\'s new', text: 'A list of changes pops up once after each update. See them all under Update history at the bottom of Help.' },
+  ]},
+];
+
+export const UPDATES: Update[] = [
+  { id: '2026-12-10', date: 'Dec 10, 2026', title: 'Schedule, search, Help and a new layout',
+    text: 'New Schedule tab with your FieldRoutes appointments: tap one to start a proposal for that customer. Tabs are now a bar at the bottom of a phone, and Next and Back stay at the bottom of each step. New 🔍 Search finds saved proposals, WDIs and FieldRoutes customers. New ? Help explains every screen, and This month so far shows your proposals, sales and close rate.' },
+];
+
+const can = (roles: Role[] | undefined, role: string) => !roles || roles.includes(role as Role);
+
+/** Help for this role, filtered by the search words (every word must appear in the topic title or text). */
+export function helpFor(role: string, q = ''): HelpSection[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return HELP.filter(s => can(s.roles, role)).map(s => ({
+    ...s,
+    topics: s.topics.filter(t => can(t.roles, role) && words.every(w => `${s.title} ${t.title} ${t.text}`.toLowerCase().includes(w))),
+  })).filter(s => s.topics.length > 0);
+}
+
+export const updatesFor = (role: string) => UPDATES.filter(u => can(u.roles, role));
+
+const SEEN = 'talent_whats_new_seen';
+/** Updates this role has not seen on this device, newest first. */
+export function unseenUpdates(role: string, seen = localStorage.getItem(SEEN)) {
+  return updatesFor(role).filter(u => !seen || u.id > seen);
+}
+export const markUpdatesSeen = () => { if (UPDATES[0]) localStorage.setItem(SEEN, UPDATES[0].id); };

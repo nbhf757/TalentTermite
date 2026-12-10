@@ -26,6 +26,13 @@ import WdiList from './screens/WdiList';
 import { MoistureScreen, NpmaScreen, WdiSetup } from './screens/WdiForms';
 import WdiReportScreen from './screens/WdiReportScreen';
 import FeedbackButton from './components/FeedbackButton';
+import ScheduleScreen from './screens/ScheduleScreen';
+import MonthStrip from './components/MonthStrip';
+import SearchPanel from './components/SearchPanel';
+import HelpPanel from './components/HelpPanel';
+import WhatsNew from './components/WhatsNew';
+import { splitForPhone, startView, tabsFor, type View } from './lib/nav';
+import type { Appointment } from './lib/schedule';
 import './App.css';
 
 const STEPS = ['Customer', 'Drawing', 'Inspection', 'Work', 'Proposal'] as const;
@@ -54,20 +61,30 @@ export default function App() {
   const [fullName, setFullName] = useState('');
   const session = useSession();
   const [isAdmin, setIsAdmin] = useState(false);
-  const [canSeeJobs, setCanSeeJobs] = useState(false);
-  const [showJobs, setShowJobs] = useState(false);
   const [role, setRole] = useState('');
-  const [showCloseout, setShowCloseout] = useState(false);
-  const [showWdis, setShowWdis] = useState(false);
-  const [editingPrices, setEditingPrices] = useState(false);
-  const [showOpen, setShowOpen] = useState(false);
-  const [editingMaterials, setEditingMaterials] = useState(false);
-  const [editingEducation, setEditingEducation] = useState(false);
+  // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
+  const [view, setViewRaw] = useState<View | null>(null);
+  const [sub, setSub] = useState<'materials' | 'education' | null>(null); // pages under Prices
+  const [panel, setPanel] = useState<{ kind: 'search' } | { kind: 'help'; q?: string } | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const setView = (v: View) => { setViewRaw(v); setSub(null); setMoreOpen(false); sessionStorage.setItem('talent_view', v); window.scrollTo(0, 0); };
   useEffect(() => {
-    if (!session || !supabase) { setIsAdmin(false); setCanSeeJobs(false); setRole(''); return; }
+    if (!session || !supabase) { setIsAdmin(false); setRole(''); return; }
     supabase.from('profiles').select('role, full_name').eq('id', session.user.id).maybeSingle()
-      .then(({ data }) => { setRole(data?.role ?? ''); setFullName(data?.full_name ?? ''); setIsAdmin(data?.role === 'admin'); setCanSeeJobs(['admin', 'manager', 'office'].includes(data?.role ?? '')); });
+      .then(({ data }) => {
+        const r = data?.role ?? '';
+        setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin');
+        setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view')));
+      });
   }, [session]);
+  // Search: Ctrl+K or Cmd+K, or / when not typing in a box.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing)) { e.preventDefault(); setPanel({ kind: 'search' }); }
+    };
+    window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
+  }, []);
 
   useEffect(() => {
     saveDraft<Draft>({ step, sections, answers, comments, work, brand, customer, signoff, wdi });
@@ -105,8 +122,14 @@ export default function App() {
       : unsent
       ? 'This proposal has NOT been saved to the office. Clearing it loses it. Start a new proposal anyway? (Use "Save, not signed yet" on the Proposal step to keep it.)'
       : 'Start a new proposal? The current one will be cleared from this device.')) return;
-    clearDraft(); load(freshDraft()); setShowJobs(false); setShowCloseout(false); setShowWdis(false);
+    clearDraft(); load(freshDraft()); setView('proposal');
   };
+  // Start a new proposal for a customer (from My schedule or a FieldRoutes search). Asks first if the current one is unsaved.
+  const startFor = (c: Customer, note?: string) => {
+    if ((wdiUnsent || unsent) && !window.confirm(`The proposal on this device has NOT been saved to the office. Start a new one for ${[c.first_name, c.last_name].filter(Boolean).join(' ') || 'this customer'} anyway? (Use "Save, not signed yet" on the Proposal step to keep it.)`)) return;
+    clearDraft(); load({ ...freshDraft(), customer: { ...emptyCustomer(), ...c }, comments: note ?? '' }); setView('proposal');
+  };
+  const startFromAppointment = (a: Appointment) => startFor(a.customer);
   // Reopen a saved, unsigned proposal so the customer can sign it. Saving or signing updates the same proposal.
   const reopen = (r: OpenRow) => {
     if (unsent && !window.confirm('The proposal on this device has NOT been saved to the office. Opening another one replaces it. Continue?')) return;
@@ -115,7 +138,7 @@ export default function App() {
       ...freshDraft(), ...d, step: 'Proposal', wdi: emptyWdi(),
       signoff: { ...emptySignoff(), clientRef: r.client_ref ?? undefined, unsigned: { status: 'saved', number: r.number, at: r.updated_at ?? r.sent_at ?? '' } },
     });
-    setShowOpen(false);
+    setView('proposal');
   };
   // Office: reopen a saved WDI to correct it and re-issue the reports.
   const revise = (r: SavedWdi) => {
@@ -125,7 +148,7 @@ export default function App() {
     const saved = r.app_draft as Partial<Draft> & { sections?: Draft['sections'] };
     load({ ...freshDraft(), ...(saved.sections ? { sections: saved.sections } : {}), step: 'Customer', customer: d.customer, answers: d.answers as Draft['answers'],
       comments: d.comments, ...(d.work ? { work: d.work } : {}), brand: 'talent_pest', wdi: d.wdi });
-    setShowWdis(false);
+    setView('proposal');
   };
   const [book, setBook] = useState<PriceBook>(emptyBook);
 
@@ -214,35 +237,57 @@ export default function App() {
   );
 
   // Which screen the rep is on and which proposal, sent with each feedback note.
-  const fbScreen = showWdis ? 'WDIs' : showCloseout ? 'Close-out' : showJobs ? 'Jobs' : showOpen ? 'Open proposals'
-    : editingMaterials ? 'Materials' : editingEducation ? 'Educational material' : editingPrices ? 'Prices'
+  const v: View = view ?? 'proposal';
+  const fbScreen = v === 'wdis' ? 'WDIs' : v === 'closeout' ? 'Close-out' : v === 'jobs' ? 'Jobs' : v === 'open' ? 'Open proposals'
+    : v === 'schedule' ? 'Schedule' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const hideAll = () => { setEditingPrices(false); setEditingMaterials(false); setShowOpen(false); setShowJobs(false); setShowCloseout(false); setShowWdis(false); };
+  const tabs = tabsFor(role);
+  const phone = splitForPhone(tabs);
+  const back = () => setView(role === 'rep' ? 'schedule' : 'proposal');
+  const si = steps.indexOf(shownStep);
+  const signOut = () => supabase!.auth.signOut();
   return (
     <div className="app">
       <header className="topbar">
         <span className="brand">Talent</span>
         <span className="sub">Inspection &amp; Proposal</span>
         <span className="top-actions">
-          <button className="top-btn" onClick={startNew}>New</button>
-          <button className="top-btn" onClick={() => { const v = !showOpen; hideAll(); setShowOpen(v); }}>Open</button>
-          {canSeeJobs && <button className="top-btn" onClick={() => { const v = !showJobs; hideAll(); setShowJobs(v); }}>Jobs</button>}
-          {canSeeJobs && <button className="top-btn" onClick={() => { const v = !showCloseout; hideAll(); setShowCloseout(v); }}>Close out</button>}
-          {canSeeJobs && <button className="top-btn" onClick={() => { const v = !showWdis; hideAll(); setShowWdis(v); }}>WDIs</button>}
-          {isAdmin && <button className="top-btn" onClick={() => { hideAll(); setEditingPrices(true); }}>Prices</button>}
-          <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
+          <button className="top-btn" onClick={() => setPanel({ kind: 'search' })} title="Search proposals, WDIs, customers and Help (Ctrl+K)" aria-label="Search">🔍<span className="wide-only"> Search</span></button>
+          <button className="top-btn" onClick={() => setPanel({ kind: 'help' })} aria-label="Help">?<span className="wide-only"> Help</span></button>
+          <button className="top-btn" onClick={startNew}>+ New</button>
+          <button className="top-btn wide-only" title={session.user.email} onClick={signOut}>Sign out</button>
         </span>
       </header>
-      {showWdis ? <main><WdiList onRevise={revise} onClose={() => setShowWdis(false)} /></main>
-      : showCloseout ? <main><CloseoutScreen onClose={() => setShowCloseout(false)} /></main>
-      : showJobs ? <main><JobsScreen onClose={() => setShowJobs(false)} /></main>
-      : showOpen ? <main><OpenProposals onOpen={reopen} onClose={() => setShowOpen(false)} /></main>
-      : editingMaterials ? <main><MaterialsEditor onClose={() => setEditingMaterials(false)} /></main>
-      : editingEducation ? <main><EducationEditor onClose={() => setEditingEducation(false)} /></main>
-      : editingPrices ? <main><PriceEditor onClose={() => { setEditingPrices(false); loadPriceBook().then(setBook); }}
-          onMaterials={() => { setEditingPrices(false); setEditingMaterials(true); }} onEducation={() => { setEditingPrices(false); setEditingEducation(true); }} /></main> : <>
+      <nav className="tabbar" aria-label="Main">
+        {tabs.map(t => (
+          <button key={t.view} className={`tabbar-btn${v === t.view ? ' active' : ''}${phone.more.some(m => m.view === t.view) ? ' in-more' : ''}`} onClick={() => setView(t.view)}>
+            <span className="tb-ic" aria-hidden="true">{t.icon}</span><span>{t.label}</span>
+          </button>
+        ))}
+        {phone.more.length > 0 && (
+          <button className={`tabbar-btn more-btn${phone.more.some(m => m.view === v) ? ' active' : ''}`} onClick={() => setMoreOpen(!moreOpen)}>
+            <span className="tb-ic" aria-hidden="true">☰</span><span>More</span>
+          </button>
+        )}
+      </nav>
+      {moreOpen && (
+        <div className="overlay" onClick={() => setMoreOpen(false)}>
+          <div className="sheet more-sheet" onClick={e => e.stopPropagation()}>
+            {phone.more.map(t => <button key={t.view} className="result" onClick={() => setView(t.view)}><strong>{t.icon} {t.label}</strong></button>)}
+          </div>
+        </div>
+      )}
+      {v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
+      : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
+      : v === 'closeout' ? <main><CloseoutScreen onClose={back} /></main>
+      : v === 'jobs' ? <main><JobsScreen onClose={back} /></main>
+      : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onClose={back} /></main>
+      : v === 'prices' && sub === 'materials' ? <main><MaterialsEditor onClose={() => setSub(null)} /></main>
+      : v === 'prices' && sub === 'education' ? <main><EducationEditor onClose={() => setSub(null)} /></main>
+      : v === 'prices' ? <main><PriceEditor onClose={() => { loadPriceBook().then(setBook); back(); }}
+          onMaterials={() => setSub('materials')} onEducation={() => setSub('education')} /></main> : <>
       <nav className="steps">
         {steps.map((s, i) => (
           <button key={s} className={s === shownStep ? 'step active' : 'step'} onClick={() => goStep(s)}>{i + 1}. {s}</button>
@@ -266,8 +311,16 @@ export default function App() {
           <ProposalScreen plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
             comments={comments} signoff={signoff} onSignoff={setSignoff} onRetry={trySend} onSaveUnsigned={saveUnsigned} onWork={setWork} />
         )}
+        <div className={si < steps.length - 1 ? 'step-foot pinned' : 'step-foot'}>
+          <button disabled={si <= 0} onClick={() => goStep(steps[si - 1])}>Back</button>
+          {si < steps.length - 1 && <button className="primary" onClick={() => goStep(steps[si + 1])}>Next: {steps[si + 1]}</button>}
+        </div>
       </main>
       </>}
+      {panel?.kind === 'search' && <SearchPanel role={role} onClose={() => setPanel(null)} onTab={setView}
+        onHelp={q => setPanel({ kind: 'help', q })} onReopen={reopen} onRevise={revise} onCustomer={c => startFor(c)} />}
+      {panel?.kind === 'help' && <HelpPanel role={role} email={session.user.email ?? ''} start={panel.q} onClose={() => setPanel(null)} onSignOut={signOut} />}
+      {role && <WhatsNew role={role} />}
       <FeedbackButton screen={fbScreen} proposalRef={fbProposal != null ? String(fbProposal) : null} showAuthor={isAdmin} />
     </div>
   );
