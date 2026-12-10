@@ -15,7 +15,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm
 import { buildBom, type Bom, type Recipe } from './bom.ts';
 import { signedEmail, viewEmail } from './notify.ts';
 import { cleanMap, cleanPlan, fitter, gridStep, labelAt, rgbOf, textLines, wallLabels, type CrewMap } from './crewmap.ts';
-import { withPastWork } from './pastwork.ts';
+import { cleanBlockPhotos, loadBlockPhotos, withPastWork } from './pastwork.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -27,7 +27,7 @@ const json = (body: unknown, status = 200) =>
 type Doc = {
   brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string; choice?: Choice;
   education?: string[];   // educational content attached after the last page (Nathan 2026-12-04)
-  pastWork?: unknown;     // "Our past work" photo pages, before the educational material (Nathan 2026-12-10)
+  pastWork?: unknown;     // old "Our past work" section; photos now go under each item as 'photo' blocks (Nathan 2026-12-10)
   company: { legal: string; address: string; license: string; phone: string; email: string };
 };
 type Payload = {
@@ -70,7 +70,7 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
 }
 
 async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array; rep: Uint8Array | null } | null,
-  names: { customer: string; rep: string }, signedAt: string | null) {
+  names: { customer: string; rep: string }, signedAt: string | null, photos: Map<string, Uint8Array> = new Map()) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`${doc.brand} proposal #${number}`); pdf.setAuthor(doc.company.legal);
   const reg = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -148,6 +148,23 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
         y -= h + 8;
         for (const l of legendLines(map, false)) para(l.text, 9, l.bold ? bold : reg, ink, 4, 0);
         y -= 4; break;
+      }
+      case 'photo': {
+        // Two past-work photos under the item they go with (Nathan 2026-12-10), side by side, caption under each.
+        const ps = cleanBlockPhotos(b.photos).filter(p => photos.has(p.path)).slice(0, 2);
+        const imgs = [];
+        for (const p of ps) { try { imgs.push({ img: p.path.endsWith('.png') ? await pdf.embedPng(photos.get(p.path)!) : await pdf.embedJpg(photos.get(p.path)!), caption: p.caption }); } catch { /* skip */ } }
+        if (!imgs.length) break;
+        const GAP = 10, cellW = (CW - 14 - GAP) / 2, cellH = Math.round(cellW * 0.62), x0 = M + 14;
+        ensure(cellH + 26); y -= 4;
+        for (const [j, it] of imgs.entries()) {
+          const s = Math.min(cellW / it.img.width, cellH / it.img.height), w = it.img.width * s, h = it.img.height * s, x = x0 + j * (cellW + GAP);
+          page.drawImage(it.img, { x: x + (cellW - w) / 2, y: y - cellH + (cellH - h) / 2, width: w, height: h });
+          let cap = clean(it.caption), sz = 8;
+          while (cap.length > 4 && reg.widthOfTextAtSize(cap, sz) > cellW) cap = cap.replace(/\.\.\.$/, '').slice(0, -1).trimEnd() + '...';
+          if (cap) page.drawText(cap, { x: x + cellW / 2 - reg.widthOfTextAtSize(cap, sz) / 2, y: y - cellH - 10, size: sz, font: reg, color: muted });
+        }
+        y -= cellH + 18; break;
       }
       case 'p': para(b.text, 10); break;
       case 'small': para(b.text, 8.5, reg, muted); break;
@@ -746,7 +763,7 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
   try {
     const signedDoc = withPayment(keptDoc, method);
     const names = { customer: name, rep: repName };
-    const pdf = await withEducation(db, await withPastWork(db, await renderPdf(signedDoc, r.number, { customer: sig, rep: null }, names, signedAt), signedDoc.brand, signedDoc.pastWork), signedDoc.brand, signedDoc.education);
+    const pdf = await withEducation(db, await withPastWork(db, await renderPdf(signedDoc, r.number, { customer: sig, rep: null }, names, signedAt, await loadBlockPhotos(db, signedDoc.blocks)), signedDoc.brand, signedDoc.pastWork), signedDoc.brand, signedDoc.education);
     const hash = await sha256(pdf), dir = `${r.number}`, up = store(db);
     await up(`${dir}/signed.pdf`, pdf, 'application/pdf');
     await up(`${dir}/sig-customer.png`, sig, 'image/png');
@@ -852,7 +869,7 @@ Deno.serve(async req => {
 
     // PDF
     const names = { customer: `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim(), rep: rep.full_name };
-    const pdf = await withEducation(db, await withPastWork(db, await renderPdf(p.doc, number, sigs, names, signing ? p.signed_at : null), p.doc.brand, p.doc.pastWork), p.doc.brand, p.doc.education);
+    const pdf = await withEducation(db, await withPastWork(db, await renderPdf(p.doc, number, sigs, names, signing ? p.signed_at : null, await loadBlockPhotos(db, p.doc.blocks)), p.doc.brand, p.doc.pastWork), p.doc.brand, p.doc.education);
     const hash = await sha256(pdf);
     const dir = `${number}`;
     const up = store(db);

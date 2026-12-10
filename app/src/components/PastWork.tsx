@@ -1,11 +1,11 @@
 // Past-work photos on the Proposal step (Nathan 2026-12-10): the groups that match the work quoted, each with an
-// on/off checkbox for the proposal's "Our past work" page, and a full-screen viewer of every folder (videos too)
+// on/off checkbox (two photos go right under the matching item on the proposal), and a full-screen viewer of every folder (videos too)
 // for showing the homeowner on the iPad. The photos come from the SharePoint folders; nothing is uploaded here.
 import { useEffect, useMemo, useState } from 'react';
-import { FOLDERS, pastWorkForDoc, photoUrls, type Photo } from '../lib/pastWork';
+import { FOLDERS, GROUP_LABEL, groupPhotos, photoUrls, type DocPhoto, type Photo } from '../lib/pastWork';
 
 export function PastWorkPick({ photos, groups, off, onToggle }: { photos: Photo[]; groups: string[]; off: string[]; onToggle: (g: string) => void }) {
-  const all = useMemo(() => pastWorkForDoc(photos, groups), [photos, groups]);
+  const all = useMemo(() => groups.filter(g => g !== 'dehu_stats').map(g => ({ group: g, title: GROUP_LABEL[g] ?? g, photos: groupPhotos(photos, g) })).filter(g => g.photos.length), [photos, groups]);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [viewer, setViewer] = useState(false);
   useEffect(() => { photoUrls(all.flatMap(g => g.photos.map(p => p.path))).then(setUrls); }, [all]);
@@ -14,7 +14,7 @@ export function PastWorkPick({ photos, groups, off, onToggle }: { photos: Photo[
     <section className="card prop-sec">
       <div className="row-between"><h3>Our past work</h3><button onClick={() => setViewer(true)}>Show photos</button></div>
       {all.length ? <>
-        <p className="small muted">Photos from jobs like this one go on a page at the end of the proposal. Untick any you don't want.</p>
+        <p className="small muted">Two photos from jobs like this one go right under the matching work on the proposal. Untick any you don't want.</p>
         {all.map(g => (
           <div key={g.group} className="pw-group">
             <label className="check">
@@ -70,6 +70,22 @@ export function PastWorkViewer({ photos, onClose }: { photos: Photo[]; onClose: 
           {!shown.length && <p className="small muted">No photos in this folder yet.</p>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Two photos under a quoted item, as on the PDF. */
+export function ItemPhotos({ photos }: { photos: DocPhoto[] }) {
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const key = photos.map(p => p.path).join('|');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { photoUrls(photos.map(p => p.path)).then(setUrls); }, [key]);
+  return (
+    <div className="pw-thumbs pw-inline">
+      {photos.map(p => (
+        <figure key={p.path}>{urls[p.path] ? <img src={urls[p.path]} alt={p.caption} loading="lazy" /> : <div className="pw-ph" />}
+          {p.caption && <figcaption>{p.caption}</figcaption>}</figure>
+      ))}
     </div>
   );
 }

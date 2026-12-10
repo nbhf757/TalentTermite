@@ -1,7 +1,7 @@
 // Past-work photos (Nathan 2026-12-10). The office drops photos into the SharePoint folders under
 // "03. Operations/Proposal Photos for Sales App"; the server copies them into the app every 15 minutes.
-// Each folder goes with a type of work. When that work is on a proposal, its photos go on an "Our past work" page
-// (the rep can turn a folder off), and reps can flip through every folder on the iPad.
+// Each folder goes with a type of work. When that work is on a proposal, two of its photos go right under that item's
+// description (Nathan 2026-12-10; the rep can turn a folder off), and reps can flip through every folder on the iPad.
 // Folder numbers are what count: "1 Good encapsulation" is folder 1 even if the words change.
 // Keep in step with supabase/functions/sync-past-work/index.ts (FOLDER_KEYS).
 import { useEffect, useState } from 'react';
@@ -53,7 +53,8 @@ const newest = (a: Photo, b: Photo) => (b.sp_modified ?? '').localeCompare(a.sp_
  *  names say "Job 1 ..."), befores first; otherwise the newest. */
 export function pickFolder(list: Photo[], n: number): Photo[] {
   const imgs = list.filter(p => p.kind === 'image').sort(newest);
-  const bef = imgs.filter(isBefore), aft = imgs.filter(p => !isBefore(p) && isAfter(p));
+  // "After" = named after/during first, then anything not marked before (e.g. "Steel posts under new beam").
+  const bef = imgs.filter(isBefore), aft = [...imgs.filter(p => !isBefore(p) && isAfter(p)), ...imgs.filter(p => !isBefore(p) && !isAfter(p))];
   if (!bef.length || !aft.length) return imgs.slice(0, n);
   const half = Math.ceil(n / 2);
   const score = (j: string) => Math.min(half, bef.filter(p => jobOf(p) === j).length) + Math.min(half, aft.filter(p => jobOf(p) === j).length);
@@ -64,21 +65,33 @@ export function pickFolder(list: Photo[], n: number): Photo[] {
   return [...pick.filter(isBefore).sort(byName), ...pick.filter(p => !isBefore(p)).sort(byName)];
 }
 
-/** What goes in the proposal: per matched group (minus the ones the rep turned off), photos from each folder. */
-export function pastWorkForDoc(photos: Photo[], groups: string[], off: string[] = []) {
-  return groups.filter(g => !off.includes(g)).map(g => {
-    const folders = FOLDERS.filter(f => f.group === g);
-    const pair = folders.length > 1;
-    const items = folders.flatMap(f => pickFolder(photos.filter(p => p.folder_key === f.key), pair ? 2 : MAX_PER_FOLDER).map(p => {
-      const c = captionOf(p.name);
-      if (!pair) return { path: p.storage_path, caption: c };
-      const tag = f.key.endsWith('before') ? 'Before' : 'After';
-      return { path: p.storage_path, caption: /^(before|after)\b/i.test(c) ? c : `${tag}: ${c}` };
-    }));
-    return { group: g, title: GROUP_LABEL[g] ?? g, photos: items };
-  }).filter(x => x.photos.length);
+export type DocPhoto = { path: string; caption: string };
+export const PHOTOS_PER_ITEM = 2;
+
+/** The photos for one group, as they go next to the work on the proposal: two per item; for beams one before and
+ *  one after; for folders whose files are named before/after, a matching pair. */
+export function groupPhotos(photos: Photo[], group: string, n = PHOTOS_PER_ITEM): DocPhoto[] {
+  const folders = FOLDERS.filter(f => f.group === group);
+  const pair = folders.length > 1;
+  return folders.flatMap(f => pickFolder(photos.filter(p => p.folder_key === f.key), pair ? Math.max(1, Math.floor(n / folders.length)) : n).map(p => {
+    const c = captionOf(p.name);
+    if (!pair) return { path: p.storage_path, caption: c };
+    const tag = f.key.endsWith('before') ? 'Before' : 'After';
+    return { path: p.storage_path, caption: /^(before|after)\b/i.test(c) ? c : `${tag}: ${c}` };
+  }));
 }
-export type PastWorkDoc = ReturnType<typeof pastWorkForDoc>;
+
+/** Photos to show next to one quoted item (Nathan 2026-12-10: "pics next to the description"), or null. Each group
+ *  shows once, at the first item it matches; groups the rep turned off are skipped. `used` collects shown groups.
+ *  Stats and graphics (folder 9) stay in the viewer. */
+export function photosForItem(photos: Photo[], itemName: string, used: Set<string>, off: string[] = []): { group: string; title: string; photos: DocPhoto[] } | null {
+  const f = FOLDERS.find(x => x.match && x.group !== 'dehu_stats' && x.match.test(itemName) && !used.has(x.group) && !off.includes(x.group));
+  if (!f) return null;
+  const ph = groupPhotos(photos, f.group);
+  if (!ph.length) return null;
+  used.add(f.group);
+  return { group: f.group, title: GROUP_LABEL[f.group] ?? f.group, photos: ph };
+}
 
 const KEY = 'talent.pastwork.v1';
 const cached = (): Photo[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') as Photo[]; } catch { return []; } };

@@ -12,7 +12,7 @@ import { FINANCING_QR } from './financingQr';
 import type { CrewMap } from './crewMarks';
 import { BRANDS, type Brand, type Customer } from '../screens/CustomerScreen';
 import { LOGOS } from './logos';
-import type { PastWorkDoc } from './pastWork';
+import { photosForItem, type DocPhoto, type Photo } from './pastWork';
 
 export type PaymentMethod = '' | 'check_cash' | 'card' | 'finance_sac' | 'finance_5yr';
 export const METHOD_LABEL: Record<Exclude<PaymentMethod, ''>, string> = {
@@ -29,6 +29,7 @@ export type DocBlock = (
   | { kind: 'row'; text: string; right: string; bold?: boolean }
   | { kind: 'qr'; text: string; png: string }    // base64 PNG with a caption
   | { kind: 'plan'; text: string; map: CrewMap } // the foundation drawing with the rep's marks
+  | { kind: 'photo'; text: string; photos: DocPhoto[] } // past-work photos under the item they go with (Nathan 2026-12-10)
 ) & {
   pkg?: string;                          // belongs to this package (customer can leave whole packages out)
   tag?: 'total' | 'declined';            // price summary rows / the "not included" note, rebuilt when packages are left out
@@ -47,7 +48,6 @@ export type ProposalDoc = {
   date: string; blocks: DocBlock[];
   choice?: DocChoice;                    // only when there are 2+ packages
   education?: string[];                  // educational content ids, attached after the last page (Nathan 2026-12-04)
-  pastWork?: PastWorkDoc;                // "Our past work" photo pages from the SharePoint folders (Nathan 2026-12-10)
 };
 
 export const INTERVAL: Record<string, string> = { month: 'per month', quarter: 'per quarter', year: 'per year', service: 'per service' };
@@ -58,8 +58,8 @@ export type ProposalInput = {
   suggestions: Suggestion[]; comments: string; method: PaymentMethod;
   /** The drawing, shown after Recommended Solutions (Nathan 2026-12-04). */
   plan?: CrewMap | null;
-  /** Past-work photos for the work quoted (Nathan 2026-12-10), already matched and picked. */
-  pastWork?: PastWorkDoc;
+  /** Past-work photos synced from SharePoint (Nathan 2026-12-10): two go under each matching item. */
+  photos?: Photo[];
 };
 
 /** Everything the screen and the PDF both need. */
@@ -178,6 +178,7 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
   }
 
   b.push({ kind: 'h', text: 'Recommended Solutions' });
+  const usedPhotos = new Set<string>();
   for (const p of v.packages) {
     const pb: DocBlock[] = [];
     pb.push({ kind: 'sub', text: v.packaging.showPackagePrices ? `${p.name}  ${packagePriceText(p)}` : p.name });
@@ -186,6 +187,8 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
       const note = recurringNote(l.item, v.recurringOff);
       pb.push({ kind: 'li', text: p.scope[i] + (note ? ` (${note})` : '') });
       if (isEncapsulation(l.item.name)) pb.push({ kind: 'small', text: encapsulationIncludes(input.work.ventCount) });
+      const ph = input.photos?.length ? photosForItem(input.photos, l.item.name, usedPhotos, input.work.pastWorkOff) : null;
+      if (ph) pb.push({ kind: 'photo', text: ph.title, photos: ph.photos });
     });
     if (p.warranties.length) pb.push({ kind: 'small', text: `Includes: ${p.warranties.join(' | ')}` });
     b.push(...pb.map(x => ({ ...x, pkg: p.key })));
@@ -227,7 +230,6 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
     date: now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
     blocks: b,
     ...(input.work.education?.length ? { education: input.work.education.slice(0, 20) } : {}),
-    ...(input.pastWork?.length ? { pastWork: input.pastWork } : {}),
     ...(v.packages.length > 1 ? { choice: {
       packages: v.packages.map(p => ({ key: p.key, name: p.name, price: p.price, recurring: p.recurring })),
       discountPct: q.discountPct, downPct: v.down.pct, military: !!input.work.military,

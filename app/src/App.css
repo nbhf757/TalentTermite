@@ -309,6 +309,9 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .pw-thumbs figure { margin: 0; width: 120px; }
 .pw-thumbs img, .pw-ph { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: #eef0f2; display: block; }
 .pw-thumbs figcaption { font-size: 12px; color: var(--muted); text-align: center; }
+.pw-inline { margin: 8px 0 6px 0; }
+.pw-inline figure { width: 200px; }
+.pw-inline img, .pw-inline .pw-ph { width: 200px; height: 150px; }
 .pw-overlay { position: fixed; inset: 0; z-index: 1100; background: #111; color: #fff; display: flex; flex-direction: column; }
 .pw-top { display: flex; align-items: flex-start; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 10px 8px; background: #1c1f22; }
 .pw-tabs { display: flex; gap: 6px; overflow-x: auto; flex: 1; }

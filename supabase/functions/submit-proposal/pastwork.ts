@@ -1,6 +1,7 @@
-// "Our Past Work" pages (Nathan 2026-12-10): photos from jobs like this one, from the SharePoint folders synced into
-// the 'past-work' bucket by sync-past-work. The app picks them (app/src/lib/pastWork.ts pastWorkForDoc); this lays
-// them out after the proposal and before any educational material. Never fails the proposal.
+// Past-work photos (Nathan 2026-12-10): photos from jobs like this one, from the SharePoint folders synced into the
+// 'past-work' bucket by sync-past-work. Nathan wants them next to the work they go with: the app puts a 'photo' block
+// (two photos) under the matching item (app/src/lib/pastWork.ts photosForItem) and index.ts draws it with the bytes
+// loaded here. withPastWork (a separate "Our past work" section) is kept only for proposals saved that way. Never fails the proposal.
 import { PDFDocument, StandardFonts, rgb, type PDFImage } from 'npm:pdf-lib@1.17.1';
 import type { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
@@ -18,6 +19,23 @@ export function cleanPastWork(raw: unknown): PastWork {
     photos: (Array.isArray(g?.photos) ? g.photos : []).filter((p: { path?: string }) => PATH.test(String(p?.path ?? ''))).slice(0, 4)
       .map((p: { path: string; caption?: string }) => ({ path: p.path, caption: clean(p.caption ?? '').slice(0, 70) })),
   })).filter(g => g.photos.length);
+}
+
+/** Valid photos of one 'photo' block: bucket paths only, at most 4. */
+export function cleanBlockPhotos(raw: unknown): { path: string; caption: string }[] {
+  return (Array.isArray(raw) ? raw : []).filter((p: { path?: string }) => PATH.test(String(p?.path ?? ''))).slice(0, 4)
+    .map((p: { path: string; caption?: string }) => ({ path: p.path, caption: clean(p.caption ?? '').slice(0, 70) }));
+}
+
+/** Downloads every photo the blocks use (at most 30). Missing or unreadable photos are left out. */
+export async function loadBlockPhotos(db: Db, blocks: { kind: string; photos?: unknown }[]): Promise<Map<string, Uint8Array>> {
+  const paths = [...new Set(blocks.filter(b => b.kind === 'photo').flatMap(b => cleanBlockPhotos(b.photos).map(p => p.path)))].slice(0, 30);
+  const out = new Map<string, Uint8Array>();
+  await Promise.all(paths.map(async path => {
+    try { const { data } = await db.storage.from('past-work').download(path); if (data) out.set(path, new Uint8Array(await data.arrayBuffer())); }
+    catch { /* leave it out */ }
+  }));
+  return out;
 }
 
 export async function withPastWork(db: Db, pdfBytes: Uint8Array, brand: string, raw: unknown): Promise<Uint8Array> {

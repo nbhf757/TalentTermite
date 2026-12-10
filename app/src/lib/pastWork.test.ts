@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captionOf, matchGroups, pastWorkForDoc, pickFolder, type Photo } from './pastWork';
+import { captionOf, groupPhotos, matchGroups, photosForItem, pickFolder, type Photo } from './pastWork';
 
 const ph = (folder_key: Photo['folder_key'], n: number, kind: Photo['kind'] = 'image'): Photo =>
   ({ id: `${folder_key}${n}`, folder_key, name: `${n}.jpg`, kind, storage_path: `${folder_key}/${n}.jpg`, sp_modified: `2026-12-${String(n).padStart(2, '0')}` });
@@ -11,14 +11,16 @@ describe('past work photos', () => {
     expect(matchGroups(['Dehumidifier Maintenance', 'Talent Plus'])).toEqual([]);
   });
 
-  it('picks the newest photos, pairs beams before/after, skips videos and groups turned off', () => {
-    const photos = [ph('encap', 1), ph('encap', 2), ph('encap', 3), ph('encap', 4), ph('encap', 5),
-      ph('beam_before', 1), ph('beam_before', 2), ph('beam_before', 3), ph('beam_after', 4), ph('videos', 6, 'video')];
-    const d = pastWorkForDoc(photos, ['encap', 'beam', 'piers']);
-    expect(d.map(g => g.group)).toEqual(['encap', 'beam']); // piers has no photos yet
-    expect(d[0].photos.map(p => p.path)).toEqual(['encap/5.jpg', 'encap/4.jpg', 'encap/3.jpg', 'encap/2.jpg']);
-    expect(d[1].photos.map(p => p.caption)).toEqual(['Before: 3', 'Before: 2', 'After: 4']);
-    expect(pastWorkForDoc(photos, ['encap', 'beam'], ['encap']).map(g => g.group)).toEqual(['beam']);
+  it('puts two photos under the first matching item, beams as before and after, skipping groups turned off', () => {
+    const photos = [ph('encap', 1), ph('encap', 2), ph('encap', 3), ph('beam_before', 1), ph('beam_before', 2), ph('beam_after', 4), ph('videos', 6, 'video')];
+    expect(groupPhotos(photos, 'encap').map(p => p.path)).toEqual(['encap/3.jpg', 'encap/2.jpg']);
+    expect(groupPhotos(photos, 'beam').map(p => p.caption)).toEqual(['Before: 2', 'After: 4']);
+    const used = new Set<string>();
+    expect(photosForItem(photos, 'Full Encapsulation (with foam board insulation)', used)?.group).toBe('encap');
+    expect(photosForItem(photos, 'Encapsulation repair', used)).toBeNull(); // encap already shown
+    expect(photosForItem(photos, 'Push Pier', used)).toBeNull();           // no pier photos yet
+    expect(photosForItem(photos, 'Supplemental Beam (6x6x8)', used, ['beam'])).toBeNull();
+    expect(photosForItem(photos, 'Supplemental Beam (6x6x8)', used)?.photos).toHaveLength(2);
   });
 
   it('captions from file names and shows a before/after set from one job', () => {

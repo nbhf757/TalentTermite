@@ -16,8 +16,8 @@ import { FINANCING_QR } from '../lib/financingQr';
 import { LOGOS } from '../lib/logos';
 import { usePortalUrl } from '../lib/portal';
 import { suggestedEducation, useEducation } from '../lib/education';
-import { matchGroups, type Photo } from '../lib/pastWork';
-import { PastWorkPick } from '../components/PastWork';
+import { matchGroups, photosForItem, type DocPhoto, type Photo } from '../lib/pastWork';
+import { ItemPhotos, PastWorkPick } from '../components/PastWork';
 
 export type { PaymentMethod };
 export type SaveState =
@@ -53,6 +53,9 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
   const eduOn = new Set(work.education ?? []);
   const pwGroups = matchGroups(lines.map(l => l.item.name));
   const pwOff = work.pastWorkOff ?? [];
+  // Two past-work photos under each matching item, same picks as the PDF (Nathan 2026-12-10).
+  const itemPhotos = new Map<string, DocPhoto[]>();
+  { const used = new Set<string>(); for (const p of allPackages) for (const l of p.lines) { const ph = photos.length ? photosForItem(photos, l.item.name, used, pwOff) : null; if (ph) itemPhotos.set(l.key, ph.photos); } }
   const togglePw = (g: string) => onWork({ ...work, pastWorkOff: pwOff.includes(g) ? pwOff.filter(x => x !== g) : [...pwOff, g] });
   const toggleEdu = (id: string) => onWork({ ...work, education: eduOn.has(id) ? [...eduOn].filter(x => x !== id) : [...eduOn, id] });
   const blockers = [...drawingIssues, ...problems];
@@ -108,6 +111,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
                 <li key={l.key}>{p.scope[i]}
                   {l.item.recurring_price != null && <span className="muted"> ({recurringNote(l.item, recurringOff)})</span>}
                   {isEncapsulation(l.item.name) && <div className="muted small">{encapsulationIncludes(work.ventCount)}</div>}
+                  {itemPhotos.has(l.key) && <ItemPhotos photos={itemPhotos.get(l.key)!} />}
                 </li>
               ))}
             </ul>
