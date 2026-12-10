@@ -8,6 +8,7 @@ import { buildProposalDoc, proposalView, savedLines, type ProposalInput } from '
 import { supabase } from './supabase';
 import { crewMap, proposalPlan } from './crewMarks';
 import { sectionIsExtra } from '../screens/DrawingScreen';
+import { matchGroups, pastWorkForDoc, type Photo } from './pastWork';
 
 export type SubmitResult = { proposal_id: string; number: number; status: 'sent' | 'signed'; emailed: boolean; email_note?: string;
   fr?: { document_id?: string; task_ids?: string[]; note?: string }; sign_emailed?: boolean; sign_note?: string };
@@ -15,6 +16,7 @@ export type SubmitResult = { proposal_id: string; number: number; status: 'sent'
 export type SubmitInput = ProposalInput & {
   clientRef: string; sections: Section[]; answers: Answers;
   customerSig: string | null; repSig: string | null; signedAt: string | null; // all null = save unsigned
+  photos?: Photo[]; // synced past-work photos (Nathan 2026-12-10)
 };
 
 export function buildSubmission(i: SubmitInput) {
@@ -47,7 +49,8 @@ export function buildSubmission(i: SubmitInput) {
     answers: Object.entries(i.answers).map(([point_key, a]) => ({ point_key, answer: a.value, notes: a.note ?? null })),
     comments: i.comments,
     top_down_ack: !!i.work.topDownAck,
-    doc: buildProposalDoc({ ...i, plan: proposalPlan(i.sections, sectionIsExtra) }, i.signedAt ? new Date(i.signedAt) : new Date()),
+    doc: buildProposalDoc({ ...i, plan: proposalPlan(i.sections, sectionIsExtra),
+      pastWork: pastWorkForDoc(i.photos ?? [], matchGroups(v.lines.map(l => l.item.name)), i.work.pastWorkOff) }, i.signedAt ? new Date(i.signedAt) : new Date()),
     // Everything needed to reopen this proposal later on any device (signatures are never included).
     app_draft: { v: 1, brand: i.brand, customer: i.customer, sections: i.sections, answers: i.answers, comments: i.comments, work: i.work },
     signatures: i.signedAt && i.customerSig && i.repSig ? { customer: i.customerSig, rep: i.repSig } : null,

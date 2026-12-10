@@ -26,6 +26,7 @@ import WdiList from './screens/WdiList';
 import { MoistureScreen, NpmaScreen, WdiSetup } from './screens/WdiForms';
 import WdiReportScreen from './screens/WdiReportScreen';
 import FeedbackButton from './components/FeedbackButton';
+import { usePastWork } from './lib/pastWork';
 import ScheduleScreen from './screens/ScheduleScreen';
 import MonthStrip from './components/MonthStrip';
 import SearchPanel from './components/SearchPanel';
@@ -157,6 +158,7 @@ export default function App() {
   const suggestions = useMemo(() => suggest(answers), [answers]);
 
   // Send a signed proposal to the office; retried on sign-in, coming back online, and "Try now".
+  const photos = usePastWork(); // past-work photos synced from SharePoint (Nathan 2026-12-10)
   const sending = useRef(false);
   const trySend = useCallback(async () => {
     const so = signoff;
@@ -166,14 +168,14 @@ export default function App() {
     try {
       const payload = buildSubmission({
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
-        clientRef: so.clientRef, sections, answers, customerSig: so.customerSig, repSig: so.repSig, signedAt: so.signedAt,
+        clientRef: so.clientRef, sections, answers, customerSig: so.customerSig, repSig: so.repSig, signedAt: so.signedAt, photos,
       });
       const r = await submitProposal(payload);
       setSignoff({ ...so, save: { status: 'saved', number: r.number, emailed: r.emailed, emailNote: r.email_note, frNote: r.fr?.note, frTasks: r.fr?.task_ids?.length, frDoc: !!r.fr?.document_id } });
     } catch (e) {
       setSignoff({ ...so, save: { status: 'waiting', note: (e as Error).message } });
     } finally { sending.current = false; }
-  }, [signoff, brand, customer, book, sum, work, suggestions, comments, sections, answers]);
+  }, [signoff, brand, customer, book, sum, work, suggestions, comments, sections, answers, photos]);
 
   const saveUnsigned = useCallback(async (emailToSign = false) => {
     const so = { ...signoff, clientRef: signoff.clientRef ?? crypto.randomUUID() };
@@ -181,14 +183,14 @@ export default function App() {
     try {
       const r = await submitProposal({ ...buildSubmission({
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
-        clientRef: so.clientRef, sections, answers, customerSig: null, repSig: null, signedAt: null,
+        clientRef: so.clientRef, sections, answers, customerSig: null, repSig: null, signedAt: null, photos,
       }), email_to_sign: emailToSign });
       setSignoff({ ...so, unsigned: { status: 'saved', number: r.number, at: new Date().toISOString(), frNote: r.fr?.note, frDoc: !!r.fr?.document_id,
         emailedTo: r.sign_emailed ? customer.email : undefined, emailNote: emailToSign ? r.sign_note : undefined } });
     } catch (e) {
       setSignoff({ ...so, unsigned: { status: 'error', note: (e as Error).message } });
     }
-  }, [signoff, brand, customer, book, sum, work, suggestions, comments, sections, answers]);
+  }, [signoff, brand, customer, book, sum, work, suggestions, comments, sections, answers, photos]);
 
   const sendWdi = useCallback(async () => {
     const w = { ...wdi, clientRef: wdi.clientRef ?? crypto.randomUUID() };
@@ -308,7 +310,7 @@ export default function App() {
           <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} />
         )}
         {shownStep === 'Proposal' && (
-          <ProposalScreen plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
+          <ProposalScreen photos={photos} plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
             comments={comments} signoff={signoff} onSignoff={setSignoff} onRetry={trySend} onSaveUnsigned={saveUnsigned} onWork={setWork} />
         )}
         <div className={si < steps.length - 1 ? 'step-foot pinned' : 'step-foot'}>

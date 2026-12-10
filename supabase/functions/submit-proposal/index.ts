@@ -15,6 +15,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm
 import { buildBom, type Bom, type Recipe } from './bom.ts';
 import { signedEmail, viewEmail } from './notify.ts';
 import { cleanMap, cleanPlan, fitter, gridStep, labelAt, rgbOf, textLines, wallLabels, type CrewMap } from './crewmap.ts';
+import { withPastWork } from './pastwork.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -26,6 +27,7 @@ const json = (body: unknown, status = 200) =>
 type Doc = {
   brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string; choice?: Choice;
   education?: string[];   // educational content attached after the last page (Nathan 2026-12-04)
+  pastWork?: unknown;     // "Our past work" photo pages, before the educational material (Nathan 2026-12-10)
   company: { legal: string; address: string; license: string; phone: string; email: string };
 };
 type Payload = {
@@ -744,7 +746,7 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
   try {
     const signedDoc = withPayment(keptDoc, method);
     const names = { customer: name, rep: repName };
-    const pdf = await withEducation(db, await renderPdf(signedDoc, r.number, { customer: sig, rep: null }, names, signedAt), signedDoc.brand, signedDoc.education);
+    const pdf = await withEducation(db, await withPastWork(db, await renderPdf(signedDoc, r.number, { customer: sig, rep: null }, names, signedAt), signedDoc.brand, signedDoc.pastWork), signedDoc.brand, signedDoc.education);
     const hash = await sha256(pdf), dir = `${r.number}`, up = store(db);
     await up(`${dir}/signed.pdf`, pdf, 'application/pdf');
     await up(`${dir}/sig-customer.png`, sig, 'image/png');
@@ -850,7 +852,7 @@ Deno.serve(async req => {
 
     // PDF
     const names = { customer: `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim(), rep: rep.full_name };
-    const pdf = await withEducation(db, await renderPdf(p.doc, number, sigs, names, signing ? p.signed_at : null), p.doc.brand, p.doc.education);
+    const pdf = await withEducation(db, await withPastWork(db, await renderPdf(p.doc, number, sigs, names, signing ? p.signed_at : null), p.doc.brand, p.doc.pastWork), p.doc.brand, p.doc.education);
     const hash = await sha256(pdf);
     const dir = `${number}`;
     const up = store(db);

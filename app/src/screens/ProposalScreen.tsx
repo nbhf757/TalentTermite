@@ -16,6 +16,8 @@ import { FINANCING_QR } from '../lib/financingQr';
 import { LOGOS } from '../lib/logos';
 import { usePortalUrl } from '../lib/portal';
 import { suggestedEducation, useEducation } from '../lib/education';
+import { matchGroups, type Photo } from '../lib/pastWork';
+import { PastWorkPick } from '../components/PastWork';
 
 export type { PaymentMethod };
 export type SaveState =
@@ -31,10 +33,10 @@ export const emptySignoff = (): Signoff => ({ method: '', customerSig: null, rep
 
 const METHODS = Object.entries(METHOD_LABEL) as [Exclude<PaymentMethod, ''>, string][];
 
-export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned, onWork, plan, drawingIssues = [] }: {
+export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned, onWork, plan, drawingIssues = [], photos = [] }: {
   brand: Brand; customer: Customer; book: PriceBook; totals: Totals; work: Work; suggestions: Suggestion[]; answers: Answers;
   comments: string; signoff: Signoff; onSignoff: (s: Signoff) => void; onRetry: () => void; onSaveUnsigned: (emailToSign?: boolean) => void;
-  onWork: (w: Work) => void; plan?: CrewMap | null; drawingIssues?: string[];
+  onWork: (w: Work) => void; plan?: CrewMap | null; drawingIssues?: string[]; photos?: Photo[];
 }) {
   const { lines, packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff } = proposalView({ book, totals, work });
   // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
@@ -49,6 +51,9 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
   const edu = useEducation();
   const eduSuggested = suggestedEducation(edu, lines.map(l => l.item.name));
   const eduOn = new Set(work.education ?? []);
+  const pwGroups = matchGroups(lines.map(l => l.item.name));
+  const pwOff = work.pastWorkOff ?? [];
+  const togglePw = (g: string) => onWork({ ...work, pastWorkOff: pwOff.includes(g) ? pwOff.filter(x => x !== g) : [...pwOff, g] });
   const toggleEdu = (id: string) => onWork({ ...work, education: eduOn.has(id) ? [...eduOn].filter(x => x !== id) : [...eduOn, id] });
   const blockers = [...drawingIssues, ...problems];
   if (!customerReady(customer)) blockers.unshift('Finish the customer details.');
@@ -165,6 +170,8 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
         <h3>Terms and Conditions <span className="draft-tag">DRAFT wording, needs approval</span></h3>
         {terms.map(t => <p key={t.title} className="small"><strong>{t.title}.</strong> {t.text}</p>)}
       </section>
+
+      {!signoff.signedAt && <PastWorkPick photos={photos} groups={pwGroups} off={pwOff} onToggle={togglePw} />}
 
       {edu.length > 0 && !signoff.signedAt && (
         <section className="card prop-sec edu-pick">
