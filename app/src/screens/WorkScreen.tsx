@@ -14,6 +14,7 @@ export type Work = {
   military?: boolean;   // military discount: under 10% doesn't flag the manager
   ventCount?: number;   // required with encapsulation
   education?: string[]; // educational content ids attached to the end of the proposal
+  pastWorkOff?: string[]; // past-work photo groups the rep turned off for this proposal (all matching ones are on by default)
 };
 export const emptyWork = (): Work => ({ lines: [], discountPct: 0, approver: '', down: {}, packaging: defaultPackaging() });
 
