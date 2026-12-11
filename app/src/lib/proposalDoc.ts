@@ -170,7 +170,8 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
   b.push({ kind: 'p', text: INTRO });
   if (suggestions.length) {
     b.push({ kind: 'h', text: 'Inspection Findings' });
-    for (const s of suggestions) b.push({ kind: 'li', text: `${s.reason}${s.note ? `: ${s.note.toLowerCase()}` : ''}` });
+    // Customer sees the finding only; the suggestion's note is for the rep (Nathan 2026-12-11: no "offer as an option").
+    for (const s of suggestions) b.push({ kind: 'li', text: s.reason });
   }
   if (comments.trim()) { b.push({ kind: 'h', text: "Inspector's Notes" }); b.push({ kind: 'p', text: comments.trim() }); }
   if (totals.perimeterLf > 0) {

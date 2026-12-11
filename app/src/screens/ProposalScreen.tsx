@@ -79,7 +79,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
         <p>{INTRO}</p>
         {suggestions.length > 0 && (<>
           <h3>Inspection Findings</h3>
-          <ul>{suggestions.map(s => <li key={s.point}>{s.reason}{s.note ? `: ${s.note.toLowerCase()}` : ''}</li>)}</ul>
+          <ul>{suggestions.map(s => <li key={s.point}>{s.reason}</li>)}</ul>
         </>)}
         {comments.trim() && (<>
           <h3>Inspector's Notes</h3>
