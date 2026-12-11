@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { autoStage, blockers, checksFor, daysInStage, nextStage } from './jobBoard';
 
-const all = { financing: true, deposit: true, permit: true, materials: true };
-const none = { financing: false, deposit: false, permit: false, materials: false };
+const all = { financing: true, deposit: true, permit: true };
+const none = { financing: false, deposit: false, permit: false };
 
 describe('job board', () => {
   it('lists only the checks a job needs', () => {
     expect(checksFor(none)).toEqual([]);
-    expect(checksFor({ ...none, materials: true })).toEqual(['materials_ordered', 'materials_received']);
-    expect(checksFor(all)).toHaveLength(5);
+    expect(checksFor({ ...none, deposit: true })).toEqual(['deposit']);
+    expect(checksFor(all)).toHaveLength(3);
   });
   it('reports blockers until every needed check is done', () => {
-    expect(blockers(all, { financing: true })).toEqual(['Deposit received', 'Permit in hand', 'Materials ordered', 'Materials received']);
+    expect(blockers(all, { financing: true })).toEqual(['Deposit received', 'Permit in hand']);
     expect(blockers({ ...none, deposit: true }, { deposit: true })).toEqual([]);
   });
   it('will not schedule a job that is not ready', () => {
@@ -26,8 +26,8 @@ describe('job board', () => {
     expect(nextStage({ stage: 'costed', scheduled_date: null }, none, {}).stage).toBeNull();
   });
   it('moves forward automatically but never back', () => {
-    expect(autoStage('sold', { ...none, materials: true }, { materials_ordered: true })).toBe('materials');
-    expect(autoStage('materials', { ...none, materials: true }, { materials_ordered: true, materials_received: true })).toBe('ready');
+    expect(autoStage('sold', { ...none, deposit: true }, {})).toBe('sold');
+    expect(autoStage('sold', { ...none, deposit: true }, { deposit: true })).toBe('ready');
     expect(autoStage('scheduled', all, {})).toBe('scheduled');
     expect(autoStage('sold', none, {})).toBe('ready');
   });

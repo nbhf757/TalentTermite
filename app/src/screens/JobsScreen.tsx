@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { jobFlags, loadCostSettings, loadJobs, MISSING_TEXT, saveTicket, type CostSettings, type JobRow } from '../lib/jobs';
 import { money as $ } from '../lib/proposalDoc';
-import { autoStage, CHECK_LABEL, checksFor, daysInStage, loadNeeds, loadProgress, nextStage, saveProgress, STAGE_LABEL, STAGE_LIMIT_DAYS, STAGES, type CheckKey, type Needs, type Progress, type Stage } from '../lib/jobBoard';
+import { autoStage, CHECK_LABEL, checksFor, daysInStage, loadMaterials, loadNeeds, loadProgress, nextStage, saveProgress, STAGE_LABEL, STAGE_LIMIT_DAYS, STAGES, type CheckKey, type JobMaterials, type Needs, type Progress, type Stage } from '../lib/jobBoard';
 
 /** Sold and open jobs. Board = sold jobs by stage (Nathan 2026-12-11). Office enters the FieldRoutes ticket; admins also see estimated cost and margin. */
 export default function JobsScreen({ onClose }: { onClose: () => void }) {
@@ -98,17 +98,19 @@ export default function JobsScreen({ onClose }: { onClose: () => void }) {
 function JobBoard({ jobs }: { jobs: JobRow[] }) {
   const [prog, setProg] = useState<Map<string, Progress> | null>(null);
   const [needs, setNeeds] = useState<Map<string, Needs>>(new Map());
+  const [mats, setMats] = useState<Map<string, JobMaterials>>(new Map());
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState<Record<string, string>>({});
   const [hideDone, setHideDone] = useState(true);
   const ids = useMemo(() => jobs.map(j => j.id), [jobs]);
   useEffect(() => {
     Promise.all([loadProgress(ids), loadNeeds(ids)]).then(([p, n]) => { setProg(p); setNeeds(n); }).catch(e => setErr((e as Error).message));
+    loadMaterials(ids).then(setMats).catch(() => setMats(new Map())); // the board still works without the lists
   }, [ids]);
   if (err) return <p className="warn small">{err}</p>;
   if (!prog) return <p className="muted">Loading the board…</p>;
 
-  const none: Needs = { financing: false, deposit: false, permit: false, materials: false };
+  const none: Needs = { financing: false, deposit: false, permit: false };
   const get = (j: JobRow): Progress => prog.get(j.id) ?? { proposal_id: j.id, stage: 'sold', stage_times: j.signed_at ? { sold: j.signed_at } : {}, checklist: {}, scheduled_date: null, notes: null };
   const save = async (p: Progress) => {
     const before = prog.get(p.proposal_id);
@@ -152,6 +154,7 @@ function JobBoard({ jobs }: { jobs: JobRow[] }) {
                       ))}
                     </div>
                   )}
+                  {STAGES.indexOf(stage) <= STAGES.indexOf('scheduled') && <MaterialsDrop m={mats.get(j.id)} />}
                   {(stage === 'ready' || stage === 'scheduled') && (
                     <label className="small ticket-row">Scheduled date
                       <input type="date" value={p.scheduled_date ?? ''} onChange={e => save({ ...p, scheduled_date: e.target.value || null, stage: e.target.value && stage === 'ready' ? 'scheduled' : p.stage })} />
@@ -169,5 +172,26 @@ function JobBoard({ jobs }: { jobs: JobRow[] }) {
         );
       })}
     </div>
+  );
+}
+
+/** The job's materials list, folded up under the card (Nathan 2026-12-11): what to order for this sold job. No costs. */
+function MaterialsDrop({ m }: { m?: JobMaterials }) {
+  if (!m) return null;
+  if (!m.rows.length && !m.no_recipe.length) return null;
+  return (
+    <details className="job-mats">
+      <summary>Materials ({m.rows.length} {m.rows.length === 1 ? 'item' : 'items'})</summary>
+      {m.draft && <p className="small warn-text">Some quantities are drafts. Check before ordering.</p>}
+      {m.rows.length > 0 && (
+        <table className="small">
+          <thead><tr><th>Order</th><th>Material</th><th>For</th></tr></thead>
+          <tbody>{m.rows.map((r, i) => (
+            <tr key={i}><td><strong>{r.order}</strong> {r.unit}</td><td>{r.material}</td><td className="muted">{r.for_items.map(n => n.replace(/\s*\(.*\)$/, '')).join(', ')}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+      {m.no_recipe.length > 0 && <p className="small muted">No materials set up for: {m.no_recipe.join(', ')}.</p>}
+    </details>
   );
 }

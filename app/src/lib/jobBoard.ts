@@ -1,20 +1,20 @@
 // Job board after "sold" (Nathan 2026-12-11). Pure helpers + load/save for job_progress.
-// Stages run sold -> materials -> ready -> scheduled -> in_progress -> closed -> costed.
+// Stages run sold -> ready -> scheduled -> in_progress -> closed -> costed. Nathan 2026-12-11: no Materials stage;
+// each job card has a Materials dropdown (the job's materials list) instead.
 // "Ready" means nothing blocks scheduling: financing approved (finance jobs), deposit in (when one is due),
-// permit in hand (when any item needs one), materials received (when the job has a materials list).
+// permit in hand (when any item needs one).
 import { supabase } from './supabase';
 
-export const STAGES = ['sold', 'materials', 'ready', 'scheduled', 'in_progress', 'closed', 'costed'] as const;
+export const STAGES = ['sold', 'ready', 'scheduled', 'in_progress', 'closed', 'costed'] as const;
 export type Stage = typeof STAGES[number];
 export const STAGE_LABEL: Record<Stage, string> = {
-  sold: 'Sold', materials: 'Materials', ready: 'Ready to schedule', scheduled: 'Scheduled',
+  sold: 'Sold', ready: 'Ready to schedule', scheduled: 'Scheduled',
   in_progress: 'In progress', closed: 'Closed out', costed: 'Costed',
 };
 
-export type CheckKey = 'financing' | 'deposit' | 'permit' | 'materials_ordered' | 'materials_received';
+export type CheckKey = 'financing' | 'deposit' | 'permit';
 export const CHECK_LABEL: Record<CheckKey, string> = {
   financing: 'Financing approved', deposit: 'Deposit received', permit: 'Permit in hand',
-  materials_ordered: 'Materials ordered', materials_received: 'Materials received',
 };
 export type Checklist = Partial<Record<CheckKey, boolean>>;
 
@@ -23,7 +23,7 @@ export type Progress = {
   scheduled_date: string | null; notes: string | null;
 };
 /** What the job needs, from its proposal. */
-export type Needs = { financing: boolean; deposit: boolean; permit: boolean; materials: boolean };
+export type Needs = { financing: boolean; deposit: boolean; permit: boolean };
 
 /** Checklist items that apply to this job, in working order. */
 export function checksFor(n: Needs): CheckKey[] {
@@ -31,7 +31,6 @@ export function checksFor(n: Needs): CheckKey[] {
   if (n.financing) out.push('financing');
   if (n.deposit) out.push('deposit');
   if (n.permit) out.push('permit');
-  if (n.materials) out.push('materials_ordered', 'materials_received');
   return out;
 }
 
@@ -56,10 +55,7 @@ export function nextStage(p: Pick<Progress, 'stage' | 'scheduled_date'>, n: Need
 
 /** The stage a job should sit in automatically once its checklist is done (never moves a job backwards). */
 export function autoStage(stage: Stage, n: Needs, c: Checklist): Stage {
-  const i = STAGES.indexOf(stage);
-  if (i <= STAGES.indexOf('materials') && blockers(n, c).length === 0) return 'ready';
-  if (stage === 'sold' && c.materials_ordered) return 'materials';
-  return stage;
+  return stage === 'sold' && blockers(n, c).length === 0 ? 'ready' : stage;
 }
 
 /** Whole days since the job reached its current stage. */
@@ -70,7 +66,7 @@ export function daysInStage(p: Pick<Progress, 'stage' | 'stage_times'>, now = ne
 }
 
 /** Days a job may sit in a stage before the board marks it late. */
-export const STAGE_LIMIT_DAYS: Partial<Record<Stage, number>> = { sold: 2, materials: 7, ready: 5, closed: 7 };
+export const STAGE_LIMIT_DAYS: Partial<Record<Stage, number>> = { sold: 7, ready: 5, closed: 7 };
 
 export async function loadProgress(ids: string[]): Promise<Map<string, Progress>> {
   const m = new Map<string, Progress>();
@@ -89,23 +85,30 @@ export async function saveProgress(p: Progress) {
   if (error) throw new Error(error.message);
 }
 
-/** Needs per proposal: payment method, down payment, permit items, materials list. */
+/** Needs per proposal: payment method, down payment, permit items. */
 export async function loadNeeds(ids: string[]): Promise<Map<string, Needs>> {
   const m = new Map<string, Needs>();
   if (!supabase || !ids.length) return m;
-  const [p, l, b] = await Promise.all([
+  const [p, l] = await Promise.all([
     supabase.from('proposals').select('id,payment_method,down_payment_amount').in('id', ids),
     supabase.from('proposal_lines').select('proposal_id,qty,price_items(permit_required)').in('proposal_id', ids),
-    supabase.from('bom_lines').select('proposal_id').in('proposal_id', ids),
   ]);
-  const permit = new Set<string>(), mats = new Set<string>();
+  const permit = new Set<string>();
   for (const r of (l.data ?? []) as unknown as { proposal_id: string; qty: number; price_items: { permit_required: boolean } | null }[])
     if (Number(r.qty) > 0 && r.price_items?.permit_required) permit.add(r.proposal_id);
-  for (const r of (b.data ?? []) as { proposal_id: string }[]) mats.add(r.proposal_id);
   for (const r of (p.data ?? []) as { id: string; payment_method: string | null; down_payment_amount: number | string | null }[])
-    m.set(r.id, {
-      financing: (r.payment_method ?? '').startsWith('financ'), deposit: Number(r.down_payment_amount ?? 0) > 0,
-      permit: permit.has(r.id), materials: mats.has(r.id),
-    });
+    m.set(r.id, { financing: (r.payment_method ?? '').startsWith('financ'), deposit: Number(r.down_payment_amount ?? 0) > 0, permit: permit.has(r.id) });
+  return m;
+}
+
+/** A sold job's materials list for the office: what to order, no costs (costs stay admin-only). */
+export type JobMaterials = { rows: { material: string; unit: string; order: number; for_items: string[] }[]; no_recipe: string[]; draft: boolean };
+export async function loadMaterials(ids: string[]): Promise<Map<string, JobMaterials>> {
+  const m = new Map<string, JobMaterials>();
+  if (!supabase || !ids.length) return m;
+  const { data, error } = await supabase.rpc('job_materials', { pids: ids });
+  if (error) throw new Error(error.message);
+  for (const r of (data ?? []) as ({ proposal_id: string } & JobMaterials)[])
+    m.set(r.proposal_id, { rows: r.rows ?? [], no_recipe: r.no_recipe ?? [], draft: !!r.draft });
   return m;
 }

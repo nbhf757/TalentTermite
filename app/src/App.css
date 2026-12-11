@@ -345,3 +345,9 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .door-btn.active { background: #fef08a; }
 .door-btn.dragging { opacity: .6; }
 .door-hint { margin: 0 0 6px; padding: 6px 10px; background: #fef9c3; border-radius: 8px; font-weight: 600; }
+
+/* Materials dropdown on job board cards (Nathan 2026-12-11) */
+.job-mats { margin: 6px 0; }
+.job-mats summary { cursor: pointer; font-weight: 600; }
+.job-mats table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+.job-mats th, .job-mats td { text-align: left; padding: 3px 6px 3px 0; vertical-align: top; border-bottom: 1px solid var(--line, #e2e8f0); }
