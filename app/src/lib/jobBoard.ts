@@ -22,8 +22,25 @@ export type Progress = {
   proposal_id: string; stage: Stage; stage_times: Partial<Record<Stage, string>>; checklist: Checklist;
   scheduled_date: string | null; notes: string | null;
 };
-/** What the job needs, from its proposal. */
-export type Needs = { financing: boolean; deposit: boolean; permit: boolean; materials: boolean };
+/** One material on the job's list (from proposals.bom, made when the proposal is signed). */
+export type MaterialRow = { material: string; unit: string; order: number; need: number; for_items: string[]; supplier: string | null; draft: boolean; cost: number | null };
+/** What the job needs, from its proposal. bom = the materials list, when there is one. */
+export type Needs = { financing: boolean; deposit: boolean; permit: boolean; materials: boolean;
+  bom?: { rows: MaterialRow[]; no_recipe: string[]; est_cost: number | null; has_draft: boolean } };
+
+/** The materials list saved on the proposal, cleaned up; null when the job has none. */
+export function bomOf(raw: unknown): Needs['bom'] | undefined {
+  const b = raw as { rows?: unknown; no_recipe?: unknown; est_cost?: unknown; has_draft?: unknown } | null;
+  if (!b || !Array.isArray(b.rows)) return undefined;
+  const rows = (b.rows as Record<string, unknown>[]).map(r => ({
+    material: String(r.material ?? ''), unit: String(r.unit ?? ''), order: Number(r.order ?? 0), need: Number(r.need ?? 0),
+    for_items: Array.isArray(r.for_items) ? r.for_items.map(String) : [], supplier: r.supplier == null ? null : String(r.supplier),
+    draft: !!r.draft, cost: r.cost == null ? null : Number(r.cost),
+  })).filter(r => r.material && r.order > 0);
+  const no_recipe = Array.isArray(b.no_recipe) ? b.no_recipe.map(String) : [];
+  if (!rows.length && !no_recipe.length) return undefined;
+  return { rows, no_recipe, est_cost: b.est_cost == null ? null : Number(b.est_cost), has_draft: !!b.has_draft };
+}
 
 /** Checklist items that apply to this job, in working order. */
 export function checksFor(n: Needs): CheckKey[] {
@@ -93,19 +110,20 @@ export async function saveProgress(p: Progress) {
 export async function loadNeeds(ids: string[]): Promise<Map<string, Needs>> {
   const m = new Map<string, Needs>();
   if (!supabase || !ids.length) return m;
-  const [p, l, b] = await Promise.all([
-    supabase.from('proposals').select('id,payment_method,down_payment_amount').in('id', ids),
+  // The materials list lives on the proposal (bom), written when it is signed. bom_lines is unused.
+  const [p, l] = await Promise.all([
+    supabase.from('proposals').select('id,payment_method,down_payment_amount,bom').in('id', ids),
     supabase.from('proposal_lines').select('proposal_id,qty,price_items(permit_required)').in('proposal_id', ids),
-    supabase.from('bom_lines').select('proposal_id').in('proposal_id', ids),
   ]);
-  const permit = new Set<string>(), mats = new Set<string>();
+  const permit = new Set<string>();
   for (const r of (l.data ?? []) as unknown as { proposal_id: string; qty: number; price_items: { permit_required: boolean } | null }[])
     if (Number(r.qty) > 0 && r.price_items?.permit_required) permit.add(r.proposal_id);
-  for (const r of (b.data ?? []) as { proposal_id: string }[]) mats.add(r.proposal_id);
-  for (const r of (p.data ?? []) as { id: string; payment_method: string | null; down_payment_amount: number | string | null }[])
+  for (const r of (p.data ?? []) as { id: string; payment_method: string | null; down_payment_amount: number | string | null; bom: unknown }[]) {
+    const bom = bomOf(r.bom);
     m.set(r.id, {
       financing: (r.payment_method ?? '').startsWith('financ'), deposit: Number(r.down_payment_amount ?? 0) > 0,
-      permit: permit.has(r.id), materials: mats.has(r.id),
+      permit: permit.has(r.id), materials: !!bom?.rows.length, bom,
     });
+  }
   return m;
 }

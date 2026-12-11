@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { jobFlags, loadCostSettings, loadJobs, MISSING_TEXT, saveTicket, type CostSettings, type JobRow } from '../lib/jobs';
 import { money as $ } from '../lib/proposalDoc';
-import { autoStage, CHECK_LABEL, checksFor, daysInStage, loadNeeds, loadProgress, nextStage, saveProgress, STAGE_LABEL, STAGE_LIMIT_DAYS, STAGES, type CheckKey, type Needs, type Progress, type Stage } from '../lib/jobBoard';
+import { autoStage, CHECK_LABEL, checksFor, daysInStage, loadNeeds, loadProgress, nextStage, saveProgress, STAGE_LABEL, STAGE_LIMIT_DAYS, STAGES, type CheckKey, type MaterialRow, type Needs, type Progress, type Stage } from '../lib/jobBoard';
 
 /** Sold and open jobs. Board = sold jobs by stage (Nathan 2026-12-11). Office enters the FieldRoutes ticket; admins also see estimated cost and margin. */
 export default function JobsScreen({ onClose }: { onClose: () => void }) {
@@ -55,7 +55,7 @@ export default function JobsScreen({ onClose }: { onClose: () => void }) {
           </button>
         ))}
       </div>
-      {show === 'board' && rows && <JobBoard jobs={sold} />}
+      {show === 'board' && rows && <JobBoard jobs={sold} costs={canSeeCosts} />}
       {show !== 'board' && rows && shown.length === 0 && <p className="muted">Nothing here.</p>}
       {show !== 'board' && shown.map(r => {
         const c = r.costing, flags = canSeeCosts ? jobFlags(r, flagPct) : [];
@@ -95,7 +95,7 @@ export default function JobsScreen({ onClose }: { onClose: () => void }) {
 }
 
 /** Sold jobs grouped by stage, with the readiness checklist, scheduled date and one button to move on. */
-function JobBoard({ jobs }: { jobs: JobRow[] }) {
+function JobBoard({ jobs, costs }: { jobs: JobRow[]; costs: boolean }) {
   const [prog, setProg] = useState<Map<string, Progress> | null>(null);
   const [needs, setNeeds] = useState<Map<string, Needs>>(new Map());
   const [err, setErr] = useState('');
@@ -152,6 +152,7 @@ function JobBoard({ jobs }: { jobs: JobRow[] }) {
                       ))}
                     </div>
                   )}
+                  {n.bom && <Materials bom={n.bom} costs={costs} />}
                   {(stage === 'ready' || stage === 'scheduled') && (
                     <label className="small ticket-row">Scheduled date
                       <input type="date" value={p.scheduled_date ?? ''} onChange={e => save({ ...p, scheduled_date: e.target.value || null, stage: e.target.value && stage === 'ready' ? 'scheduled' : p.stage })} />
@@ -169,5 +170,31 @@ function JobBoard({ jobs }: { jobs: JobRow[] }) {
         );
       })}
     </div>
+  );
+}
+
+/** The job's materials list (Nathan 2026-12-11): what to order, for which items, from whom. Costs for admins only. */
+function Materials({ bom, costs }: { bom: NonNullable<Needs['bom']>; costs: boolean }) {
+  const short = (n: string) => n.replace(/\s*\(.*\)$/, '');
+  return (
+    <details className="materials">
+      <summary className="small">Materials ({bom.rows.length}){bom.has_draft ? ' · some quantities DRAFT' : ''}{costs && bom.est_cost != null ? ` · est. ${$(bom.est_cost)}` : ''}</summary>
+      <table className="small">
+        <thead><tr><th>Order</th><th>Material</th><th>For</th><th>Supplier</th>{costs && <th>Cost</th>}</tr></thead>
+        <tbody>
+          {bom.rows.map((r: MaterialRow, i) => (
+            <tr key={i}>
+              <td><strong>{r.order}</strong> {r.unit}{r.draft ? ' *' : ''}</td>
+              <td>{r.material}</td>
+              <td className="muted">{r.for_items.map(short).join(', ')}</td>
+              <td className="muted">{r.supplier ?? ''}</td>
+              {costs && <td>{r.cost == null ? '' : $(r.cost)}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {bom.has_draft && <p className="small muted">* DRAFT recipe: check the quantity before ordering.</p>}
+      {bom.no_recipe.length > 0 && <p className="small warn-text">No materials set up for: {bom.no_recipe.map(short).join(', ')}.</p>}
+    </details>
   );
 }
