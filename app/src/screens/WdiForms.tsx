@@ -28,6 +28,7 @@ export function WdiSetup({ wdi, onChange }: { wdi: Wdi; onChange: (w: Wdi) => vo
             {(['seller', 'buyer'] as const).map(o => <button key={o} className={wdi.orderedBy === o ? 'tab active' : 'tab'} onClick={() => up({ orderedBy: o })}>{o === 'seller' ? 'Seller' : 'Buyer'}</button>)}
           </span>
         </label>
+        {wdi.kind === 'buyer' && <label className="check"><input type="checkbox" checked={!!wdi.condo} onChange={e => up({ condo: e.target.checked })} /> Condo (no buyer's termite warranty in the email)</label>}
         <h3 style={{ marginTop: 12 }}>{agentLabel(wdi.kind)}</h3>
         <div className="form-grid">
           <label>Name<input value={wdi.agent.name} onChange={e => up({ agent: { ...wdi.agent, name: e.target.value } })} /></label>
@@ -147,6 +148,7 @@ export function MoistureScreen({ wdi, onChange, answers }: { wdi: Wdi; onChange:
             ['not', 'NOT be corrected by this company; damage should be evaluated by a qualified building expert']] as const).map(([k, t]) =>
             <label key={k} className="check"><input type="radio" checked={m.correction === k} onChange={() => up({ correction: k })} /> {t}</label>)}
         </div>}
+        {(m.damaged || m.fungi) && <label className="check"><input type="checkbox" checked={!!m.blocksRepairs} onChange={e => up({ blocksRepairs: e.target.checked })} /> Wiring, plumbing or ductwork is in the way of repairs (adds the obstruction notice to the email)</label>}
         <YN label="Were any areas of the understructure obstructed or inaccessible? (describe under comments)" v={m.obstructed} onChange={obstructed => up({ obstructed })} />
       </section>
       <section className="card">

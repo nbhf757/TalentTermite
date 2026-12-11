@@ -41,6 +41,8 @@ export type Moisture = {
   fungi: YesNo; excessive: YesNo; damaged: YesNo;
   correction: '' | 'this' | 'another' | 'not';
   obstructed: YesNo;
+  /** Wiring, plumbing or ductwork in the way of repairs: adds the obstruction notice to the office email (Nathan 2026-12-11). */
+  blocksRepairs?: boolean;
   readingLow: string; readingHigh: string;   // wood moisture %, printed in the comments
   comments: string;
 };
@@ -57,6 +59,8 @@ export type Wdi = {
   orderedBy: 'buyer' | 'seller' | '';
   agent: { name: string; email: string; phone: string };
   fee: string; feeNote: string;
+  /** Buyer side: the property is a condo, so the clear email leaves out the buyer's warranty (Nathan 2026-12-11). */
+  condo?: boolean;
   license: string;                          // inspector's license, filled from the settings by name
   npma: Npma; moisture: Moisture; listing: Listing;
   emailAgent: boolean; emailCustomer: boolean;

@@ -89,6 +89,7 @@ export function buildWdiSubmission(i: WdiInput, now = new Date()) {
     inspected_on: w.revise?.inspectedOn ?? day,
     inspector_license: w.revise?.license ?? w.license.trim(),
     ordered_by: w.orderedBy || null,
+    condo: w.kind === 'buyer' && !!w.condo,
     agent: { name: w.agent.name.trim() || null, email: w.agent.email.trim() || null, phone: w.agent.phone.trim() || null },
     fee: fee(w), fee_note: w.feeNote.trim() || null,
     npma: w.npma,

@@ -12,6 +12,7 @@ import { findThread, lc, type Found } from './thread.ts';
 import { COMPANY, renderMoisture, renderNpma, renderPhotos, renderReport, type Moisture, type Npma, type ReportDoc } from './forms.ts';
 import { caption, ccGet, dayPhotos, findProject, photoUrl } from './companycam.ts';
 import { loadBlockPhotos, withEducation } from './extras.ts';
+import { pickTemplate, tmrBody } from './emails.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -27,6 +28,7 @@ type Payload = {
   price_sections?: string[] | null;   // report sections that show prices (Nathan 2026-12-11)
   education?: string[];               // educational content attached after the pre-listing report (Nathan 2026-12-11)
   revise_of?: string; revise_reason?: string;   // office/manager/admin correcting a saved WDI
+  condo?: boolean;                    // buyer side: leaves the warranty paragraph off the clear email (Nathan 2026-12-11)
 };
 
 const pngBytes = (dataUrl: string) => {
@@ -279,14 +281,36 @@ Deno.serve(async req => {
       const subject = (rev ? 'Revised: ' : '') + (pre ? `Pre-listing inspection: ${street}` : `WDI and moisture reports: ${street}`);
       const hello = p.agent?.name ? `Hi ${esc(p.agent.name.split(' ')[0])},` : 'Hello,';
       const where = `<strong>${esc(street)}${cityLine ? `, ${esc(cityLine)}` : ''}</strong>`;
-      const html = `<p>${hello}</p>` + (rev
+      // Buyer side (TMR): Nathan's wording (2026-12-11). With findings, the latest open app proposal for this customer is attached.
+      let tmr = '';
+      const draftNotes: string[] = [];
+      if (!pre && !rev) {
+        const { data: prop } = await db.from('proposals').select('id, number, unsigned_pdf_path').eq('customer_id', customerId).in('status', ['sent', 'viewed'])
+          .gte('created_at', new Date(Date.now() - 30 * 86400000).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
+        let sentricon = false;
+        if (prop) {
+          const { data: ls } = await db.from('proposal_lines').select('name').eq('proposal_id', prop.id);
+          sentricon = (ls ?? []).some(l => /sentricon/i.test(String(l.name)));
+        }
+        const t = pickTemplate(p.npma, p.moisture, { sentricon });
+        if (t !== 'clear' && prop?.unsigned_pdf_path) {
+          const dl = await db.storage.from('proposals').download(String(prop.unsigned_pdf_path));
+          if (dl.data) files.push({ key: 'proposal', filename: `Proposal_${prop.number}_${slug}.pdf`, label: `Proposal #${prop.number}`, bytes: new Uint8Array(await dl.data.arrayBuffer()) });
+        }
+        if (t !== 'clear') draftNotes.push(prop?.unsigned_pdf_path ? `Proposal #${prop.number} is attached to the draft.` : 'No open proposal for this customer in the app, so the CSR needs to attach it.');
+        if (t === 'sentricon') draftNotes.push('Attach the Sentricon Buyer/Seller Activation form before sending.');
+        tmr = tmrBody(t, { condo: !!p.condo, sentricon, blocksRepairs: !!(p.moisture as { blocksRepairs?: boolean }).blocksRepairs });
+      }
+      const html = `<p>${hello}</p>` + (tmr ? tmr : rev
         ? `<p>Attached are the revised ${what} for ${where}, inspected ${esc(inspectedOn)} by ${esc(inspector)}. These replace the reports we sent earlier.</p>`
         : `<p>Attached are the ${what} for ${where}, inspected ${esc(inspectedOn)} by ${esc(inspector)}.</p>` +
           (pre ? `<p>${listingSentence(p.price_sections)} We are glad to schedule any of the work before the home goes on the market.</p>` : '')) +
-        `<p>The inspection fee is $${(Number(p.fee) || 0).toFixed(2)}, due at closing. Questions? Call us at ${COMPANY.phone}.</p><p>Talent Pest Control<br>${COMPANY.street}, ${COMPANY.city}<br>${COMPANY.phone}</p>`;
+        (tmr ? '' : `<p>The inspection fee is $${(Number(p.fee) || 0).toFixed(2)}, due at closing. Questions? Call us at ${COMPANY.phone}.</p>`) +
+        `<p>Talent Pest Control<br>${COMPANY.street}, ${COMPANY.city}<br>${COMPANY.phone}</p>`;
       const r = await draftEmail(emails, subject, html, files.map(f => ({ filename: f.filename, bytes: f.bytes })), street, [p.agent?.email ?? '', ...emails]);
       if (r.ok) { drafted = emails; replyTo = r.thread ?? undefined; if (replyTo) emailNote = `The draft is a reply on the office@ thread "${replyTo}".`; await db.from('wdi_inspections').update({ email_draft: { to: emails, id: r.id, thread: r.thread, at: new Date().toISOString() } }).eq('id', id); }
       else emailNote = r.note;
+      if (r.ok && draftNotes.length) emailNote = [emailNote, ...draftNotes].filter(Boolean).join(' ');
     }
     return json({ id, number, revision: rev, draft_to: drafted, draft_thread: replyTo, email_note: [emailNote, photoNote].filter(Boolean).join(' ') || undefined, fr_docs: Object.keys(frDocs).length, fr_note: notes.join(' ') || undefined });
   } catch (e) {
