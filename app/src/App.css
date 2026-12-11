@@ -339,3 +339,9 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .board-stage h3 { margin: 8px 0; font-size: 17px; }
 .board .chip input { margin: 0 4px 0 0; vertical-align: -2px; }
 .link { background: none; border: 0; color: #3f6d10; text-decoration: underline; padding: 0; font-size: inherit; }
+
+/* Materials list on a job board card (2026-12-11) */
+.materials { margin: 6px 0; }
+.materials summary { cursor: pointer; font-weight: 600; }
+.materials table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+.materials th, .materials td { text-align: left; padding: 3px 6px; border-bottom: 1px solid rgba(127,127,127,.2); vertical-align: top; }

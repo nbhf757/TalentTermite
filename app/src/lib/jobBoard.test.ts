@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoStage, blockers, checksFor, daysInStage, nextStage } from './jobBoard';
+import { autoStage, bomOf, blockers, checksFor, daysInStage, nextStage } from './jobBoard';
 
 const all = { financing: true, deposit: true, permit: true, materials: true };
 const none = { financing: false, deposit: false, permit: false, materials: false };
@@ -34,5 +34,19 @@ describe('job board', () => {
   it('counts whole days in the current stage', () => {
     expect(daysInStage({ stage: 'sold', stage_times: { sold: '2026-12-01T12:00:00Z' } }, new Date('2026-12-04T13:00:00Z'))).toBe(3);
     expect(daysInStage({ stage: 'ready', stage_times: {} })).toBeNull();
+  });
+});
+
+describe('bomOf', () => {
+  it('reads the saved materials list and drops empty rows', () => {
+    const b = bomOf({ rows: [{ material: 'Seam tape', unit: 'roll', order: 1, need: 0.84, for_items: ['Vapor Barrier (10 mil), taped seams'], supplier: 'Walder', draft: true, cost: 20 },
+      { material: 'Nothing', unit: 'each', order: 0 }], no_recipe: [], est_cost: 20, has_draft: true });
+    expect(b?.rows).toHaveLength(1);
+    expect(b?.rows[0]).toMatchObject({ material: 'Seam tape', order: 1, draft: true, cost: 20 });
+    expect(b?.has_draft).toBe(true);
+  });
+  it('is undefined when there is no list', () => {
+    expect(bomOf(null)).toBeUndefined();
+    expect(bomOf({ rows: [], no_recipe: [] })).toBeUndefined();
   });
 });
