@@ -19,8 +19,10 @@ describe('help', () => {
     expect(helpFor('rep', 'zzzz')).toEqual([]);
   });
   it('shows updates newer than the last one seen', () => {
-    expect(unseenUpdates('rep', null)).toHaveLength(UPDATES.length);
-    expect(unseenUpdates('rep', UPDATES[0].id)).toEqual([]);
+    expect(unseenUpdates('admin', null)).toHaveLength(UPDATES.length);
+    expect(unseenUpdates('admin', UPDATES[0].id)).toEqual([]);
+    // Role-limited updates (the job board) are hidden from reps.
+    expect(unseenUpdates('rep', null).some(u => u.id === '2026-12-11')).toBe(false);
   });
   it('keeps updates newest first', () => {
     const ids = UPDATES.map(u => u.id);
