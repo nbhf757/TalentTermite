@@ -1,6 +1,6 @@
 // Past-work photos (Nathan 2026-12-10): photos from jobs like this one, from the SharePoint folders synced into the
-// 'past-work' bucket by sync-past-work. Nathan wants them next to the work they go with: the app puts a 'photo' block
-// (two photos) under the matching item (app/src/lib/pastWork.ts photosForItem) and index.ts draws it with the bytes
+// 'past-work' bucket by sync-past-work. Nathan wants them next to the work they go with, picked by the rep: the app puts a
+// 'photo' block (up to 4) under the item (app/src/lib/pastWork.ts pickedForItem) and index.ts draws it with the bytes
 // loaded here. withPastWork (a separate "Our past work" section) is kept only for proposals saved that way. Never fails the proposal.
 import { PDFDocument, StandardFonts, rgb, type PDFImage } from 'npm:pdf-lib@1.17.1';
 import type { createClient } from 'npm:@supabase/supabase-js@2.45.4';
