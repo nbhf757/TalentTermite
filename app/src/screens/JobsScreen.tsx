@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { jobFlags, loadCostSettings, loadJobs, MISSING_TEXT, saveTicket, type CostSettings, type JobRow } from '../lib/jobs';
 import { money as $ } from '../lib/proposalDoc';
+import { autoStage, CHECK_LABEL, checksFor, daysInStage, loadNeeds, loadProgress, nextStage, saveProgress, STAGE_LABEL, STAGE_LIMIT_DAYS, STAGES, type CheckKey, type Needs, type Progress, type Stage } from '../lib/jobBoard';
 
-/** Sold and open jobs. Office enters the FieldRoutes ticket; admins also see estimated cost and margin. */
+/** Sold and open jobs. Board = sold jobs by stage (Nathan 2026-12-11). Office enters the FieldRoutes ticket; admins also see estimated cost and margin. */
 export default function JobsScreen({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<JobRow[] | null>(null);
   const [settings, setSettings] = useState<CostSettings | null>(null);
   const [err, setErr] = useState('');
-  const [show, setShow] = useState<'sold' | 'open' | 'flagged'>('sold');
+  const [show, setShow] = useState<'board' | 'sold' | 'open' | 'flagged'>('board');
   const [tickets, setTickets] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<Record<string, string>>({});
 
@@ -20,7 +21,7 @@ export default function JobsScreen({ onClose }: { onClose: () => void }) {
   const flagPct = settings?.margin_flag_pct ?? 45;
   const canSeeCosts = !!settings; // cost_settings is admin-only, so this is the admin check
   const shown = useMemo(() => (rows ?? []).filter(r =>
-    show === 'sold' ? r.status === 'signed' : show === 'open' ? r.status !== 'signed' : jobFlags(r, flagPct).length > 0), [rows, show, flagPct]);
+    show === 'sold' || show === 'board' ? r.status === 'signed' : show === 'open' ? r.status !== 'signed' : jobFlags(r, flagPct).length > 0), [rows, show, flagPct]);
 
   const sold = (rows ?? []).filter(r => r.status === 'signed');
   const costed = sold.filter(r => r.costing && r.costing.revenue > 0);
@@ -48,14 +49,15 @@ export default function JobsScreen({ onClose }: { onClose: () => void }) {
         </p>
       )}
       <div className="chips">
-        {(['sold', 'open', ...(canSeeCosts ? ['flagged'] as const : [])] as const).map(k => (
+        {(['board', 'sold', 'open', ...(canSeeCosts ? ['flagged'] as const : [])] as const).map(k => (
           <button key={k} className={show === k ? 'chip on' : 'chip'} onClick={() => setShow(k)}>
-            {k === 'sold' ? 'Sold' : k === 'open' ? 'Open' : `Needs a look (${(rows ?? []).filter(r => jobFlags(r, flagPct).length).length})`}
+            {k === 'board' ? 'Board' : k === 'sold' ? 'Sold' : k === 'open' ? 'Open' : `Needs a look (${(rows ?? []).filter(r => jobFlags(r, flagPct).length).length})`}
           </button>
         ))}
       </div>
-      {rows && shown.length === 0 && <p className="muted">Nothing here.</p>}
-      {shown.map(r => {
+      {show === 'board' && rows && <JobBoard jobs={sold} />}
+      {show !== 'board' && rows && shown.length === 0 && <p className="muted">Nothing here.</p>}
+      {show !== 'board' && shown.map(r => {
         const c = r.costing, flags = canSeeCosts ? jobFlags(r, flagPct) : [];
         return (
           <section key={r.id} className={`card open-row${flags.length ? ' stale' : ''}`}>
@@ -85,6 +87,84 @@ export default function JobsScreen({ onClose }: { onClose: () => void }) {
                 {saved[r.id] && <span className={saved[r.id] === 'Saved' ? 'muted' : 'warn-text'}>{saved[r.id]}</span>}
               </label>
             )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Sold jobs grouped by stage, with the readiness checklist, scheduled date and one button to move on. */
+function JobBoard({ jobs }: { jobs: JobRow[] }) {
+  const [prog, setProg] = useState<Map<string, Progress> | null>(null);
+  const [needs, setNeeds] = useState<Map<string, Needs>>(new Map());
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState<Record<string, string>>({});
+  const [hideDone, setHideDone] = useState(true);
+  const ids = useMemo(() => jobs.map(j => j.id), [jobs]);
+  useEffect(() => {
+    Promise.all([loadProgress(ids), loadNeeds(ids)]).then(([p, n]) => { setProg(p); setNeeds(n); }).catch(e => setErr((e as Error).message));
+  }, [ids]);
+  if (err) return <p className="warn small">{err}</p>;
+  if (!prog) return <p className="muted">Loading the board…</p>;
+
+  const none: Needs = { financing: false, deposit: false, permit: false, materials: false };
+  const get = (j: JobRow): Progress => prog.get(j.id) ?? { proposal_id: j.id, stage: 'sold', stage_times: j.signed_at ? { sold: j.signed_at } : {}, checklist: {}, scheduled_date: null, notes: null };
+  const save = async (p: Progress) => {
+    const before = prog.get(p.proposal_id);
+    const now = new Date().toISOString();
+    const next = { ...p, stage_times: p.stage_times[p.stage] ? p.stage_times : { ...p.stage_times, [p.stage]: now } };
+    setProg(m => new Map(m!).set(p.proposal_id, next));
+    try { await saveProgress(next); setMsg(s => ({ ...s, [p.proposal_id]: '' })); }
+    catch (e) { if (before) setProg(m => new Map(m!).set(p.proposal_id, before)); setMsg(s => ({ ...s, [p.proposal_id]: (e as Error).message })); }
+  };
+  const tick = (p: Progress, n: Needs, k: CheckKey, v: boolean) => {
+    const checklist = { ...p.checklist, [k]: v };
+    save({ ...p, checklist, stage: autoStage(p.stage, n, checklist) });
+  };
+  const stages: Stage[] = hideDone ? STAGES.filter(s => s !== 'costed') : [...STAGES];
+
+  return (
+    <div className="board">
+      <p className="small muted">
+        {STAGES.map(s => `${STAGE_LABEL[s]} ${jobs.filter(j => get(j).stage === s).length}`).join(' · ')}{' '}
+        <button className="link" onClick={() => setHideDone(h => !h)}>{hideDone ? 'Show costed' : 'Hide costed'}</button>
+      </p>
+      {stages.map(stage => {
+        const list = jobs.filter(j => get(j).stage === stage);
+        return (
+          <section key={stage} className="board-stage">
+            <h3>{STAGE_LABEL[stage]} <span className="muted">({list.length})</span></h3>
+            {list.length === 0 && <p className="small muted">None.</p>}
+            {list.map(j => {
+              const p = get(j), n = needs.get(j.id) ?? none, nx = nextStage(p, n, p.checklist);
+              const days = daysInStage(p), late = days != null && STAGE_LIMIT_DAYS[stage] != null && days > STAGE_LIMIT_DAYS[stage]!;
+              return (
+                <div key={j.id} className={`card open-row${late ? ' stale' : ''}`}>
+                  <div className="row-between"><strong>#{j.number} {j.customer}</strong><span>{$(j.total)}</span></div>
+                  <div className="small muted">{j.address}{j.rep && <> · {j.rep}</>}{days != null && <> · <span className={late ? 'warn-text' : ''}>{days} {days === 1 ? 'day' : 'days'} here</span></>}{j.fr_ticket_id ? <> · FR #{j.fr_ticket_id}</> : <> · <span className="warn-text">no FieldRoutes ticket yet</span></>}</div>
+                  {STAGES.indexOf(stage) <= STAGES.indexOf('ready') && checksFor(n).length > 0 && (
+                    <div className="chips">
+                      {checksFor(n).map(k => (
+                        <label key={k} className={p.checklist[k] ? 'chip on' : 'chip'}>
+                          <input type="checkbox" checked={!!p.checklist[k]} onChange={e => tick(p, n, k, e.target.checked)} /> {CHECK_LABEL[k]}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  {(stage === 'ready' || stage === 'scheduled') && (
+                    <label className="small ticket-row">Scheduled date
+                      <input type="date" value={p.scheduled_date ?? ''} onChange={e => save({ ...p, scheduled_date: e.target.value || null, stage: e.target.value && stage === 'ready' ? 'scheduled' : p.stage })} />
+                    </label>
+                  )}
+                  <div className="row-between small">
+                    <span className="muted">{nx.why ?? ''}</span>
+                    {nx.stage && <button onClick={() => save({ ...p, stage: nx.stage! })}>Move to {STAGE_LABEL[nx.stage]}</button>}
+                  </div>
+                  {msg[j.id] && <p className="warn-text small">{msg[j.id]}</p>}
+                </div>
+              );
+            })}
           </section>
         );
       })}

@@ -301,3 +301,8 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .appt.done > :not(.chips) { opacity: .6; }
 .appt-notes { white-space: pre-wrap; margin-top: 4px; }
 .appt .chips { margin-top: 8px; }
+/* Job board (2026-12-11) */
+.board-stage { margin-top: 14px; }
+.board-stage h3 { margin: 8px 0; font-size: 17px; }
+.board .chip input { margin: 0 4px 0 0; vertical-align: -2px; }
+.link { background: none; border: 0; color: #3f6d10; text-decoration: underline; padding: 0; font-size: inherit; }
