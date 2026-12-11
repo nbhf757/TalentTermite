@@ -5,7 +5,7 @@
 //  - shape: press and drag a corner of the section being edited; tap a "+" in the middle of a wall to add a corner
 import { useRef, useState, type MouseEvent, type MutableRefObject, type PointerEvent } from 'react';
 import { fitBox, placedVertices, type Point, type Section } from '../lib/footprint';
-import { gridStep, kindInfo, labelAt, numberedMarks, textExtent, textLines, TEXT_FT, wallLabels, type MarkKind } from '../lib/crewMarks';
+import { gridStep, kindInfo, labelAt, lineMid, numberedMarks, snapPoint, textExtent, textLines, TEXT_FT, wallLabels, type MarkKind } from '../lib/crewMarks';
 import { corners } from '../lib/shapeEdit';
 
 type Grab = { type: 'mark'; id: string; idx: number } | { type: 'corner'; idx: number } | { type: 'resize'; id: string };
@@ -27,15 +27,55 @@ export function MarkIcon({ kind, x, y, r, n, sw }: { kind: MarkKind; x: number; 
       {n ? <text x={x + r * 1.1} y={y - r * 0.9} fontSize={r * 1.1} fill={k.color} fontWeight={700} pointerEvents="none">{n}</text> : null}
     </g>
   );
-  if (k.shape === 'z') return (
-    <text x={x} y={y} fontSize={r * 2.6} textAnchor="middle" dominantBaseline="central" fill={k.color} fontWeight={900}
-      fontFamily="Arial, Helvetica, sans-serif" stroke="#fff" strokeWidth={r * 0.18} paintOrder="stroke" pointerEvents="none">Z</text>
+  if (k.shape === 'line') return ( // palette / single-point joists: a short line with its letter in the middle
+    <g>
+      <line x1={x - r} y1={y + r * 0.6} x2={x + r} y2={y - r * 0.6} stroke={k.color} strokeWidth={k.solid ? r * 0.35 : r * 0.25} strokeDasharray={k.solid ? undefined : `${r * 0.4} ${r * 0.2}`} />
+      {k.letter && <><circle cx={x} cy={y} r={r * 0.62} fill={k.color} stroke="#fff" strokeWidth={sw / 2} />
+        <text x={x} y={y} fontSize={r * 0.8} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700} pointerEvents="none">{k.letter}</text></>}
+    </g>
   );
-  const label = n ? String(n) : k.letter ?? '';
+  // Small number beside icons that have no room for it inside (X, hammer, letters).
+  const num = n ? <text x={x + r * 1.1} y={y - r * 0.9} fontSize={r * 1.1} fill={k.color} fontWeight={700} pointerEvents="none">{n}</text> : null;
+  const glyph = (t: string, size: number) => (
+    <text x={x} y={y} fontSize={size} textAnchor="middle" dominantBaseline="central" fill={k.color} fontWeight={900}
+      fontFamily="Arial, Helvetica, sans-serif" stroke="#fff" strokeWidth={r * 0.18} paintOrder="stroke" pointerEvents="none">{t}</text>
+  );
+  // Crawl space door: big Z. Other access: the same Z at icon size (Nathan 2026-12-11).
+  if (k.shape === 'z') return <g>{glyph('Z', r * (k.small ? 1.9 : 2.6))}{num}</g>;
+  if (k.shape === 'glyph') return <g>{glyph(k.letter ?? '', r * 2)}{num}</g>;
+  if (k.shape === 'burst') {
+    const pts = Array.from({ length: 24 }, (_, i) => { const a = (i / 24) * Math.PI * 2, rr = i % 2 ? r * 1.0 : r * 1.25; return `${x + rr * Math.cos(a)},${y + rr * Math.sin(a)}`; }).join(' ');
+    return (
+      <g>
+        <polygon points={pts} fill={k.color} stroke="#fff" strokeWidth={sw / 2} />
+        <text x={x} y={y} fontSize={r * 0.95} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={800} pointerEvents="none">{k.letter}</text>
+        {n ? <text x={x + r * 1.35} y={y - r * 1.05} fontSize={r * 1.1} fill={k.color} fontWeight={700} pointerEvents="none">{n}</text> : null}
+      </g>
+    );
+  }
+  if (k.shape === 'hammer') return (
+    <g>
+      <circle cx={x} cy={y} r={r * 1.1} fill="#fff" stroke={k.color} strokeWidth={sw / 2} />
+      <g transform={`rotate(-40 ${x} ${y})`} fill={k.color}>
+        <rect x={x - r * 0.13} y={y - r * 0.35} width={r * 0.26} height={r * 1.15} rx={r * 0.08} />
+        <rect x={x - r * 0.6} y={y - r * 0.72} width={r * 1.2} height={r * 0.42} rx={r * 0.08} />
+      </g>
+      {num}
+    </g>
+  );
+  if (k.shape === 'tree') return (
+    <g>
+      <circle cx={x} cy={y} r={r * 1.3} fill="#d9f99d" fillOpacity={0.6} stroke={k.color} strokeWidth={sw} strokeDasharray={`${sw * 2} ${sw}`} />
+      <circle cx={x} cy={y} r={r * 0.25} fill={k.color} />
+    </g>
+  );
+  // Circle with the letter inside; numbered ones with a letter (Standing water W) show the number beside it.
+  const inside = k.letter || (n ? String(n) : '');
   return (
     <g>
       <circle cx={x} cy={y} r={r} fill={k.color} stroke="#fff" strokeWidth={sw / 2} />
-      {label && <text x={x} y={y} fontSize={r * 1.15} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700} pointerEvents="none">{label}</text>}
+      {inside && <text x={x} y={y} fontSize={r * 1.15} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700} pointerEvents="none">{inside}</text>}
+      {k.letter && num}
     </g>
   );
 }
@@ -71,8 +111,11 @@ export function DrawnText({ x, y, text, ft, color = '#111827', placeholder }: { 
   );
 }
 
-export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onResize, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef }: {
+export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onResize, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef, placing = 'pin', onBox }: {
   sections: Section[]; activeId: string; mode?: 'view' | 'mark' | 'shape'; pending?: Point[];
+  /** What the armed tool draws (Nathan 2026-12-11): 'line' taps land on piers and beams instead of picking them;
+   *  'area' boxes are pressed and dragged corner to corner (onBox). */
+  placing?: 'pin' | 'line' | 'area'; onBox?: (a: Point, b: Point) => void;
   selected?: string | null; onSelect?: (id: string | null) => void;
   onTap?: (p: Point) => void; onMove?: (id: string, idx: number, p: Point) => void; onResize?: (id: string, p: Point) => void;
   onCorner?: (idx: number, p: Point) => void; onAddCorner?: (wall: number) => void;
@@ -81,7 +124,8 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
 }) {
   const ref = useRef<SVGSVGElement>(null);
   const [grab, setGrab] = useState<Grab | null>(null);
-  const moved = useRef(false), justDragged = useRef(false);
+  const moved = useRef(false), justDragged = useRef(false), downAt = useRef<Point | null>(null);
+  const [box1, setBox1] = useState<{ a: Point; b: Point } | null>(null); // area box being dragged out
   const frozen = useRef<ReturnType<typeof fitBox> | null>(null);
 
   const active = sections.find(s => s.id === activeId)!;
@@ -90,7 +134,7 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   const marks = numberedMarks(sections);
   const texts = marks.filter(m => m.kind === 'text').map(m => ({ m, e: textExtent({ ...m, note: m.note?.trim() ? m.note : 'Text' }) }));
   const fitted = fitBox([...placed.flatMap(p => p.pts), ...placedVertices({ walls: [], origin: active.origin }), ...marks.flatMap(m => m.pts), ...texts.map(t => t.e.corner), ...pending]);
-  const box = grab && frozen.current ? frozen.current : fitted; // keep the view still while dragging
+  const box = (grab || box1) && frozen.current ? frozen.current : fitted; // keep the view still while dragging
   const fs = box.span / 22, sw = box.span / 150, r = box.span / 38;
   const order = [...placed.filter(p => p.s.id !== activeId), ...placed.filter(p => p.s.id === activeId)];
 
@@ -106,33 +150,49 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
 
   const start = (g: Grab) => (e: PointerEvent<SVGElement>) => {
     if (mode === 'view') return;
-    e.stopPropagation(); frozen.current = box; moved.current = false;
+    e.stopPropagation(); frozen.current = box; moved.current = false; downAt.current = toPt(e);
     ref.current?.setPointerCapture?.(e.pointerId); setGrab(g);
   };
+  // Area tools: press on the drawing and drag to the opposite corner.
+  const boxDown = (e: PointerEvent<SVGSVGElement>) => {
+    if (mode !== 'mark' || placing !== 'area' || pending.length || grab) return;
+    const p = toPt(e); if (!p) return;
+    frozen.current = box; ref.current?.setPointerCapture?.(e.pointerId); setBox1({ a: p, b: p });
+  };
   const move = (e: PointerEvent<SVGSVGElement>) => {
+    if (box1) { const p = toPt(e); if (p) setBox1({ a: box1.a, b: p }); return; }
     if (!grab) return;
     const p = toPt(e); if (!p) return;
     moved.current = true;
     if (grab.type === 'mark') onMove?.(grab.id, grab.idx, p); else if (grab.type === 'resize') onResize?.(grab.id, p); else onCorner?.(grab.idx, p);
   };
+  const tol = box.span / 30; // about an icon's width
   const end = () => {
+    if (box1) {
+      const { a, b } = box1; setBox1(null);
+      if (Math.abs(b.x - a.x) >= 0.5 && Math.abs(b.y - a.y) >= 0.5) { onBox?.(a, b); justDragged.current = true; }
+      return;
+    }
     if (!grab) return;
-    if (!moved.current) { // a tap on a mark or corner selects it
-      if (grab.type === 'mark') onSelect?.(selected === grab.id ? null : grab.id); else if (grab.type === 'corner') onSelectCorner?.(selCorner === grab.idx ? null : grab.idx);
+    if (!moved.current) {
+      // Drawing a line: a tap on a pier, beam or line end puts the point there (Nathan 2026-12-11) instead of picking the mark.
+      if (grab.type === 'mark' && placing === 'line' && downAt.current) onTap?.(snapPoint(downAt.current, marks, tol));
+      // Otherwise a tap on a mark or corner selects it
+      else if (grab.type === 'mark') onSelect?.(selected === grab.id ? null : grab.id); else if (grab.type === 'corner') onSelectCorner?.(selCorner === grab.idx ? null : grab.idx);
     }
     justDragged.current = true; setGrab(null);
   };
   const click = (e: MouseEvent<SVGSVGElement>) => {
     if (justDragged.current) { justDragged.current = false; return; }
     if (mode !== 'mark') return;
-    const p = toPt(e); if (p) onTap?.(p);
+    const p = toPt(e); if (p) onTap?.(placing === 'line' ? snapPoint(p, marks, tol) : p);
   };
 
   const activeCorners = mode === 'shape' ? corners(active) : [];
   const activePts = placedVertices(active);
   return (
     <svg ref={ref} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className={`footprint${mode !== 'view' ? ' marking' : ''}`} role="img" aria-label="Foundation drawing"
-      onClick={click} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+      onClick={click} onPointerDown={boxDown} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
       <defs>
         <pattern id="hatch" width={sw * 6} height={sw * 6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1="0" y1="0" x2="0" y2={sw * 6} stroke="#9ca3af" strokeWidth={sw} />
@@ -163,13 +223,14 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
       })}
       {mode !== 'shape' && <circle cx={active.origin?.x ?? 0} cy={active.origin?.y ?? 0} r={box.span / 80} className="fp-start" />}
 
-      {/* Hatched work areas first, so products sit on top */}
+      {/* Boxes first (hatched Inaccessible areas, pools, decks...), so products sit on top */}
       {marks.filter(m => kindInfo(m.kind).shape === 'area').map(m => {
-        const [a, b] = m.pts, x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
+        const k = kindInfo(m.kind), [a, b] = m.pts, x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
         return (
           <g key={m.id} className={selected === m.id ? 'mark-selected' : undefined}>
-            <rect x={x} y={y} width={w} height={h} fill="url(#hatch)" stroke="#6b7280" strokeWidth={sw} strokeDasharray={`${sw * 3} ${sw * 2}`} />
-            <text x={x + w / 2} y={y + h / 2} fontSize={fs * 0.8} textAnchor="middle" dominantBaseline="central" fill="#374151" pointerEvents="none">Work area {Math.round(w * h)} sf</text>
+            <rect x={x} y={y} width={w} height={h} fill={k.fill ?? 'url(#hatch)'} fillOpacity={k.fill ? 0.75 : 1} stroke={k.color} strokeWidth={sw}
+              strokeDasharray={k.fill ? undefined : `${sw * 3} ${sw * 2}`} />
+            <text x={x + w / 2} y={y + h / 2} fontSize={fs * 0.8} textAnchor="middle" dominantBaseline="central" fill="#374151" pointerEvents="none">{k.fill ? k.label.replace(/ \/.*$/, '') : `Inaccessible ${Math.round(w * h)} sf`}</text>
             {mode === 'mark' && m.pts.map((q, i) => <circle key={i} cx={q.x} cy={q.y} r={r * 0.6} fill="#fff" stroke="#6b7280" strokeWidth={sw} className="mark-handle" onPointerDown={start({ type: 'mark', id: m.id, idx: i })} />)}
           </g>
         );
@@ -201,15 +262,20 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
               <circle key={i} cx={q.x} cy={q.y} r={r * 0.55} fill="#fff" stroke={k.color} strokeWidth={sw} className="mark-handle" onPointerDown={start({ type: 'mark', id: m.id, idx: i + 1 })} />
             ))}
             <g className={mode === 'mark' ? 'mark-handle' : undefined} onPointerDown={start({ type: 'mark', id: m.id, idx: 0 })}>
-              {k.shape === 'line'
+              {k.shape === 'line' && m.pts.length > 1
                 ? <circle cx={p.x} cy={p.y} r={r * 0.6} fill={k.color} stroke="#fff" strokeWidth={sw / 2} />
                 : <MarkIcon kind={m.kind} x={p.x} y={p.y} r={r} n={m.n || undefined} sw={sw} />}
             </g>
+            {k.shape === 'line' && k.letter && m.pts.length > 1 && (() => { const c = lineMid(m.pts); return (
+              <g pointerEvents="none"><circle cx={c.x} cy={c.y} r={r * 0.7} fill={k.color} stroke="#fff" strokeWidth={sw / 2} />
+                <text x={c.x} y={c.y} fontSize={r * 0.9} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>{k.letter}</text></g>); })()}
             {selected === m.id && <circle cx={p.x} cy={p.y} r={r * 1.5} fill="none" stroke="#111827" strokeWidth={sw} strokeDasharray={`${sw * 2} ${sw * 2}`} pointerEvents="none" />}
           </g>
         );
       })}
 
+      {box1 && <rect x={Math.min(box1.a.x, box1.b.x)} y={Math.min(box1.a.y, box1.b.y)} width={Math.abs(box1.b.x - box1.a.x)} height={Math.abs(box1.b.y - box1.a.y)}
+        fill="url(#hatch)" fillOpacity={0.6} stroke="#111827" strokeWidth={sw} strokeDasharray={`${sw * 2} ${sw * 2}`} pointerEvents="none" />}
       {pending.length > 0 && <polyline points={pending.map(q => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#111827" strokeWidth={sw * 1.4} strokeDasharray={`${sw * 2} ${sw * 2}`} />}
       {pending.map((q, i) => <circle key={i} cx={q.x} cy={q.y} r={box.span / 90} fill="#111827" />)}
 

@@ -3,7 +3,7 @@ import {
   computeSection, countsExterior, exteriorLf, needsOverrideReview, placedVertices, totals,
   type AreaType, type Point, type Section, type Wall,
 } from '../lib/footprint';
-import { clampTextFt, drawingProblems, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
+import { clampTextFt, drawingProblems, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
 import { addCorner, moveCorner, removeCorner } from '../lib/shapeEdit';
 import PlanEditor, { MarkIcon, type ToPt } from '../components/PlanEditor';
 import DragDraw from '../components/DragDraw';
@@ -66,8 +66,9 @@ export default function DrawingScreen({ sections, setSections }: {
     setLen('');
   };
 
-  // Products and findings: pins go on the section being edited. Lines (beams, drain lines) are tapped point by point,
-  // then finished; hatched work areas take two taps (opposite corners).
+  // Products and findings: pins go on the section being edited. Lines (beams, joists, drain lines, fences) finish on
+  // the second tap, no Finish button (Nathan 2026-12-11); a bend is a new line from the end of the last one.
+  // Boxes (Inaccessible area, pool, deck...): press and drag corner to corner, or tap two opposite corners.
   const addMark = (m: Omit<Mark, 'id'>) => {
     const id = crypto.randomUUID();
     update({ marks: [...(active.marks ?? []), { ...m, id, ...(m.kind === 'beam' ? { count: 1 } : {}) }] });
@@ -81,7 +82,8 @@ export default function DrawingScreen({ sections, setSections }: {
       if (pending.length === 1 && kind === markKind) { setSelected(addMark({ kind, pts: [pending[0], p] })); setPending([]); }
       else { setMarkKind(kind); setPending([p]); }
     } else if (isLineKind(kind)) {
-      if (kind !== markKind) { setMarkKind(kind); setPending([p]); } else setPending(ps => [...ps, p]);
+      if (kind !== markKind || !pending.length) { setMarkKind(kind); setPending([p]); }
+      else if (Math.hypot(p.x - pending[0].x, p.y - pending[0].y) >= 0.5) { setSelected(addMark({ kind, pts: [pending[0], p] })); setPending([]); }
     } else {
       setSelected(addMark({ kind, pts: [p], ...(kind === 'text' ? { note: '', textFt: TEXT_FT } : {}) }));
       if (kind === 'door') setMarkKind(beforeDoor.current); // the door is a one-off: the next tap goes back to what the rep had
@@ -99,7 +101,7 @@ export default function DrawingScreen({ sections, setSections }: {
   const resizeMark = (id: string, ft: number) => setSections(ss => ss.map(s => !s.marks?.some(m => m.id === id) ? s
     : { ...s, marks: s.marks.map(m => (m.id === id ? { ...m, ...resizeText(m, ft) } : m)) }));
   const onResize = (id: string, p: Point) => { const m = marks.find(k => k.id === id); if (m) resizeMark(id, textFtForHandle(m, p)); };
-  const finishLine = () => { if (pending.length >= 2) setSelected(addMark({ kind: markKind, pts: pending })); setPending([]); };
+  const addBox = (a: Point, b: Point) => { setSelected(addMark({ kind: markKind, pts: [a, b] })); setPending([]); };
   const marks = numberedMarks(sections);
   const counts = productCounts(sections);
   const sel = marks.find(m => m.id === selected) ?? null;
@@ -203,9 +205,9 @@ export default function DrawingScreen({ sections, setSections }: {
           <button disabled={selCorner == null} onClick={() => { if (selCorner != null) update(removeCorner(active, selCorner)); setSelCorner(null); }}>Remove selected corner</button>
         </div>
       </>) : mode === 'mark' ? (<>
-        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it; tap it to select it. Beams and drain lines: tap each point, then Finish line. Work area (hatched box, e.g. where insulation comes out): tap two opposite corners. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. Notes and text show on the customer's proposal and the crew map.</p>
+        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it; tap it to select it. Beams, joists, drain lines and fences: tap the start, then the end (tapping a pier or beam puts the end right on it). Inaccessible area, pool, deck, driveway, shed: press and drag from one corner to the opposite corner. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. Notes and text show on the customer's proposal and the crew map.</p>
         <div className="palette">
-          {(['Structural', 'Moisture', 'Findings', 'Areas', 'Text'] as const).map(g => (
+          {GROUPS.map(g => (
             <div key={g} className="palette-group">
               <div className="palette-title">{g}</div>
               <div className="palette-items">
@@ -213,9 +215,10 @@ export default function DrawingScreen({ sections, setSections }: {
                   <button key={k.kind} className={`palette-item${markKind === k.kind ? ' active' : ''}${dragKind === k.kind ? ' dragging' : ''}`}
                     onPointerDown={paletteDown(k.kind)} onPointerUp={paletteUp(k.kind)} onPointerCancel={() => setDragKind(null)}>
                     <svg viewBox="-12 -12 24 24" width="26" height="26" aria-hidden="true">
-                      {k.shape === 'line' ? <line x1="-10" y1="6" x2="10" y2="-6" stroke={k.color} strokeWidth={k.kind === 'beam' ? 5 : 3} strokeDasharray={k.kind === 'beam' ? undefined : '4 2'} />
+                      <defs><pattern id="pal-hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="#9ca3af" strokeWidth="1.2" /></pattern></defs>
+                      {k.shape === 'line' && !k.letter ? <line x1="-10" y1="6" x2="10" y2="-6" stroke={k.color} strokeWidth={k.kind === 'beam' ? 5 : 3} strokeDasharray={k.solid ? undefined : '4 2'} />
                         : k.shape === 'x' ? <g stroke={k.color} strokeWidth={4} strokeLinecap="round"><line x1="-8" y1="-8" x2="8" y2="8" /><line x1="8" y1="-8" x2="-8" y2="8" /></g>
-                        : k.shape === 'area' ? <rect x="-10" y="-8" width="20" height="16" fill="#e5e7eb" stroke={k.color} strokeDasharray="3 2" />
+                        : k.shape === 'area' ? <rect x="-10" y="-8" width="20" height="16" fill={k.fill ?? 'url(#pal-hatch)'} stroke={k.color} strokeDasharray={k.fill ? undefined : '3 2'} />
                         : k.shape === 'text' ? <text x="0" y="1" fontSize="18" fontWeight="700" textAnchor="middle" dominantBaseline="central" fill={k.color}>T</text>
                         : <MarkIcon kind={k.kind} x={0} y={0} r={9} n={k.numbered ? 1 : undefined} sw={1.5} />}
                     </svg>
@@ -227,12 +230,11 @@ export default function DrawingScreen({ sections, setSections }: {
           ))}
         </div>
         <PlanEditor sections={sections} activeId={activeId} mode="mark" pending={pending} toPtRef={toPtRef}
+          placing={isLineKind(markKind) ? 'line' : isAreaKind(markKind) ? 'area' : 'pin'} onBox={addBox}
           onTap={onTap} onMove={moveMark} onResize={onResize} selected={selected} onSelect={setSelected} />
         {(isLineKind(markKind) || isAreaKind(markKind)) && pending.length > 0 && (
           <div className="chips">
-            {isLineKind(markKind) && <button className="primary" disabled={pending.length < 2} onClick={finishLine}>Finish {kindInfo(markKind).label.toLowerCase()}</button>}
-            {isAreaKind(markKind) && <span className="small">Now tap the opposite corner.</span>}
-            {isLineKind(markKind) && <button onClick={() => setPending(ps => ps.slice(0, -1))}>Undo point</button>}
+            <span className="small">{isAreaKind(markKind) ? 'Now tap the opposite corner.' : `Now tap where the ${kindInfo(markKind).label.toLowerCase()} ends.`}</span>
             <button onClick={() => setPending([])}>Cancel</button>
           </div>
         )}

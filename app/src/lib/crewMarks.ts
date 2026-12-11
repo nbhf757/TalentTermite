@@ -3,7 +3,7 @@
 // the shared drawing (same coordinates as placedVertices).
 //  - pins: one point (piers, dehu, findings...)
 //  - lines: two or more points (beams, drain lines)
-//  - areas: two points = opposite corners of a hatched box (a work area, e.g. only this section of insulation comes out)
+//  - areas: two points = opposite corners of a box: hatched Inaccessible area, or an outside detail (pool, deck...)
 // Exclusion = rodent exclusion point (seal an entry point, screen a gable vent), drawn as a red X (Nathan 2026-12-04).
 // Findings and notes get numbers for the legend; products are counted instead (e.g. "23 piers").
 import { placedVertices, type Point, type Section } from './footprint';
@@ -21,16 +21,25 @@ export function drawingProblems(sections: Pick<Section, 'label' | 'areaType' | '
 export type MarkKind =
   | 'pier' | 'beam' | 'joist' | 'hanger'
   | 'dehu' | 'sump' | 'drain' | 'vapor'
+  | 'termite' | 'termite_damage' | 'sentricon'
   | 'exclusion' | 'damage' | 'rot' | 'water' | 'repair' | 'door' | 'access' | 'note'
-  | 'area' | 'text';
+  | 'area' | 'tree' | 'fence' | 'pool' | 'deck' | 'driveway' | 'shed'
+  | 'text';
 /** count/size: joists and beams, e.g. 4 of 2x8x12, or 3 of 6x6x8.
  *  Text on the drawing (Nathan 2026-12-04): note is the words, textFt the letter height in feet, pts[0] where the first line starts. */
 export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string; textFt?: number };
 
-export type Shape = 'pin' | 'square' | 'x' | 'z' | 'line' | 'area' | 'text';
+// glyph: a bold letter with no circle (T termite evidence, S Sentricon); burst: letters in a red jagged circle (TD);
+// hammer: repair; tree: outside detail (Nathan 2026-12-11).
+export type Shape = 'pin' | 'square' | 'x' | 'z' | 'line' | 'area' | 'text' | 'hammer' | 'glyph' | 'burst' | 'tree';
+export type Group = 'Structural' | 'Moisture' | 'Termite' | 'Findings' | 'Areas' | 'Outside' | 'Text';
+export const GROUPS: Group[] = ['Structural', 'Moisture', 'Termite', 'Findings', 'Areas', 'Outside', 'Text'];
 export type KindInfo = {
-  kind: MarkKind; label: string; plural: string; color: string; shape: Shape; group: 'Structural' | 'Moisture' | 'Findings' | 'Areas' | 'Text';
-  letter?: string;      // drawn on the icon
+  kind: MarkKind; label: string; plural: string; color: string; shape: Shape; group: Group;
+  letter?: string;      // drawn on the icon (lines: in a circle at the middle of the line)
+  small?: boolean;      // z: the size of the other icons (Other access) instead of the big crawl space door Z
+  solid?: boolean;      // line: solid instead of dashed
+  fill?: string;        // area: fill color (no fill = hatched, Inaccessible area)
   numbered?: boolean;   // gets a legend number (findings, notes)
   sized?: boolean;      // takes a count and lumber size
   sizes?: string[];
@@ -49,23 +58,34 @@ export const BEAM_SIZES = ['6x6x8', '4x6x8', 'Triple 2x8x8', '6x6x10', '6x6x12',
 
 export const MARK_KINDS: KindInfo[] = [
   { kind: 'pier', label: 'Pier', plural: 'piers', color: '#57534e', shape: 'square', group: 'Structural' },
-  { kind: 'beam', label: 'Beam', plural: 'beams', color: '#dc2626', shape: 'line', group: 'Structural', sized: true, sizes: BEAM_SIZES },
-  { kind: 'joist', label: 'Joists', plural: 'joists', color: '#2563eb', shape: 'pin', letter: 'J', group: 'Structural', sized: true, sizes: JOIST_SIZES },
+  { kind: 'beam', label: 'Beam', plural: 'beams', color: '#dc2626', shape: 'line', solid: true, group: 'Structural', sized: true, sizes: BEAM_SIZES },
+  // Joists: a line with a J in a circle at its middle (Nathan 2026-12-11). Older proposals have them as a single point.
+  { kind: 'joist', label: 'Joists', plural: 'joists', color: '#2563eb', shape: 'line', solid: true, letter: 'J', group: 'Structural', sized: true, sizes: JOIST_SIZES },
   { kind: 'hanger', label: 'Joist hanger', plural: 'joist hangers', color: '#64748b', shape: 'pin', letter: 'H', group: 'Structural' },
   { kind: 'dehu', label: 'Dehumidifier', plural: 'dehumidifiers', color: '#7c3aed', shape: 'pin', letter: 'D', group: 'Moisture' },
   { kind: 'sump', label: 'Sump pump', plural: 'sump pumps', color: '#1d4ed8', shape: 'pin', letter: 'S', group: 'Moisture' },
   { kind: 'drain', label: 'Drain line', plural: 'drain lines', color: '#0284c7', shape: 'line', group: 'Moisture' },
   { kind: 'vapor', label: 'Vapor barrier', plural: 'vapor barrier', color: '#0d9488', shape: 'pin', letter: 'V', group: 'Moisture', sized: true, noCount: true, sizeLabel: 'Thickness', sizes: VAPOR_SIZES },
+  { kind: 'termite', label: 'Termite evidence', plural: 'termite evidence', color: '#7c2d12', shape: 'glyph', letter: 'T', group: 'Termite', numbered: true },
+  { kind: 'termite_damage', label: 'Termite damage', plural: 'termite damage', color: '#dc2626', shape: 'burst', letter: 'TD', group: 'Termite', numbered: true },
+  { kind: 'sentricon', label: 'Sentricon station', plural: 'Sentricon stations', color: '#15803d', shape: 'glyph', letter: 'S', group: 'Termite' },
   { kind: 'exclusion', label: 'Exclusion (rodent entry)', plural: 'exclusion points', color: '#dc2626', shape: 'x', group: 'Findings', numbered: true },
   { kind: 'damage', label: 'Damage', plural: 'damage', color: '#c0392b', shape: 'pin', group: 'Findings', numbered: true, sized: true, noCount: true, fixed: true, sizeLabel: 'Type', sizes: DAMAGE_TYPES },
   { kind: 'rot', label: 'Wood rot / fungus', plural: 'wood rot', color: '#a16207', shape: 'pin', group: 'Findings', numbered: true },
-  { kind: 'water', label: 'Standing water', plural: 'standing water', color: '#0891b2', shape: 'pin', group: 'Findings', numbered: true },
-  { kind: 'repair', label: 'Repair here', plural: 'repairs', color: '#d35400', shape: 'pin', group: 'Findings', numbered: true },
+  { kind: 'water', label: 'Standing water', plural: 'standing water', color: '#0891b2', shape: 'pin', letter: 'W', group: 'Findings', numbered: true },
+  { kind: 'repair', label: 'Repair here', plural: 'repairs', color: '#d35400', shape: 'hammer', group: 'Findings', numbered: true },
   // Big bold "Z" like the paper drawings (Nathan 2026-12-11); no number, it is not a product either.
   { kind: 'door', label: 'Crawl space door', plural: 'crawl space doors', color: '#111111', shape: 'z', group: 'Findings' },
-  { kind: 'access', label: 'Other access', plural: 'access', color: '#15803d', shape: 'pin', group: 'Findings', numbered: true },
+  { kind: 'access', label: 'Other access', plural: 'access', color: '#111111', shape: 'z', small: true, group: 'Findings', numbered: true },
   { kind: 'note', label: 'Note', plural: 'notes', color: '#475569', shape: 'pin', group: 'Findings', numbered: true },
-  { kind: 'area', label: 'Work area (hatched)', plural: 'work areas', color: '#6b7280', shape: 'area', group: 'Areas' },
+  { kind: 'area', label: 'Inaccessible area', plural: 'inaccessible areas', color: '#6b7280', shape: 'area', group: 'Areas' },
+  // Outside details (Nathan 2026-12-11): on the drawing only, never counted as products.
+  { kind: 'tree', label: 'Tree', plural: 'trees', color: '#3f6212', shape: 'tree', group: 'Outside' },
+  { kind: 'fence', label: 'Fence line', plural: 'fence lines', color: '#92400e', shape: 'line', group: 'Outside' },
+  { kind: 'pool', label: 'Pool', plural: 'pools', color: '#0284c7', shape: 'area', fill: '#bae6fd', group: 'Outside' },
+  { kind: 'deck', label: 'Deck', plural: 'decks', color: '#a16207', shape: 'area', fill: '#fde68a', group: 'Outside' },
+  { kind: 'driveway', label: 'Driveway / patio', plural: 'driveways', color: '#6b7280', shape: 'area', fill: '#e5e7eb', group: 'Outside' },
+  { kind: 'shed', label: 'Shed / building', plural: 'sheds', color: '#57534e', shape: 'area', fill: '#f5f5f4', group: 'Outside' },
   { kind: 'text', label: 'Type text', plural: 'text', color: '#111827', shape: 'text', group: 'Text' },
 ];
 
@@ -95,8 +115,60 @@ export const resizeText = (m: Pick<Mark, 'pts' | 'note' | 'textFt'>, ft: number)
 export const kindInfo = (k: MarkKind): KindInfo => MARK_KINDS.find(m => m.kind === k) ?? MARK_KINDS.find(m => m.kind === 'note')!;
 export const isLineKind = (k: MarkKind) => kindInfo(k).shape === 'line';
 export const isAreaKind = (k: MarkKind) => kindInfo(k).shape === 'area';
-/** A mark is finished when it has enough points: lines need two, areas exactly two corners. */
-export const isComplete = (m: Pick<Mark, 'kind' | 'pts'>) => m.pts.length >= (isLineKind(m.kind) || isAreaKind(m.kind) ? 2 : 1);
+/** A mark is finished when it has enough points: lines need two, areas exactly two corners.
+ *  Joists were a single point before they became lines (Nathan 2026-12-11), so one point still counts for them. */
+export const isComplete = (m: Pick<Mark, 'kind' | 'pts'>) => m.pts.length >= ((isLineKind(m.kind) && m.kind !== 'joist') || isAreaKind(m.kind) ? 2 : 1);
+
+/** Middle of a line by length, where its letter goes (the J on joists). */
+export function lineMid(pts: Point[]): Point {
+  if (pts.length < 2) return pts[0];
+  const segs = pts.slice(1).map((b, i) => Math.hypot(b.x - pts[i].x, b.y - pts[i].y));
+  let half = segs.reduce((t, l) => t + l, 0) / 2;
+  for (let i = 0; i < segs.length; i++) {
+    if (half <= segs[i] || i === segs.length - 1) {
+      const t = segs[i] ? Math.min(1, half / segs[i]) : 0, a = pts[i], b = pts[i + 1];
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+    half -= segs[i];
+  }
+  return pts[0];
+}
+
+/** Nearest point on a line to p. */
+function nearestOnLine(p: Point, pts: Point[]): Point {
+  let best = pts[0], d = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+    const q = { x: a.x + dx * t, y: a.y + dy * t }, dq = Math.hypot(q.x - p.x, q.y - p.y);
+    if (dq < d) { d = dq; best = q; }
+  }
+  return best;
+}
+
+/** Where a tap lands when drawing a line (Nathan 2026-12-11: beams rest on piers, joists end on beams):
+ *  on a pier or other icon within tol, else on a line (or its end) within tol, else where it was tapped. */
+export function snapPoint(p: Point, marks: Pick<Mark, 'kind' | 'pts'>[], tol: number): Point {
+  const r = (q: Point) => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 });
+  let best: Point | null = null, d = tol;
+  for (const m of marks) {
+    const sh = kindInfo(m.kind).shape;
+    if (sh === 'area' || sh === 'text' || !m.pts.length) continue;
+    if (sh !== 'line' || m.pts.length === 1) { const dq = Math.hypot(m.pts[0].x - p.x, m.pts[0].y - p.y); if (dq <= d) { d = dq; best = m.pts[0]; } }
+  }
+  if (best) return r(best);
+  for (const m of marks) {
+    if (kindInfo(m.kind).shape !== 'line' || m.pts.length < 2) continue;
+    for (const e of [m.pts[0], m.pts[m.pts.length - 1]]) { const dq = Math.hypot(e.x - p.x, e.y - p.y); if (dq <= d) { d = dq; best = e; } }
+  }
+  if (best) return r(best);
+  for (const m of marks) {
+    if (kindInfo(m.kind).shape !== 'line' || m.pts.length < 2) continue;
+    const q = nearestOnLine(p, m.pts), dq = Math.hypot(q.x - p.x, q.y - p.y);
+    if (dq <= d) { d = dq; best = q; }
+  }
+  return best ? r(best) : p;
+}
 
 /** "4 x 2x8x12", "4 joists", "2x8x12" or "" */
 export const joistText = (m: Pick<Mark, 'count' | 'size'>) => {
@@ -125,10 +197,10 @@ export function productCounts(sections: Pick<Section, 'marks'>[]): string[] {
   const all = sections.flatMap(s => s.marks ?? []).filter(isComplete);
   const out: string[] = [];
   for (const k of MARK_KINDS) {
-    if (k.numbered || k.shape === 'text' || k.shape === 'z') continue;
+    if (k.numbered || k.shape === 'text' || k.shape === 'z' || k.group === 'Outside') continue;
     const ms = all.filter(m => m.kind === k.kind);
     if (!ms.length) continue;
-    if (k.kind === 'area') { out.push(`${ms.length} ${ms.length === 1 ? 'work area' : k.plural} (${Math.round(ms.reduce((t, m) => t + boxSf(m.pts[0], m.pts[1]), 0))} sq ft)`); continue; }
+    if (k.kind === 'area') { out.push(`${ms.length} ${ms.length === 1 ? 'inaccessible area' : k.plural} (${Math.round(ms.reduce((t, m) => t + boxSf(m.pts[0], m.pts[1]), 0))} sq ft)`); continue; }
     if (k.noCount) {
       const by = new Map<string, number>();
       for (const m of ms) { const size = (m.size ?? '').trim() || `${(k.sizeLabel ?? 'size').toLowerCase()} not set`; by.set(size, (by.get(size) ?? 0) + 1); }

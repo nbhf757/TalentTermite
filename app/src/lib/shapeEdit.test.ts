@@ -28,10 +28,10 @@ describe('reshape by corners', () => {
     s = removeCorner(s, 4);
     expect(computeSection(s).calcAreaSf).toBe(1200);
   });
-  it('a hatched work area is counted, not taken off the sq ft', () => {
+  it('a hatched inaccessible area is counted, not taken off the sq ft', () => {
     const s: Section = { ...box(), marks: [{ id: 'x', kind: 'area', pts: [{ x: 0, y: 20 }, { x: 10, y: 30 }] }] };
     expect(computeSection(s).calcAreaSf).toBe(1200);
-    expect(productCounts([s])).toEqual(['1 work area (100 sq ft)']);
+    expect(productCounts([s])).toEqual(['1 inaccessible area (100 sq ft)']);
   });
   it('counts products like ArcSite', () => {
     const p = (k: 'pier' | 'dehu', x: number) => ({ id: `${k}${x}`, kind: k, pts: [{ x, y: 5 }] });

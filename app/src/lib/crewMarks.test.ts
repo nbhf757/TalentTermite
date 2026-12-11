@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crewMap, drawingProblems, joistText, kindInfo, numberedMarks, productCounts, wallLabels, type Mark } from './crewMarks';
+import { crewMap, drawingProblems, joistText, kindInfo, lineMid, numberedMarks, productCounts, snapPoint, wallLabels, type Mark } from './crewMarks';
 import { cleanMap, fitter } from '../../../supabase/functions/submit-proposal/crewmap';
 import type { Section } from './footprint';
 
@@ -90,5 +90,30 @@ describe('crawl space door mark', () => {
     const s = { label: 'Crawl', marks: [{ id: 'd', kind: 'door' as const, pts: [{ x: 0, y: 10 }] }] };
     expect(numberedMarks([s])[0].n).toBe(0);
     expect(productCounts([s])).toEqual([]);
+  });
+});
+
+describe('drawing marks, Nathan 2026-12-11', () => {
+  const pier: Mark = { id: 'p', kind: 'pier', pts: [{ x: 10, y: 10 }] };
+  const beam: Mark = { id: 'b', kind: 'beam', pts: [{ x: 0, y: 20 }, { x: 20, y: 20 }] };
+  it('a tap near a pier lands on the pier; near a beam lands on the beam', () => {
+    expect(snapPoint({ x: 10.6, y: 9.5 }, [pier, beam], 1)).toEqual({ x: 10, y: 10 });
+    expect(snapPoint({ x: 7.3, y: 20.6 }, [pier, beam], 1)).toEqual({ x: 7.3, y: 20 });
+    expect(snapPoint({ x: 19.6, y: 20.4 }, [pier, beam], 1)).toEqual({ x: 20, y: 20 });
+    expect(snapPoint({ x: 5, y: 5 }, [pier, beam], 1)).toEqual({ x: 5, y: 5 });
+  });
+  it('joists are lines with a J in the middle; old single-point joists still count', () => {
+    expect(kindInfo('joist').shape).toBe('line');
+    expect(lineMid([{ x: 0, y: 0 }, { x: 10, y: 0 }])).toEqual({ x: 5, y: 0 });
+    const s = { marks: [{ id: 'j', kind: 'joist' as const, pts: [{ x: 1, y: 1 }], count: 2, size: '2x8x12' }, { id: 'j2', kind: 'joist' as const, pts: [{ x: 0, y: 0 }, { x: 0, y: 8 }], count: 3, size: '2x8x12' }] };
+    expect(productCounts([s])).toEqual(['5 x 2x8x12 joists']);
+  });
+  it('Sentricon stations are counted; outside details and termite findings are not', () => {
+    const s = { marks: [
+      { id: 's1', kind: 'sentricon' as const, pts: [{ x: 1, y: 1 }] }, { id: 's2', kind: 'sentricon' as const, pts: [{ x: 2, y: 1 }] },
+      { id: 't', kind: 'tree' as const, pts: [{ x: 30, y: 30 }] }, { id: 'pl', kind: 'pool' as const, pts: [{ x: 0, y: 40 }, { x: 10, y: 60 }] },
+      { id: 'te', kind: 'termite' as const, pts: [{ x: 3, y: 3 }] }] };
+    expect(productCounts([s])).toEqual(['2 Sentricon stations']);
+    expect(numberedMarks([{ label: 'Main', ...s }]).filter(m => m.n).map(m => m.kind)).toEqual(['termite']);
   });
 });
