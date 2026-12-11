@@ -45,7 +45,7 @@ const FINDINGS_CLOSE = 'If you have any questions, please feel free to contact u
 
 const OBSTRUCTION = [
   '<strong>NOTICE: OBSTRUCTION OF REPAIRS DUE TO WIRING, PLUMBING, OR DUCTWORK</strong>',
-  'Wiring, plumbing, or ductwork is obstructing the scheduled wood repairs and must be temporarily relocated prior to the repair date. Please review the photo report provided for specific locations.',
+  'Wiring, plumbing, or ductwork is obstructing the scheduled wood repairs and must be temporarily relocated prior to repairs being scheduled. Please review the photo report provided for specific locations.',
   'It is the customer\'s responsibility to hire and obtain a contractor to complete this work.',
   'Failure to address these obstructions in advance may result in additional charges, at the customer\'s expense, if Talent Pest Control is required to coordinate relocation with a third-party vendor.',
 ];
@@ -58,7 +58,8 @@ export function tmrBody(t: TmrTemplate, o: TmrOptions): string {
     if (!o.condo) parts.push(CLEAR_WARRANTY);
     parts.push(...CLEAR_CLOSE);
   } else {
-    parts.push(FINDINGS_OPEN, ...(t === 'sentricon' ? SENTRICON_BODY : PROPOSAL_BODY), FINDINGS_CLOSE);
+    // Sentricon version has no findings opener (Nathan 2026-12-11: use it exactly as sent).
+    parts.push(...(t === 'sentricon' ? SENTRICON_BODY : [FINDINGS_OPEN, ...PROPOSAL_BODY]), FINDINGS_CLOSE);
   }
   if (o.blocksRepairs && t !== 'clear') parts.push(...OBSTRUCTION);
   return parts.map(P).join('');

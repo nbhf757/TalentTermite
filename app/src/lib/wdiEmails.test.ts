@@ -26,6 +26,9 @@ describe('buyer-side office email (Nathan 2026-12-11)', () => {
   it('obstruction notice only on findings', () => {
     expect(tmrBody('proposal', { condo: false, sentricon: false, blocksRepairs: true })).toContain('OBSTRUCTION OF REPAIRS');
     expect(tmrBody('clear', { condo: false, sentricon: false, blocksRepairs: true })).not.toContain('OBSTRUCTION');
-    expect(tmrBody('sentricon', { condo: false, sentricon: true, blocksRepairs: false })).toContain('Sentricon Buyer/Seller Activation form');
+    const sen = tmrBody('sentricon', { condo: false, sentricon: true, blocksRepairs: false });
+    expect(sen).toContain('Sentricon Buyer/Seller Activation form');
+    expect(sen).not.toContain('FINDINGS THAT REQUIRE');
+    expect(tmrBody('proposal', { condo: false, sentricon: false, blocksRepairs: true })).toContain('prior to repairs being scheduled');
   });
 });

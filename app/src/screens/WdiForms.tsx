@@ -28,7 +28,7 @@ export function WdiSetup({ wdi, onChange }: { wdi: Wdi; onChange: (w: Wdi) => vo
             {(['seller', 'buyer'] as const).map(o => <button key={o} className={wdi.orderedBy === o ? 'tab active' : 'tab'} onClick={() => up({ orderedBy: o })}>{o === 'seller' ? 'Seller' : 'Buyer'}</button>)}
           </span>
         </label>
-        {wdi.kind === 'buyer' && <label className="check"><input type="checkbox" checked={!!wdi.condo} onChange={e => up({ condo: e.target.checked })} /> Condo (no buyer's termite warranty in the email)</label>}
+        {wdi.kind === 'buyer' && <label className="check"><input type="checkbox" checked={!!wdi.condo} onChange={e => up({ condo: e.target.checked })} /> Condo (FieldRoutes "Condo/Not Eligible" flag also counts; no buyer's warranty in the email)</label>}
         <h3 style={{ marginTop: 12 }}>{agentLabel(wdi.kind)}</h3>
         <div className="form-grid">
           <label>Name<input value={wdi.agent.name} onChange={e => up({ agent: { ...wdi.agent, name: e.target.value } })} /></label>

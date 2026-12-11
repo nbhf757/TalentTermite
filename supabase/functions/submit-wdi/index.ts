@@ -125,6 +125,45 @@ async function frUploadPdf(db: Db, wdiId: string, frCustomerId: string, pdf: Uin
   return String(data.result ?? '');
 }
 
+/** True when the FieldRoutes customer has the generic flag "Condo/Not Eligible" (Nathan 2026-12-11). Read-only calls.
+ *  null when it can't be told (then the inspector's Condo tick decides). Logs only flag ids and response shape. */
+async function frCondo(db: Db, wdiId: string, frCustomerId: string): Promise<boolean | null> {
+  const auth = { authenticationKey: Deno.env.get('FR_AUTH_KEY') ?? '', authenticationToken: Deno.env.get('FR_AUTH_TOKEN') ?? '' };
+  const call = async (path: string, params: Record<string, string>) => {
+    const r = await fetch(`${frBase()}/${path}`, { method: 'POST', body: new URLSearchParams({ ...params, ...auth }) });
+    const d = await r.json().catch(() => ({})) as Record<string, unknown>;
+    delete d.params; delete d.tokenUsage;
+    return { status: r.status, d };
+  };
+  try {
+    const f = await call('genericFlag/search', { includeData: '1' });
+    const flags = (Array.isArray(f.d.genericFlags) ? f.d.genericFlags : []) as Record<string, unknown>[];
+    const ids = flags.filter(x => /condo/i.test(`${x.code ?? ''} ${x.description ?? ''} ${x.name ?? ''}`)).map(x => String(x.genericFlagID ?? x.flagID ?? x.id ?? '')).filter(Boolean);
+    const a = await call('genericFlagAssignment/search', { entityID: frCustomerId, type: 'customer', includeData: '1' });
+    const text = JSON.stringify(a.d);
+    const hit = ids.some(id => new RegExp(`"(genericFlagID|flagID)":"?${id}"?[,}]`).test(text));
+    await db.from('fr_sync_log').insert({ wdi_id: wdiId, action: 'condo_flag_check', request: { customerID: frCustomerId },
+      response: { flags_status: f.status, flag_keys: Object.keys(f.d), condo_flag_ids: ids, assign_status: a.status, assign_keys: Object.keys(a.d), assign_count: Number(a.d.count ?? -1), condo: hit }, ok: f.status === 200 && a.status === 200 });
+    if (!ids.length || a.status !== 200) return null;
+    return hit;
+  } catch (e) { console.error('condo flag', (e as Error).message); return null; }
+}
+
+/** The Sentricon Buyer/Seller Activation form (Nathan, updated 12/1/26). Kept in storage; first use copies it from the repo. */
+async function sentriconForm(db: Db): Promise<Uint8Array | null> {
+  const path = 'forms/sentricon_buyer_seller.pdf';
+  const have = await db.storage.from('proposals').download(path);
+  if (have.data) return new Uint8Array(await have.data.arrayBuffer());
+  const token = Deno.env.get('GITHUB_TOKEN');
+  if (!token) return null;
+  const r = await fetch(`https://api.github.com/repos/${Deno.env.get('GITHUB_REPO') || 'nbhf757/talenttermite'}/contents/docs/forms/Sentricon_RE_Buyer_Seller_Form_2026-12-01.pdf?ref=dev`,
+    { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github.raw', 'User-Agent': 'talent-app' } });
+  if (!r.ok) return null;
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  await db.storage.from('proposals').upload(path, bytes, { contentType: 'application/pdf', upsert: true });
+  return bytes;
+}
+
 /** Email sentence about the pre-listing report; it only mentions prices the report actually shows (Nathan 2026-12-11).
  *  Older app versions send no price_sections: keep the old wording for them. */
 function listingSentence(sections: unknown): string {
@@ -298,8 +337,16 @@ Deno.serve(async req => {
           if (dl.data) files.push({ key: 'proposal', filename: `Proposal_${prop.number}_${slug}.pdf`, label: `Proposal #${prop.number}`, bytes: new Uint8Array(await dl.data.arrayBuffer()) });
         }
         if (t !== 'clear') draftNotes.push(prop?.unsigned_pdf_path ? `Proposal #${prop.number} is attached to the draft.` : 'No open proposal for this customer in the app, so the CSR needs to attach it.');
-        if (t === 'sentricon') draftNotes.push('Attach the Sentricon Buyer/Seller Activation form before sending.');
-        tmr = tmrBody(t, { condo: !!p.condo, sentricon, blocksRepairs: !!(p.moisture as { blocksRepairs?: boolean }).blocksRepairs });
+        if (t === 'sentricon') {
+          const form = await sentriconForm(db).catch(() => null);
+          if (form) files.push({ key: 'sentricon_form', filename: 'Sentricon_Buyer_Seller_Activation_Form.pdf', label: 'Sentricon Buyer/Seller form', bytes: form });
+          else draftNotes.push('Attach the Sentricon Buyer/Seller Activation form before sending.');
+        }
+        // Condo: the FieldRoutes generic flag "Condo/Not Eligible", or the inspector's tick when FieldRoutes can't say.
+        const frFlag = t === 'clear' && cust.fr_customer_id && frBase() ? await frCondo(db, id, cust.fr_customer_id) : null;
+        const condo = frFlag ?? !!p.condo;
+        if (t === 'clear' && condo) draftNotes.push('Condo: the buyer\'s warranty paragraph was left out.');
+        tmr = tmrBody(t, { condo, sentricon, blocksRepairs: !!(p.moisture as { blocksRepairs?: boolean }).blocksRepairs });
       }
       const html = `<p>${hello}</p>` + (tmr ? tmr : rev
         ? `<p>Attached are the revised ${what} for ${where}, inspected ${esc(inspectedOn)} by ${esc(inspector)}. These replace the reports we sent earlier.</p>`
