@@ -798,7 +798,7 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
       const { error: ce } = await db.rpc('compute_proposal_costing', { pid: r.id });
       if (ce) console.error('costing', ce.message);
     }
-    const { data: lines } = await db.from('proposal_lines').select('price_item_id, name, qty').eq('proposal_id', r.id) as unknown as { data: Record<string, unknown>[] | null };
+    const { data: lines } = await db.from('proposal_lines').select('price_item_id, name, qty, unit_price, line_total').eq('proposal_id', r.id) as unknown as { data: Record<string, unknown>[] | null };
     const p: SoldInfo = { payment_method: method, doc: signedDoc, quote: kept ? { total: kept.total, down_amount: kept.down.amount } : { total: Number(r.total), down_amount: Number(r.down_payment_amount ?? 0) } };
     const done = await finishSigned(db, { id: r.id, number: r.number, pdf, frCustomerId: cust.fr_customer_id, email: cust.email, firstName: cust.first_name ?? '', names, p, lines: lines ?? [], crew: cleanMap(r.crew_map) });
     await signedAlert(db, { id: r.id, number: r.number, customer: names.customer, rep: repName, online: true, payment: METHOD_TEXT[method],
