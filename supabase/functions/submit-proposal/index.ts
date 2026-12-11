@@ -10,6 +10,7 @@
 // Those two actions need no login (the token is the key); everything else needs a signed-in Talent user.
 // Deployed with verify_jwt off for that reason: the rep path checks the user's JWT itself below.
 import { chosenBlocks, choiceTotals, type Block, type Choice } from './choice.ts';
+import { buildAddOns } from './frjob.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
@@ -542,13 +543,42 @@ async function frSoldTasks(db: Db, proposalId: string, frCustomerId: string, tex
   return { ids, problems };
 }
 
+/** Creates the sold job in FieldRoutes: a one-time subscription with the signed lines as add-ons (Nathan 2026-12-11).
+ *  Off until app_settings.fr_job.enabled is true. Skipped when the customer left packages out (office adds those by hand)
+ *  or when the proposal already has a FieldRoutes subscription. */
+async function frCreateJob(db: Db, id: string, frCustomerId: string, lines: Record<string, unknown>[], total: number, declined: boolean) {
+  const { data: setting } = await db.from('app_settings').select('value').eq('key', 'fr_job').maybeSingle();
+  const cfg = (setting?.value ?? {}) as { enabled?: boolean; service_id?: number };
+  if (!cfg.enabled) return { note: undefined as string | undefined };
+  const { data: prev } = await db.from('proposals').select('fr_subscription_id').eq('id', id).maybeSingle();
+  if (prev?.fr_subscription_id) return { subscription_id: String(prev.fr_subscription_id) };
+  if (declined) return { note: 'Customer left packages out, so the FieldRoutes job was not created automatically. Please add it by hand.' };
+  const ids = [...new Set(lines.map(l => String(l.price_item_id ?? '')).filter(Boolean))];
+  const { data: items } = ids.length ? await db.from('price_items').select('id,fr_product_id').in('id', ids) : { data: [] };
+  const prod = new Map((items ?? []).map(i => [String(i.id), i.fr_product_id == null ? null : Number(i.fr_product_id)]));
+  const { addons } = buildAddOns(lines.map(l => ({
+    name: String(l.name ?? ''), qty: Number(l.qty ?? 0), unit_price: Number(l.unit_price ?? 0), line_total: Number(l.line_total ?? 0),
+    fr_product_id: prod.get(String(l.price_item_id ?? '')) ?? null,
+  })), total);
+  const sub = await frCall(db, id, 'subscription_create', 'subscription/create', new URLSearchParams({
+    customerID: frCustomerId, serviceID: String(cfg.service_id ?? 1), frequency: '0', active: '1', ...frAuth(),
+  }), { customerID: frCustomerId, serviceID: cfg.service_id ?? 1, frequency: 0 });
+  const subId = String(sub.result ?? '');
+  if (!subId) throw new Error('FieldRoutes did not return a subscription number');
+  await db.from('proposals').update({ fr_subscription_id: subId }).eq('id', id);
+  if (addons.length) await frCall(db, id, 'subscription_addons', 'subscription/setInitialAddOns', new URLSearchParams({
+    subscriptionID: subId, addons: JSON.stringify(addons), ...frAuth(),
+  }), { subscriptionID: subId, addons });
+  return { subscription_id: subId };
+}
+
 /** Uploads the PDF to the customer's FieldRoutes record; on a signed job also creates the scheduling task(s).
  *  Never fails the save: problems are returned as a note and logged. */
-async function writeBack(db: Db, id: string, number: number, frCustomerId: string | null, pdf: Uint8Array, signed: boolean, p: SoldInfo, repName: string) {
+async function writeBack(db: Db, id: string, number: number, frCustomerId: string | null, pdf: Uint8Array, signed: boolean, p: SoldInfo, repName: string, lines: Record<string, unknown>[] = []) {
   if (!frCustomerId) return { note: 'Customer is not in FieldRoutes yet, so nothing was sent there. Pick the customer from the FieldRoutes search to link them.' };
   if (!frBase()) return { note: 'FieldRoutes is not connected.' };
   if (!(await frCustomerInOffice(db, id, frCustomerId))) return { note: `FieldRoutes customer #${frCustomerId} is a system record the office can't see, so nothing was sent there. Pick the customer again from the FieldRoutes search.` };
-  const out: { document_id?: string; task_ids?: string[]; note?: string } = {};
+  const out: { document_id?: string; task_ids?: string[]; subscription_id?: string; note?: string } = {};
   const notes: string[] = [];
   const { data: setting } = await db.from('app_settings').select('value').eq('key', 'sold_task').maybeSingle();
   const cfg = (setting?.value ?? {}) as { upload_unsigned?: boolean; show_customer_signed?: boolean };
@@ -568,7 +598,14 @@ async function writeBack(db: Db, id: string, number: number, frCustomerId: strin
     const text = `SOLD - schedule proposal #${number} (${p.doc.brand}). Total ${money(p.quote.total)}` +
       (p.quote.down_amount > 0 ? `, ${money(p.quote.down_amount)} down` : '') + `. Payment: ${pay}. Rep: ${repName}. Signed PDF is in Documents.` +
       (p.doc.blocks.find(b => b.tag === 'declined')?.text.replace(/^Not included at this time \(customer's choice\)/, ' Customer left out for now') ?? '');
-    const t = await frSoldTasks(db, id, frCustomerId, text);
+    const declined = p.doc.blocks.some(b => b.tag === 'declined');
+    let jobText = '';
+    try {
+      const j = await frCreateJob(db, id, frCustomerId, lines, p.quote.total, declined);
+      if (j.subscription_id) { out.subscription_id = j.subscription_id; jobText = ` Job created in FieldRoutes (subscription ${j.subscription_id}) with the sold items as add-ons; book its appointment.`; }
+      if (j.note) notes.push(j.note);
+    } catch (e) { notes.push(`FieldRoutes job not created: ${(e as Error).message}`); }
+    const t = await frSoldTasks(db, id, frCustomerId, text + jobText);
     out.task_ids = t.ids; notes.push(...t.problems);
     if (t.ids.length) await db.from('proposals').update({ fr_task_ids: t.ids }).eq('id', id);
   }
@@ -618,7 +655,7 @@ async function finishSigned(db: Db, s: Signed) {
       }
     } catch (err) { bomNote = `Materials list failed: ${(err as Error).message}`; console.error('bom', bomNote); }
 
-    const fr = await writeBack(db, id, number, cust.fr_customer_id, pdf, true, p, names.rep);
+    const fr = await writeBack(db, id, number, cust.fr_customer_id, pdf, true, p, names.rep, s.lines);
     return { emailed, email_note: note, bom_note: bomNote, fr };
 }
 
