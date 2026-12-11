@@ -13,7 +13,7 @@ export function drawingProblems(sections: Pick<Section, 'label' | 'areaType' | '
   return sections.flatMap((s, i) => s.areaType === 'crawlspace' && s.walls.length && !(s.marks ?? []).some(m => m.kind === 'door' && m.pts.length)
     ? [`${(s.label ?? '').trim() || `Section ${i + 1}`}: add the crawl space door to the drawing (tap the Z Crawl space door button, then tap the wall).`] : [])
     .concat(sections.some(s => (s.marks ?? []).some(m => m.kind === 'damage' && !(m.size ?? '').trim()))
-      ? ['Pick the type for each Damage mark: moisture, termite or other.'] : [])
+      ? ['Pick the type for each Damage mark: moisture or other.'] : [])
     .concat(sections.some(s => (s.marks ?? []).some(m => m.kind === 'damage' && m.size === 'Other' && !(m.note ?? '').trim()))
       ? ['Damage marked "Other" needs a note saying what it is.'] : []);
 }
@@ -53,7 +53,7 @@ export const JOIST_SIZES = ['2x6x8', '2x8x8', '2x8x10', '2x8x12', '2x8x16', '2x1
 /** Vapor barrier thickness (Nathan 2026-12-04); the rep can type another. */
 export const VAPOR_SIZES = ['10 mil', '45 mil'];
 /** Damage must say what kind (Nathan 2026-12-04). */
-export const DAMAGE_TYPES = ['Moisture damage', 'Termite damage', 'Other'];
+export const DAMAGE_TYPES = ['Moisture damage', 'Other']; // termite damage has its own TD mark (Nathan 2026-12-11)
 export const BEAM_SIZES = ['6x6x8', '4x6x8', 'Triple 2x8x8', '6x6x10', '6x6x12', 'Triple 2x10', 'Triple 2x12', 'LVL'];
 
 export const MARK_KINDS: KindInfo[] = [
