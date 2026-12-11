@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import SignaturePad from '../components/SignaturePad';
-import { BUCKET_LABEL, REPORT_TEXT, WDI_KIND_LABEL, agentLabel, bucketLines, defaultBucket, listingFindings, wdiProblems, type Bucket, type Listing, type Wdi } from '../lib/wdi';
+import { BUCKET_LABEL, REPORT_TEXT, WDI_KIND_LABEL, agentLabel, bucketLines, defaultBucket, listingFindings, priceShown, wdiProblems, type Bucket, type Listing, type Wdi } from '../lib/wdi';
 import { pricedLines, type WdiInput } from '../lib/wdiSubmit';
 import { money } from '../lib/proposalDoc';
 
@@ -58,15 +58,17 @@ export default function WdiReportScreen({ input, onChange, onSend, onMakeProposa
         </section>
         {priced.length > 0 && <section className="card">
           <h3>Where each priced item goes</h3>
-          <p className="small muted">From the Work step. Move an item to another section, or leave it off the report.</p>
-          {priced.map(l => (
-            <div key={l.key} className="row-between small" style={{ padding: '4px 0' }}>
-              <span>{l.item.name} · {money(l.price)}</span>
+          <p className="small muted">From the Work step. Move an item to another section, or leave it off the report. Untick "Show price" for work you're not sure about: the report names it and says to call us for a price.</p>
+          {priced.map(l => { const bk = w.listing.moves[l.key] ?? defaultBucket(l.item); return (
+            <div key={l.key} className="row-between small" style={{ padding: '4px 0', gap: 8 }}>
+              <span style={{ flex: 1 }}>{l.item.name} · {money(l.price)}</span>
+              {bk !== 'none' && <label className="check"><input type="checkbox" disabled={locked} checked={priceShown(l.key, bk, w.listing.showPrice)}
+                onChange={e => upL({ showPrice: { ...w.listing.showPrice, [l.key]: e.target.checked } })} />&nbsp;Show price</label>}
               <select disabled={locked} value={w.listing.moves[l.key] ?? defaultBucket(l.item)} onChange={e => upL({ moves: { ...w.listing.moves, [l.key]: e.target.value as Bucket } })}>
                 {(Object.keys(BUCKET_LABEL) as Bucket[]).map(b => <option key={b} value={b}>{BUCKET_LABEL[b]}</option>)}
               </select>
             </div>
-          ))}
+          ); })}
         </section>}
         {!priced.length && <p className="small warn-text">No prices yet. Add the work on the Work step to show prices on the report.</p>}
       </>}

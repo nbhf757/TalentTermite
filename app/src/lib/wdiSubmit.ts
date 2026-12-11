@@ -7,7 +7,7 @@ import type { Work } from '../screens/WorkScreen';
 import type { Customer } from '../screens/CustomerScreen';
 import { COMPANY } from './terms';
 import { LOGOS } from './logos';
-import { BUCKET_LABEL, REPORT_TEXT, bucketLines, fee, linePrice, listingFindings, readingsText, type PricedLine, type Wdi, type WdiRevise } from './wdi';
+import { BUCKET_LABEL, REPORT_TEXT, bucketLines, fee, linePrice, listingFindings, priceShown, readingsText, type PricedLine, type Wdi, type WdiRevise } from './wdi';
 import { supabase } from './supabase';
 
 export type WdiInput = { wdi: Wdi; customer: Customer; answers: Answers; comments: string; book: PriceBook; totals: Totals; work: Work; inspector: string };
@@ -23,6 +23,12 @@ export function pricedLines(i: Pick<WdiInput, 'book' | 'totals' | 'work'>): Pric
 
 const address = (c: Customer) => [c.address, [c.city, `${c.state} ${c.zip}`.trim()].filter(Boolean).join(', ')].filter(Boolean).join(', ');
 
+/** Report sections that show at least one price, so the office email says the same as the report (Nathan 2026-12-11). */
+export function priceSections(i: Pick<WdiInput, 'book' | 'totals' | 'work' | 'wdi'>): ('must' | 'borderline' | 'home')[] {
+  const by = bucketLines(pricedLines(i), i.wdi.listing.moves);
+  return (['must', 'borderline', 'home'] as const).filter(k => by[k].some(l => priceShown(l.key, k, i.wdi.listing.showPrice)));
+}
+
 /** The pre-listing report as blocks (the server lays them out like the proposal PDF). */
 export function buildListingReport(i: WdiInput, now = new Date()): ProposalDoc {
   const { wdi: w, customer: c, answers } = i;
@@ -30,11 +36,16 @@ export function buildListingReport(i: WdiInput, now = new Date()): ProposalDoc {
   const byBucket = bucketLines(pricedLines(i), w.listing.moves);
   const b: DocBlock[] = [];
   b.push({ kind: 'p', text: REPORT_TEXT.intro });
-  const section = (title: string, note: string, findings: string[], priced: PricedLine[], none: string) => {
+  const shown = { must: [] as PricedLine[], borderline: [] as PricedLine[], home: [] as PricedLine[] };
+  const section = (bucket: 'must' | 'borderline' | 'home', title: string, note: string, findings: string[], lines: PricedLine[], none: string) => {
     b.push({ kind: 'h', text: title });
     b.push({ kind: 'small', text: note });
-    if (!findings.length && !priced.length) { b.push({ kind: 'p', text: none }); return; }
+    if (!findings.length && !lines.length) { b.push({ kind: 'p', text: none }); return; }
     for (const x of findings) b.push({ kind: 'li', text: x });
+    const priced = lines.filter(l => priceShown(l.key, bucket, w.listing.showPrice));
+    shown[bucket] = priced;
+    // Work the inspector didn't want to price yet is named without a price (Nathan 2026-12-11).
+    for (const l of lines) if (!priced.includes(l)) b.push({ kind: 'li', text: `${l.item.name}: call us for a price` });
     if (priced.length) {
       b.push({ kind: 'sub', text: 'Our price to correct' });
       for (const l of priced) b.push({ kind: 'row', text: l.item.name + (l.recurring ? ` (${l.recurring})` : ''), right: money(l.price) });
@@ -42,11 +53,11 @@ export function buildListingReport(i: WdiInput, now = new Date()): ProposalDoc {
       if (priced.length > 1) b.push({ kind: 'row', text: `${title}: total`, right: money(tot), bold: true });
     }
   };
-  section(REPORT_TEXT.must, REPORT_TEXT.mustNote, f.must, byBucket.must, 'Nothing found that would need to be fixed for a WDI or moisture report.');
-  section(REPORT_TEXT.borderline, REPORT_TEXT.borderlineNote, f.borderline, byBucket.borderline, 'No borderline items found.');
-  section(REPORT_TEXT.home, REPORT_TEXT.homeNote, f.home, byBucket.home, 'Nothing else stood out.');
+  section('must', REPORT_TEXT.must, REPORT_TEXT.mustNote, f.must, byBucket.must, 'Nothing found that would need to be fixed for a WDI or moisture report.');
+  section('borderline', REPORT_TEXT.borderline, REPORT_TEXT.borderlineNote, f.borderline, byBucket.borderline, 'No borderline items found.');
+  section('home', REPORT_TEXT.home, REPORT_TEXT.homeNote, f.home, byBucket.home, 'Nothing else stood out.');
   if (i.comments.trim()) { b.push({ kind: 'h', text: "Inspector's Notes" }); b.push({ kind: 'p', text: i.comments.trim() }); }
-  if ([...byBucket.must, ...byBucket.borderline, ...byBucket.home].length) b.push({ kind: 'small', text: REPORT_TEXT.prices });
+  if ([...shown.must, ...shown.borderline, ...shown.home].length) b.push({ kind: 'small', text: REPORT_TEXT.prices });
   b.push({ kind: 'h', text: 'Please Note' });
   b.push({ kind: 'small', text: REPORT_TEXT.disclaimer });
   b.push({ kind: 'small', text: `Inspected by ${i.inspector}, license ${w.license.trim()}. Questions? Call ${COMPANY.phone} or email ${COMPANY.email}.` });
@@ -79,6 +90,7 @@ export function buildWdiSubmission(i: WdiInput, now = new Date()) {
     npma: w.npma,
     moisture: { ...m, comments: moistureComments },
     report: w.kind === 'prelisting' ? buildListingReport(i, now) : null,
+    price_sections: w.kind === 'prelisting' ? priceSections(i) : null,
     answers: w.kind === 'prelisting' ? Object.entries(i.answers).map(([point_key, a]) => ({ point_key, answer: a.value, notes: a.note ?? null })) : null,
     email_to: [
       ...(w.emailAgent && w.agent.email.trim() ? [w.agent.email.trim()] : []),

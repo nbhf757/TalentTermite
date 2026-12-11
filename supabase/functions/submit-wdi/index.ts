@@ -23,6 +23,7 @@ type Payload = {
   fee: number; fee_note: string | null; npma: Npma; moisture: Moisture; report: ReportDoc | null;
   answers: { point_key: string; answer: string; notes: string | null }[] | null;
   email_to: string[]; signature: string | null; app_draft?: Record<string, unknown>;
+  price_sections?: string[] | null;   // report sections that show prices (Nathan 2026-12-11)
   revise_of?: string; revise_reason?: string;   // office/manager/admin correcting a saved WDI
 };
 
@@ -118,6 +119,18 @@ async function frUploadPdf(db: Db, wdiId: string, frCustomerId: string, pdf: Uin
   await db.from('fr_sync_log').insert({ wdi_id: wdiId, action: 'document_upload', request: { customerID: frCustomerId, description, filename, bytes: pdf.length }, response: { status: r.status, ...resp }, ok });
   if (!ok) throw new Error(`FieldRoutes upload failed (${r.status})`);
   return String(data.result ?? '');
+}
+
+/** Email sentence about the pre-listing report; it only mentions prices the report actually shows (Nathan 2026-12-11).
+ *  Older app versions send no price_sections: keep the old wording for them. */
+function listingSentence(sections: unknown): string {
+  const base = 'The pre-listing report lists what will need to be fixed for the WDI, borderline items that may come up at the buyer\'s inspection, and other things our inspector noticed';
+  if (!Array.isArray(sections)) return `${base}, with our prices.`;
+  const names: Record<string, string> = { must: 'the items that must be fixed', borderline: 'the borderline items', home: 'the items a home inspector may flag' };
+  const got = sections.map(String).filter(k => k in names).map(k => names[k]);
+  if (!got.length) return `${base}. Call us for prices on any of it.`;
+  const list = got.length === 1 ? got[0] : `${got.slice(0, -1).join(', ')} and ${got[got.length - 1]}`;
+  return `${base}. It shows our prices for ${list}; call us for prices on anything else.`;
 }
 
 Deno.serve(async req => {
@@ -267,7 +280,7 @@ Deno.serve(async req => {
       const html = `<p>${hello}</p>` + (rev
         ? `<p>Attached are the revised ${what} for ${where}, inspected ${esc(inspectedOn)} by ${esc(inspector)}. These replace the reports we sent earlier.</p>`
         : `<p>Attached are the ${what} for ${where}, inspected ${esc(inspectedOn)} by ${esc(inspector)}.</p>` +
-          (pre ? '<p>The pre-listing report lists what will need to be fixed for the WDI, borderline items that may come up at the buyer\'s inspection, and other things our inspector noticed, with our prices. We are glad to schedule any of the work before the home goes on the market.</p>' : '')) +
+          (pre ? `<p>${listingSentence(p.price_sections)} We are glad to schedule any of the work before the home goes on the market.</p>` : '')) +
         `<p>The inspection fee is $${(Number(p.fee) || 0).toFixed(2)}, due at closing. Questions? Call us at ${COMPANY.phone}.</p><p>Talent Pest Control<br>${COMPANY.street}, ${COMPANY.city}<br>${COMPANY.phone}</p>`;
       const r = await draftEmail(emails, subject, html, files.map(f => ({ filename: f.filename, bytes: f.bytes })), street, [p.agent?.email ?? '', ...emails]);
       if (r.ok) { drafted = emails; replyTo = r.thread ?? undefined; if (replyTo) emailNote = `The draft is a reply on the office@ thread "${replyTo}".`; await db.from('wdi_inspections').update({ email_draft: { to: emails, id: r.id, thread: r.thread, at: new Date().toISOString() } }).eq('id', id); }

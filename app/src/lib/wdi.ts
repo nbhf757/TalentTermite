@@ -45,7 +45,9 @@ export type Moisture = {
   comments: string;
 };
 export type Bucket = 'must' | 'borderline' | 'home' | 'none';
-export type Listing = { must: string; borderline: string; hvac: string; plumbing: string; construction: string; other: string; moves: Record<string, Bucket> };
+export type Listing = { must: string; borderline: string; hvac: string; plumbing: string; construction: string; other: string; moves: Record<string, Bucket>;
+  /** Price shown on the report, by priced-line key (Nathan 2026-12-11). Unset: shown for must-fix, hidden for the optional sections. */
+  showPrice?: Record<string, boolean> };
 export type WdiSend =
   | { status: 'sending' }
   | { status: 'sent'; number: number; at: string; emailedTo: string[]; note?: string; frDocs: number }
@@ -227,4 +229,8 @@ export function bucketLines(priced: PricedLine[], moves: Record<string, Bucket>)
   for (const l of priced) { const b = moves[l.key] ?? defaultBucket(l.item); if (b !== 'none') out[b].push(l); }
   return out;
 }
+/** Does the report show this line's price? Must-fix prices show unless unticked; borderline and home-inspector
+ *  items (often work we'd want a closer look at first) show only when the inspector ticks them (Nathan 2026-12-11). */
+export const priceShown = (key: string, bucket: Exclude<Bucket, 'none'>, show: Record<string, boolean> | undefined) => show?.[key] ?? bucket === 'must';
+
 export const linePrice = (item: BookItem, qty: number) => (item.recurring_price != null ? (item.initial_price ?? 0) : lineTotal({ item, qty }));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyWdi, wdiProblems, type Wdi } from './wdi';
+import { emptyWdi, priceShown, wdiProblems, type Wdi } from './wdi';
 import { buildWdiSubmission, matchesWdi, reviseDraft, type SavedWdi } from './wdiSubmit';
 import { emptyCustomer } from '../screens/CustomerScreen';
 import type { PriceBook } from './priceBook';
@@ -54,5 +54,19 @@ describe('office corrects and re-issues a saved WDI', () => {
     expect(matchesWdi(saved(), 'ann')).toBe(true);
     expect(matchesWdi(saved(), '42')).toBe(true);
     expect(matchesWdi(saved(), 'elm')).toBe(false);
+  });
+});
+
+describe('show price on the pre-listing report (Nathan 2026-12-11)', () => {
+  it('shows must-fix prices and hides optional ones unless the inspector ticks them', () => {
+    expect(priceShown('a', 'must', undefined)).toBe(true);
+    expect(priceShown('a', 'borderline', undefined)).toBe(false);
+    expect(priceShown('a', 'home', {})).toBe(false);
+    expect(priceShown('a', 'home', { a: true })).toBe(true);
+    expect(priceShown('a', 'must', { a: false })).toBe(false);
+  });
+  it('sends no price sections when nothing is priced', () => {
+    const p = buildWdiSubmission({ wdi: { ...filled(), kind: 'prelisting' }, customer, answers: {}, comments: '', book, totals, work, inspector: 'W' });
+    expect(p.price_sections).toEqual([]);
   });
 });
