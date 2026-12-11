@@ -196,7 +196,7 @@ export default function App() {
     const w = { ...wdi, clientRef: wdi.clientRef ?? crypto.randomUUID() };
     setWdi({ ...w, send: { status: 'sending' } });
     try {
-      const payload = buildWdiSubmission({ wdi: w, customer, answers, comments, book, totals: sum, work, inspector: w.revise?.inspector ?? fullName });
+      const payload = buildWdiSubmission({ wdi: w, customer, answers, comments, book, totals: sum, work, photos, inspector: w.revise?.inspector ?? fullName });
       const r = await submitWdi({ ...payload, app_draft: { ...payload.app_draft, sections } });
       setWdi({ ...w, send: { status: 'sent', number: r.number, at: new Date().toISOString(), emailedTo: r.draft_to ?? [], frDocs: r.fr_docs,
         note: [r.email_note, r.fr_note].filter(Boolean).join(' ') || undefined } });
@@ -307,7 +307,7 @@ export default function App() {
           <InspectionScreen answers={answers} onChange={setAnswers} comments={comments} onComments={setComments} />
         )}
         {shownStep === 'Work' && (
-          <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} />
+          <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} photos={photos} extrasFor={wdi.on ? 'pre-listing report' : 'proposal'} />
         )}
         {shownStep === 'Proposal' && (
           <ProposalScreen photos={photos} plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}

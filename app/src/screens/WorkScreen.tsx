@@ -6,6 +6,8 @@ import {
 } from '../lib/pricing';
 import type { Suggestion } from '../lib/suggestions';
 import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, TOP_DOWN_SUBFLOOR, VARIANTS } from '../lib/variants';
+import ProposalExtras from '../components/ProposalExtras';
+import type { Photo } from '../lib/pastWork';
 import { buildPackages, defaultPackaging, PACKAGE_DEFS, type PackageKey, type Packaging } from '../lib/packages';
 
 export type WorkLine = { key: string; itemId: string; qty: number | null; note?: string; variant?: string } & PriceOverride; // qty null = follow the drawing
@@ -29,8 +31,9 @@ const INTERVAL: Record<string, string> = { month: '/mo', quarter: '/qtr', year: 
 const EVERY: Record<string, string> = { month: 'Monthly', quarter: 'Quarterly', year: 'Yearly', service: 'Per service' };
 const $ = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
-export default function WorkScreen({ book, totals, suggestions, work, onChange }: {
-  book: PriceBook; totals: Totals; suggestions: Suggestion[]; work: Work; onChange: (w: Work) => void;
+export default function WorkScreen({ book, totals, suggestions, work, onChange, photos = [], extrasFor = 'proposal' }: {
+  book: PriceBook; totals: Totals; suggestions: Suggestion[]; work: Work; onChange: (w: Work) => void; photos?: Photo[];
+  extrasFor?: string; // 'proposal', or 'pre-listing report' on a WDI (Nathan 2026-12-11)
 }) {
   const byId = useMemo(() => new Map(book.items.map(i => [i.id, i])), [book]);
   const byName = useMemo(() => new Map(book.items.map(i => [i.name, i])), [book]);
@@ -242,6 +245,9 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange }
         <div className="sum-row"><span>Balance due at completion</span><span>{$(dp.balance)}</span></div>
         {dp.belowRequired && <p className="warn">Down payment is below the required {$(q.requiredDown)}.</p>}
       </section>
+      <ProposalExtras items={lines.map(l => ({ key: l.key, name: l.item.name }))} photos={photos}
+        education={work.education} onEducation={ids => set({ education: ids })}
+        picks={work.pastWorkPicks} onPicks={p => set({ pastWorkPicks: p })} what={extrasFor} />
     </div>
   );
 }

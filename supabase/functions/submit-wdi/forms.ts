@@ -1,6 +1,7 @@
 // PDF layouts for the NPMA-33 WDI report (Nathan cleared reproducing it, 2026-12-03), the Moisture Inspection Report,
 // and the pre-listing report. Laid out to match the forms Talent fills in through FieldRoutes today.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
+import { cleanBlockPhotos } from './extras.ts';
 
 export const COMPANY = {
   name: 'Talent Pest Control', street: '515 Central Dr Ste 101', city: 'Virginia Beach, VA 23454', phone: '(757) 530-4060',
@@ -302,10 +303,10 @@ export async function renderMoisture(m: Moisture, f: FormInfo): Promise<Uint8Arr
 }
 
 // ---------- pre-listing report (blocks built by the app, laid out like the proposal) ----------
-export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'li' | 'row'; text: string; right?: string; bold?: boolean };
+export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'li' | 'row' | 'photo'; text: string; right?: string; bold?: boolean; photos?: unknown };
 export type ReportDoc = { brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string };
 
-export async function renderReport(doc: ReportDoc, number: number, revised?: string): Promise<Uint8Array> {
+export async function renderReport(doc: ReportDoc, number: number, revised?: string, photos: Map<string, Uint8Array> = new Map()): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Pre-Listing Inspection Report #${number}`); pdf.setAuthor(COMPANY.name);
   const reg = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -356,6 +357,26 @@ export async function renderReport(doc: ReportDoc, number: number, revised?: str
         if (b.bold) page.drawRectangle({ x: rx - 8, y: y - 6, width: W - M - rx + 12, height: 20, color: greenTint, borderColor: green, borderWidth: 0.75 });
         text(wrap(b.text, f, size, CW - 120)[0], rx, size, f);
         page.drawText(r, { x: W - M - f.widthOfTextAtSize(r, size) - (b.bold ? 2 : 0), y, size, font: f, color: ink2 }); break;
+      }
+      case 'photo': {
+        // Past-work photos the inspector picked for this item (Nathan 2026-12-11), two per row, caption under each.
+        const imgs = [];
+        for (const ph of cleanBlockPhotos(b.photos).filter(q => photos.has(q.path))) {
+          try { imgs.push({ img: ph.path.endsWith('.png') ? await pdf.embedPng(photos.get(ph.path)!) : await pdf.embedJpg(photos.get(ph.path)!), caption: ph.caption }); } catch { /* skip */ }
+        }
+        const GAP = 10, cellW = (CW - 14 - GAP) / 2, cellH = Math.round(cellW * 0.62), x0 = M + 14;
+        for (let i = 0; i < imgs.length; i += 2) {
+          ensure(cellH + 26); y -= 4;
+          for (const [j, it] of imgs.slice(i, i + 2).entries()) {
+            const sc = Math.min(cellW / it.img.width, cellH / it.img.height), w = it.img.width * sc, h = it.img.height * sc, x = x0 + j * (cellW + GAP);
+            page.drawImage(it.img, { x: x + (cellW - w) / 2, y: y - cellH + (cellH - h) / 2, width: w, height: h });
+            let cap = clean(it.caption);
+            while (cap.length > 4 && reg.widthOfTextAtSize(cap, 8) > cellW) cap = cap.replace(/\.\.\.$/, '').slice(0, -1).trimEnd() + '...';
+            if (cap) page.drawText(cap, { x: x + cellW / 2 - reg.widthOfTextAtSize(cap, 8) / 2, y: y - cellH - 10, size: 8, font: reg, color: muted });
+          }
+          y -= cellH + 18;
+        }
+        break;
       }
     }
   }

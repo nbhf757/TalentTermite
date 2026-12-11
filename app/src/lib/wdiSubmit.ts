@@ -9,8 +9,10 @@ import { COMPANY } from './terms';
 import { LOGOS } from './logos';
 import { BUCKET_LABEL, REPORT_TEXT, bucketLines, fee, linePrice, listingFindings, priceShown, readingsText, type PricedLine, type Wdi, type WdiRevise } from './wdi';
 import { supabase } from './supabase';
+import { pickedForItem, type Photo } from './pastWork';
 
-export type WdiInput = { wdi: Wdi; customer: Customer; answers: Answers; comments: string; book: PriceBook; totals: Totals; work: Work; inspector: string };
+export type WdiInput = { wdi: Wdi; customer: Customer; answers: Answers; comments: string; book: PriceBook; totals: Totals; work: Work; inspector: string;
+  photos?: Photo[] }; // past-work photos picked on the Work step go under their item (Nathan 2026-12-11)
 
 /** Work lines with their price, for the pre-listing report. */
 export function pricedLines(i: Pick<WdiInput, 'book' | 'totals' | 'work'>): PricedLine[] {
@@ -45,10 +47,12 @@ export function buildListingReport(i: WdiInput, now = new Date()): ProposalDoc {
     const priced = lines.filter(l => priceShown(l.key, bucket, w.listing.showPrice));
     shown[bucket] = priced;
     // Work the inspector didn't want to price yet is named without a price (Nathan 2026-12-11).
-    for (const l of lines) if (!priced.includes(l)) b.push({ kind: 'li', text: `${l.item.name}: call us for a price` });
+    // Past-work photos the inspector picked on the Work step go right under their item (Nathan 2026-12-11).
+    const photosOf = (l: PricedLine) => { const ph = pickedForItem(i.photos ?? [], l.item.name, i.work.pastWorkPicks?.[l.key]); if (ph.length) b.push({ kind: 'photo', text: '', photos: ph }); };
+    for (const l of lines) if (!priced.includes(l)) { b.push({ kind: 'li', text: `${l.item.name}: call us for a price` }); photosOf(l); }
     if (priced.length) {
       b.push({ kind: 'sub', text: 'Our price to correct' });
-      for (const l of priced) b.push({ kind: 'row', text: l.item.name + (l.recurring ? ` (${l.recurring})` : ''), right: money(l.price) });
+      for (const l of priced) { b.push({ kind: 'row', text: l.item.name + (l.recurring ? ` (${l.recurring})` : ''), right: money(l.price) }); photosOf(l); }
       const tot = priced.reduce((s, l) => s + l.price, 0);
       if (priced.length > 1) b.push({ kind: 'row', text: `${title}: total`, right: money(tot), bold: true });
     }
@@ -91,6 +95,7 @@ export function buildWdiSubmission(i: WdiInput, now = new Date()) {
     moisture: { ...m, comments: moistureComments },
     report: w.kind === 'prelisting' ? buildListingReport(i, now) : null,
     price_sections: w.kind === 'prelisting' ? priceSections(i) : null,
+    education: w.kind === 'prelisting' ? (i.work.education ?? []) : [], // attached after the pre-listing report (Nathan 2026-12-11)
     answers: w.kind === 'prelisting' ? Object.entries(i.answers).map(([point_key, a]) => ({ point_key, answer: a.value, notes: a.note ?? null })) : null,
     email_to: [
       ...(w.emailAgent && w.agent.email.trim() ? [w.agent.email.trim()] : []),

@@ -15,7 +15,6 @@ import { encapsulationIncludes, isEncapsulation } from '../lib/variants';
 import { FINANCING_QR } from '../lib/financingQr';
 import { LOGOS } from '../lib/logos';
 import { usePortalUrl } from '../lib/portal';
-import { suggestedEducation, useEducation } from '../lib/education';
 import { itemOptions, type Photo } from '../lib/pastWork';
 import { ItemPhotoPick, PastWorkPick } from '../components/PastWork';
 
@@ -39,7 +38,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
   comments: string; signoff: Signoff; onSignoff: (s: Signoff) => void; onRetry: () => void; onSaveUnsigned: (emailToSign?: boolean) => void;
   onWork: (w: Work) => void; plan?: CrewMap | null; drawingIssues?: string[]; photos?: Photo[];
 }) {
-  const { lines, packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff } = proposalView({ book, totals, work });
+  const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff } = proposalView({ book, totals, work });
   // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
   const canChoose = allPackages.length > 1;
   const isOut = (k: PackageKey) => declined.some(p => p.key === k);
@@ -49,13 +48,8 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
     onWork({ ...work, packaging: { ...pk, declined: cur.includes(k) ? cur.filter(x => x !== k) : [...cur, k] } });
   };
   const portal = usePortalUrl();
-  const edu = useEducation();
-  const eduSuggested = suggestedEducation(edu, lines.map(l => l.item.name));
-  const eduOn = new Set(work.education ?? []);
-  // Past-work photos the rep picked for each item (Nathan 2026-12-10: optional, none by default).
+  // Past-work photos the rep picked for each item on the Work tab (Nathan 2026-12-11: the Proposal tab stays clean); shown here as on the PDF.
   const pwPicks = work.pastWorkPicks ?? {};
-  const setPicks = (key: string, paths: string[]) => onWork({ ...work, pastWorkPicks: { ...pwPicks, [key]: paths } });
-  const toggleEdu = (id: string) => onWork({ ...work, education: eduOn.has(id) ? [...eduOn].filter(x => x !== id) : [...eduOn, id] });
   const blockers = [...drawingIssues, ...problems];
   if (!customerReady(customer)) blockers.unshift('Finish the customer details.');
   if (commentsMissing(answers)) blockers.push('Add a note under each inspection finding marked in orange.');
@@ -111,7 +105,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
                   {l.item.recurring_price != null && <span className="muted"> ({recurringNote(l.item, recurringOff)})</span>}
                   {isEncapsulation(l.item.name) && <div className="muted small">{encapsulationIncludes(work.ventCount)}</div>}
                   {(() => { const o = photos.length ? itemOptions(photos, l.item.name) : null;
-                    return o && <ItemPhotoPick options={o.photos} picked={pwPicks[l.key] ?? []} editable={!signed && !isOut(p.key)} onChange={x => setPicks(l.key, x)} />; })()}
+                    return o && <ItemPhotoPick options={o.photos} picked={pwPicks[l.key] ?? []} editable={false} onChange={() => undefined} />; })()}
                 </li>
               ))}
             </ul>
@@ -176,19 +170,6 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
       </section>
 
       {!signoff.signedAt && <PastWorkPick photos={photos} />}
-
-      {edu.length > 0 && !signoff.signedAt && (
-        <section className="card prop-sec edu-pick">
-          <h3>Educational material</h3>
-          <p className="small muted">Tick what to attach at the end of the proposal. Suggested ones go with the work you recommended.</p>
-          {[...edu].sort((a, b) => Number(eduSuggested.has(b.id)) - Number(eduSuggested.has(a.id))).map(e => (
-            <label key={e.id} className="check">
-              <input type="checkbox" checked={eduOn.has(e.id)} onChange={() => toggleEdu(e.id)} />
-              <span><strong>{e.title}</strong>{e.source ? ` (${e.source})` : ''}{eduSuggested.has(e.id) && <span className="draft-tag">Suggested</span>}</span>
-            </label>
-          ))}
-        </section>
-      )}
 
       <section className="card prop-sec">
         <h3>Acceptance</h3>

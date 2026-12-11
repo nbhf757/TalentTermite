@@ -11,6 +11,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { findThread, lc, type Found } from './thread.ts';
 import { COMPANY, renderMoisture, renderNpma, renderPhotos, renderReport, type Moisture, type Npma, type ReportDoc } from './forms.ts';
 import { caption, ccGet, dayPhotos, findProject, photoUrl } from './companycam.ts';
+import { loadBlockPhotos, withEducation } from './extras.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -24,6 +25,7 @@ type Payload = {
   answers: { point_key: string; answer: string; notes: string | null }[] | null;
   email_to: string[]; signature: string | null; app_draft?: Record<string, unknown>;
   price_sections?: string[] | null;   // report sections that show prices (Nathan 2026-12-11)
+  education?: string[];               // educational content attached after the pre-listing report (Nathan 2026-12-11)
   revise_of?: string; revise_reason?: string;   // office/manager/admin correcting a saved WDI
 };
 
@@ -222,7 +224,7 @@ Deno.serve(async req => {
       { key: 'npma', filename: `WDI_${slug}${tag}.pdf`, label: lbl(`WDI (NPMA-33) report #${number}`), bytes: await renderNpma(p.npma, info) },
       { key: 'moisture', filename: `Moisture_Report_${slug}${tag}.pdf`, label: lbl(`Moisture report #${number}`), bytes: await renderMoisture(p.moisture, info) },
     ];
-    if (p.kind === 'prelisting' && p.report) files.push({ key: 'report', filename: `Pre-Listing_Report_${slug}${tag}.pdf`, label: lbl(`Pre-listing report #${number}`), bytes: await renderReport(p.report, number, revised) });
+    if (p.kind === 'prelisting' && p.report) files.push({ key: 'report', filename: `Pre-Listing_Report_${slug}${tag}.pdf`, label: lbl(`Pre-listing report #${number}`), bytes: await withEducation(db, await renderReport(p.report, number, revised, await loadBlockPhotos(db, p.report.blocks)), 'Talent Pest Control', p.education) });
 
     // Photo report from CompanyCam: the job at this address, photos taken on the inspection day.
     const notes: string[] = [];

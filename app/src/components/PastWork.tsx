@@ -11,7 +11,6 @@ export function PastWorkPick({ photos }: { photos: Photo[] }) {
   return (
     <section className="card prop-sec">
       <div className="row-between"><h3>Photos from past jobs</h3><button onClick={() => setViewer(true)}>Show photos</button></div>
-      <p className="small muted">To put photos on this proposal, tap "Add photos" under an item above. None are included unless you pick them.</p>
       {viewer && <PastWorkViewer photos={photos} onClose={() => setViewer(false)} />}
     </section>
   );
