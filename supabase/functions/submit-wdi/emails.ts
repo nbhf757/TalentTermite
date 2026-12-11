@@ -26,7 +26,8 @@ const CLEAR_OPEN = 'The requested termite and moisture inspection has been compl
 const CLEAR_WARRANTY = 'Please be sure to forward the Buyer\'s FREE 1-YEAR Termite Warranty also included with your documents. The warranty must be activated within 45 days after closing and will not go into effect until the post-settlement inspection is completed.';
 const CLEAR_CLOSE = [
   'Let us know if you have any questions or need any additional information.',
-  'If you feel we have earned it, please take a minute to tell us at <a href="https://reviewtalenttermite.com">reviewtalenttermite.com</a>!',
+  // Nathan 2026-12-11: reviewtalenttermite.com isn't a real site; no link until he gives the Google review link.
+  'If you feel we have earned it, please take a minute to leave us a review on Google!',
   'It was a pleasure doing business with you!',
 ];
 
