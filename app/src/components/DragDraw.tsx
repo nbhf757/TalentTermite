@@ -1,10 +1,24 @@
 // Drag-to-draw for the foundation footprint. The rep drags anywhere on the grid; the new wall starts at the end of
 // the last wall, snaps to right angles (or 45° when turned on) and to whole feet. Tap a wall to type its exact length.
-import { useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { fitBox, vertices, type Point, type Wall } from '../lib/footprint';
 import { labelAt, wallLabels } from '../lib/crewMarks';
 
 const GRID_FT = 5;
+/** Smallest view across (ft) so a rep can drag a 50-60 ft wall from the start (Nathan 2026-12-11). */
+export const MIN_VIEW_FT = 80;
+/** Pointer this close to an edge (share of the canvas) scrolls the view while dragging. */
+const EDGE = 0.12;
+
+/** Where the view centers: on the drawing, but when the drawing is smaller than the minimum view its top-left sits
+ *  near the view's top-left, so there is room to drag right and down (the usual way reps draw). */
+export function viewFit(b: { x: number; y: number; w: number; h: number }, W: number, H: number) {
+  const px = Math.min(W / b.w, H / b.h, W / MIN_VIEW_FT, H / MIN_VIEW_FT);
+  const vw = W / px, vh = H / px;
+  const at = (lo: number, size: number, view: number) => lo - Math.min(view * 0.1, (view - size) / 2) + view / 2;
+  return { cx: at(b.x, b.w, vw), cy: at(b.y, b.h, vh), px };
+}
+
 type Drag = { sx: number; sy: number; wall: Wall | null; onWall: number | null };
 export type OtherShape = { id: string; label: string; pts: Point[]; extra: boolean };
 
@@ -18,6 +32,22 @@ export function snapWall(dxFt: number, dyFt: number, allow45: boolean, stepFt = 
   const proj = dxFt * Math.cos(r) + dyFt * Math.sin(r);
   const lengthFt = Math.round(Math.max(proj, 0) / stepFt) * stepFt;
   return len < stepFt / 2 || lengthFt < stepFt ? null : { lengthFt, dirDeg };
+}
+
+/** Adds a dragged wall. Pulling back over the last wall (overshoot, then correct) shortens that wall instead of
+ *  stacking a second wall on top of it, which double counted the perimeter (Nathan 2026-12-11); going on in the
+ *  same direction lengthens it. */
+export function addWall(walls: Wall[], w: Wall): Wall[] {
+  const last = walls[walls.length - 1];
+  if (!last) return [w];
+  const turn = ((w.dirDeg - last.dirDeg) % 360 + 360) % 360;
+  const keep = walls.slice(0, -1);
+  if (Math.abs(turn) < 0.01 || Math.abs(turn - 360) < 0.01) return [...keep, { ...last, lengthFt: last.lengthFt + w.lengthFt }];
+  if (Math.abs(turn - 180) > 0.01) return [...walls, w];
+  const left = Math.round((last.lengthFt - w.lengthFt) * 100) / 100;
+  if (left > 0) return [...keep, { ...last, lengthFt: left }];
+  if (left < 0) return [...keep, { ...w, lengthFt: -left }];
+  return keep;
 }
 
 /** Wall that closes the shape back to the starting corner, or null when already closed. */
@@ -45,8 +75,7 @@ export default function DragDraw({ walls, onChange, origin, others = [] }: {
   const last = pts[pts.length - 1];
   const W = 340, H = 300;
   const fit = useMemo(() => {
-    const b = fitBox([...pts, ...others.flatMap(x => x.pts)], 0.12, 6);
-    return { cx: b.x + b.w / 2, cy: b.y + b.h / 2, px: Math.min(W / b.w, H / b.h) };
+    return viewFit(fitBox([...pts, ...others.flatMap(x => x.pts)], 0.12, 6), W, H);
   }, [pts, others]);
   const { cx, cy } = frozen ?? fit;
   const pxPerFt = frozen?.px ?? Math.min(Math.max(fit.px * zoom, 0.5), 40);
@@ -57,7 +86,37 @@ export default function DragDraw({ walls, onChange, origin, others = [] }: {
     const r = svgRef.current!.getBoundingClientRect();
     return { x: vx + ((e.clientX - r.left) / r.width) * viewW, y: vy + ((e.clientY - r.top) / r.height) * viewH };
   };
+  // Scroll while dragging (Nathan 2026-12-11): with the finger near an edge the view slides that way and the wall
+  // keeps growing, so a long wall never runs off the screen.
+  const ptr = useRef<{ x: number; y: number } | null>(null);
+  const live = useRef({ drag, frozen, allow45 });
+  live.current = { drag, frozen, allow45 };
+  const dragging = drag != null;
+  useEffect(() => {
+    if (!dragging) return;
+    let raf = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const { drag: d, frozen: f, allow45: a45 } = live.current, el = svgRef.current, q = ptr.current;
+      if (!d || !f || !el || !q) return;
+      const r = el.getBoundingClientRect();
+      const fx = (q.x - r.left) / r.width, fy = (q.y - r.top) / r.height;
+      const push = (t: number) => Math.max(-1.5, Math.min(1.5, t < EDGE ? (t - EDGE) / EDGE : t > 1 - EDGE ? (t - 1 + EDGE) / EDGE : 0));
+      const dx = push(fx), dy = push(fy);
+      if (!dx && !dy) return;
+      const step = (W / f.px) * 0.012; // about 1% of the view per frame at the very edge
+      const nf = { ...f, cx: f.cx + dx * step, cy: f.cy + dy * step };
+      const vw = W / nf.px, vh = H / nf.px;
+      const p = { x: nf.cx - vw / 2 + fx * vw, y: nf.cy - vh / 2 + fy * vh };
+      setFrozen(nf);
+      setDrag({ ...d, wall: snapWall(p.x - d.sx, p.y - d.sy, a45) });
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [dragging]);
+
   const down = (e: RPointerEvent<SVGSVGElement>) => {
+    ptr.current = { x: e.clientX, y: e.clientY };
     // a tap on a wall selects it; a drag (even one starting on a wall) draws the next wall
     const wallEl = (e.target as Element).closest('.dd-wall');
     svgRef.current?.setPointerCapture?.(e.pointerId);
@@ -65,12 +124,13 @@ export default function DragDraw({ walls, onChange, origin, others = [] }: {
     setDrag({ sx: p.x, sy: p.y, wall: null, onWall: wallEl ? Number(wallEl.getAttribute('data-i')) : null });
   };
   const move = (e: RPointerEvent<SVGSVGElement>) => {
+    ptr.current = { x: e.clientX, y: e.clientY };
     if (!drag) return;
     const p = toFt(e);
     setDrag({ ...drag, wall: snapWall(p.x - drag.sx, p.y - drag.sy, allow45) });
   };
   const up = () => {
-    if (drag?.wall) { onChange([...walls, drag.wall]); setSel(null); }
+    if (drag?.wall) { onChange(addWall(walls, drag.wall)); setSel(null); }
     else if (drag) setSel(drag.onWall);
     setDrag(null); setFrozen(null);
   };

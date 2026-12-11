@@ -82,7 +82,16 @@ export default function DrawingScreen({ sections, setSections }: {
       else { setMarkKind(kind); setPending([p]); }
     } else if (isLineKind(kind)) {
       if (kind !== markKind) { setMarkKind(kind); setPending([p]); } else setPending(ps => [...ps, p]);
-    } else setSelected(addMark({ kind, pts: [p], ...(kind === 'text' ? { note: '', textFt: TEXT_FT } : {}) }));
+    } else {
+      setSelected(addMark({ kind, pts: [p], ...(kind === 'text' ? { note: '', textFt: TEXT_FT } : {}) }));
+      if (kind === 'door') setMarkKind(beforeDoor.current); // the door is a one-off: the next tap goes back to what the rep had
+    }
+  };
+  // Crawl space door has its own button by the drawing (Nathan 2026-12-11): one tap, then tap the wall (or drag it there).
+  const beforeDoor = useRef<MarkKind>('pier');
+  const armDoor = () => {
+    if (markKind !== 'door') beforeDoor.current = markKind;
+    setMode('mark'); setMarkKind('door'); setPending([]); setSelected(null);
   };
   const onTap = (p: Point) => placeAt(markKind, p);
   const moveMark = (id: string, idx: number, p: Point) => setSections(ss => ss.map(s => !s.marks?.some(m => m.id === id) ? s
@@ -175,7 +184,15 @@ export default function DrawingScreen({ sections, setSections }: {
         <button className={mode === 'drag' ? 'opt active' : 'opt'} onClick={() => setMode('drag')}>Drag to draw</button>
         <button className={mode === 'shape' ? 'opt active' : 'opt'} onClick={() => setMode('shape')} disabled={active.walls.length < 2}>Edit shape</button>
         <button className={mode === 'mark' ? 'opt active' : 'opt'} onClick={() => setMode('mark')}>Products and marks{marks.length ? ` (${marks.length})` : ''}</button>
+        <button className={`door-btn${mode === 'mark' && markKind === 'door' ? ' active' : ''}${dragKind === 'door' ? ' dragging' : ''}`}
+          onPointerDown={e => { if (mode === 'mark') paletteDown('door')(e); }}
+          onPointerUp={e => { if (mode === 'mark') { if (markKind !== 'door') beforeDoor.current = markKind; paletteUp('door')(e); } else armDoor(); }}
+          onPointerCancel={() => setDragKind(null)}>
+          <svg viewBox="-12 -12 24 24" width="24" height="24" aria-hidden="true"><MarkIcon kind="door" x={0} y={0} r={9} sw={1.5} /></svg>
+          Crawl space door
+        </button>
       </div>
+      {mode === 'mark' && markKind === 'door' && <p className="door-hint">Tap the wall where the crawl space door is.</p>}
 
       {mode === 'shape' ? (<>
         <p className="muted small" style={{ marginTop: 0 }}>Press and drag any corner to move it. Tap a <strong>+</strong> in the middle of a wall to add a corner there (for bump-outs), then drag it. Tap a corner to select it.</p>
@@ -192,7 +209,7 @@ export default function DrawingScreen({ sections, setSections }: {
             <div key={g} className="palette-group">
               <div className="palette-title">{g}</div>
               <div className="palette-items">
-                {MARK_KINDS.filter(k => k.group === g).map(k => (
+                {MARK_KINDS.filter(k => k.group === g && k.kind !== 'door').map(k => (
                   <button key={k.kind} className={`palette-item${markKind === k.kind ? ' active' : ''}${dragKind === k.kind ? ' dragging' : ''}`}
                     onPointerDown={paletteDown(k.kind)} onPointerUp={paletteUp(k.kind)} onPointerCancel={() => setDragKind(null)}>
                     <svg viewBox="-12 -12 24 24" width="26" height="26" aria-hidden="true">

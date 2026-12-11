@@ -339,3 +339,9 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .board-stage h3 { margin: 8px 0; font-size: 17px; }
 .board .chip input { margin: 0 4px 0 0; vertical-align: -2px; }
 .link { background: none; border: 0; color: #3f6d10; text-decoration: underline; padding: 0; font-size: inherit; }
+
+/* Crawl space door: its own button by the drawing (Nathan 2026-12-11) */
+.door-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 6px; border: 2px solid #111; border-radius: 10px; background: #fff; font-weight: 700; touch-action: none; user-select: none; -webkit-user-select: none; }
+.door-btn.active { background: #fef08a; }
+.door-btn.dragging { opacity: .6; }
+.door-hint { margin: 0 0 6px; padding: 6px 10px; background: #fef9c3; border-radius: 8px; font-weight: 600; }

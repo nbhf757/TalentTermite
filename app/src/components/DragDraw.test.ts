@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { closingWall, snapWall } from './DragDraw';
+import { addWall, closingWall, MIN_VIEW_FT, snapWall, viewFit } from './DragDraw';
+import { perimeterLf } from '../lib/footprint';
 
 describe('drag-to-draw snapping', () => {
   it('snaps a slightly crooked drag to a right angle and whole feet', () => {
@@ -16,5 +17,36 @@ describe('drag-to-draw snapping', () => {
     expect(closingWall([{ lengthFt: 40, dirDeg: 0 }, { lengthFt: 30, dirDeg: 90 }, { lengthFt: 40, dirDeg: 180 }]))
       .toEqual({ lengthFt: 30, dirDeg: 270 });
     expect(closingWall([{ lengthFt: 40, dirDeg: 0 }, { lengthFt: 40, dirDeg: 180 }])).toBeNull();
+  });
+});
+
+describe('overshoot and pull back (Nathan 2026-12-11)', () => {
+  const east = { lengthFt: 40, dirDeg: 0 };
+  it('shortens the last wall instead of double counting', () => {
+    const w = addWall([east], { lengthFt: 5, dirDeg: 180 });
+    expect(w).toEqual([{ lengthFt: 35, dirDeg: 0 }]);
+    expect(perimeterLf(w)).toBe(35);
+  });
+  it('removes the wall when pulled all the way back, flips it when pulled past', () => {
+    expect(addWall([east], { lengthFt: 40, dirDeg: 180 })).toEqual([]);
+    expect(addWall([east], { lengthFt: 50, dirDeg: 180 })).toEqual([{ lengthFt: 10, dirDeg: 180 }]);
+  });
+  it('lengthens in the same direction and keeps real turns', () => {
+    expect(addWall([east], { lengthFt: 6, dirDeg: 0 })).toEqual([{ lengthFt: 46, dirDeg: 0 }]);
+    expect(addWall([east], { lengthFt: 20, dirDeg: 90 })).toEqual([east, { lengthFt: 20, dirDeg: 90 }]);
+  });
+});
+
+describe('opening view (Nathan 2026-12-11)', () => {
+  it('starts zoomed out far enough for a 50-60 ft wall, with room to the right and down', () => {
+    const f = viewFit({ x: -6, y: -6, w: 22, h: 22 }, 340, 300);
+    const vw = 340 / f.px, vh = 300 / f.px;
+    expect(Math.min(vw, vh)).toBeGreaterThanOrEqual(MIN_VIEW_FT - 0.01);
+    expect(f.cx + vw / 2).toBeGreaterThan(60); // right edge of the view past 60 ft from the start corner
+    expect(f.cy + vh / 2).toBeGreaterThan(60);
+  });
+  it('still fits a big drawing', () => {
+    const f = viewFit({ x: 0, y: 0, w: 200, h: 100 }, 340, 300);
+    expect(340 / f.px).toBeGreaterThanOrEqual(200);
   });
 });

@@ -11,7 +11,7 @@ import { placedVertices, type Point, type Section } from './footprint';
 /** Safeguard (Nathan 2026-12-04): every drawn crawl space needs its crawl space door on the drawing before the rep moves on. */
 export function drawingProblems(sections: Pick<Section, 'label' | 'areaType' | 'walls' | 'marks'>[]): string[] {
   return sections.flatMap((s, i) => s.areaType === 'crawlspace' && s.walls.length && !(s.marks ?? []).some(m => m.kind === 'door' && m.pts.length)
-    ? [`${(s.label ?? '').trim() || `Section ${i + 1}`}: add the crawl space door to the drawing (Products and marks, Crawl space door).`] : [])
+    ? [`${(s.label ?? '').trim() || `Section ${i + 1}`}: add the crawl space door to the drawing (tap the Z Crawl space door button, then tap the wall).`] : [])
     .concat(sections.some(s => (s.marks ?? []).some(m => m.kind === 'damage' && !(m.size ?? '').trim()))
       ? ['Pick the type for each Damage mark: moisture, termite or other.'] : [])
     .concat(sections.some(s => (s.marks ?? []).some(m => m.kind === 'damage' && m.size === 'Other' && !(m.note ?? '').trim()))
