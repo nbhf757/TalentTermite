@@ -27,6 +27,10 @@ export function MarkIcon({ kind, x, y, r, n, sw }: { kind: MarkKind; x: number; 
       {n ? <text x={x + r * 1.1} y={y - r * 0.9} fontSize={r * 1.1} fill={k.color} fontWeight={700} pointerEvents="none">{n}</text> : null}
     </g>
   );
+  if (k.shape === 'z') return (
+    <text x={x} y={y} fontSize={r * 2.6} textAnchor="middle" dominantBaseline="central" fill={k.color} fontWeight={900}
+      fontFamily="Arial, Helvetica, sans-serif" stroke="#fff" strokeWidth={r * 0.18} paintOrder="stroke" pointerEvents="none">Z</text>
+  );
   const label = n ? String(n) : k.letter ?? '';
   return (
     <g>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crewMap, drawingProblems, joistText, numberedMarks, wallLabels, type Mark } from './crewMarks';
+import { crewMap, drawingProblems, joistText, kindInfo, numberedMarks, productCounts, wallLabels, type Mark } from './crewMarks';
 import { cleanMap, fitter } from '../../../supabase/functions/submit-proposal/crewmap';
 import type { Section } from './footprint';
 
@@ -81,5 +81,14 @@ describe('damage type and vapor barrier thickness', () => {
     const m = crewMap([s([{ id: '1', kind: 'damage', size: 'Termite damage', note: 'sill plate', pts: [{ x: 1, y: 1 }] }, { id: '2', kind: 'vapor', size: '45 mil', pts: [{ x: 2, y: 2 }] }])], () => false)!;
     expect(m.marks[0]).toMatchObject({ n: 1, label: 'Termite damage', note: 'sill plate' });
     expect(m.counts).toContain('Vapor barrier (45 mil)');
+  });
+});
+
+describe('crawl space door mark', () => {
+  it('is a plain bold Z: no legend number, not counted as a product', () => {
+    expect(kindInfo('door').shape).toBe('z');
+    const s = { label: 'Crawl', marks: [{ id: 'd', kind: 'door' as const, pts: [{ x: 0, y: 10 }] }] };
+    expect(numberedMarks([s])[0].n).toBe(0);
+    expect(productCounts([s])).toEqual([]);
   });
 });

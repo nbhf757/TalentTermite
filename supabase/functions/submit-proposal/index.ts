@@ -399,6 +399,12 @@ function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: n
       if (m.n) page.drawText(String(m.n), { x: p.x + 6, y: p.y + 4, size: 8.5, font: bold, color: col });
       continue;
     }
+    if (m.shape === 'z') {  // crawl space door: big bold "Z" (Nathan 2026-12-11)
+      const zs = 22, zw = bold.widthOfTextAtSize('Z', zs);
+      page.drawRectangle({ x: p.x - zw / 2 - 1, y: p.y - zs * 0.42, width: zw + 2, height: zs * 0.84, color: rgb(1, 1, 1), opacity: 0.85 });
+      page.drawText('Z', { x: p.x - zw / 2, y: p.y - zs * 0.36, size: zs, font: bold, color: col });
+      continue;
+    }
     page.drawCircle({ x: p.x, y: p.y, size: 8, color: col, borderColor: rgb(1, 1, 1), borderWidth: 1 });
     const t = m.n ? String(m.n) : clean(m.letter ?? '');
     if (t) page.drawText(t, { x: p.x - bold.widthOfTextAtSize(t, 8.5) / 2, y: p.y - 3, size: 8.5, font: bold, color: rgb(1, 1, 1) });

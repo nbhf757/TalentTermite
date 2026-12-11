@@ -27,7 +27,7 @@ export type MarkKind =
  *  Text on the drawing (Nathan 2026-12-04): note is the words, textFt the letter height in feet, pts[0] where the first line starts. */
 export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string; textFt?: number };
 
-export type Shape = 'pin' | 'square' | 'x' | 'line' | 'area' | 'text';
+export type Shape = 'pin' | 'square' | 'x' | 'z' | 'line' | 'area' | 'text';
 export type KindInfo = {
   kind: MarkKind; label: string; plural: string; color: string; shape: Shape; group: 'Structural' | 'Moisture' | 'Findings' | 'Areas' | 'Text';
   letter?: string;      // drawn on the icon
@@ -61,7 +61,8 @@ export const MARK_KINDS: KindInfo[] = [
   { kind: 'rot', label: 'Wood rot / fungus', plural: 'wood rot', color: '#a16207', shape: 'pin', group: 'Findings', numbered: true },
   { kind: 'water', label: 'Standing water', plural: 'standing water', color: '#0891b2', shape: 'pin', group: 'Findings', numbered: true },
   { kind: 'repair', label: 'Repair here', plural: 'repairs', color: '#d35400', shape: 'pin', group: 'Findings', numbered: true },
-  { kind: 'door', label: 'Crawl space door', plural: 'crawl space doors', color: '#15803d', shape: 'pin', group: 'Findings', numbered: true },
+  // Big bold "Z" like the paper drawings (Nathan 2026-12-11); no number, it is not a product either.
+  { kind: 'door', label: 'Crawl space door', plural: 'crawl space doors', color: '#111111', shape: 'z', group: 'Findings' },
   { kind: 'access', label: 'Other access', plural: 'access', color: '#15803d', shape: 'pin', group: 'Findings', numbered: true },
   { kind: 'note', label: 'Note', plural: 'notes', color: '#475569', shape: 'pin', group: 'Findings', numbered: true },
   { kind: 'area', label: 'Work area (hatched)', plural: 'work areas', color: '#6b7280', shape: 'area', group: 'Areas' },
@@ -124,7 +125,7 @@ export function productCounts(sections: Pick<Section, 'marks'>[]): string[] {
   const all = sections.flatMap(s => s.marks ?? []).filter(isComplete);
   const out: string[] = [];
   for (const k of MARK_KINDS) {
-    if (k.numbered || k.shape === 'text') continue;
+    if (k.numbered || k.shape === 'text' || k.shape === 'z') continue;
     const ms = all.filter(m => m.kind === k.kind);
     if (!ms.length) continue;
     if (k.kind === 'area') { out.push(`${ms.length} ${ms.length === 1 ? 'work area' : k.plural} (${Math.round(ms.reduce((t, m) => t + boxSf(m.pts[0], m.pts[1]), 0))} sq ft)`); continue; }
