@@ -339,7 +339,7 @@ async function renderBomPdf(bom: Bom, doc: Doc, number: number, repName: string,
     next(22); t('No materials set up for:', M, 9, bold);
     for (const n of bom.no_recipe) { next(12); t(`- ${n}`, M + 8, 9, reg, muted); }
   }
-  if (bom.est_cost != null) { next(20); t(`Estimated material cost: ${bom.est_cost.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}`, M, 10, bold); }
+  // No dollar figures: this PDF goes to the office and FieldRoutes (costs are admin-only).
   if (crew) drawCrewMap(pdf.addPage([W, H]), crew, reg, bold, number, doc);
   return await pdf.save();
 }
