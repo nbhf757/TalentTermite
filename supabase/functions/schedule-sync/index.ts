@@ -2,6 +2,7 @@
 // Called only by pg_cron (sched_sync_*) with header x-sync-key = app_secrets.sched_sync. Deployed with verify_jwt = false.
 // POST {mode:'appts', from, to}   appointments in the range (pending, completed, cancelled) + their subscriptions and customers
 // POST {mode:'pool', since}       active one-time subscriptions added since `since` (sold work; the SQL view decides what is unscheduled)
+// POST {mode:'tickets', since}  invoices (total, balance) for one-time jobs completed since `since`, for the pipeline's Paid / Unpaid stages
 // POST {mode:'weather'}           16-day daily forecast for Hampton Roads (Open-Meteo, free, no key)
 // FieldRoutes echoes the API key in every reply's `params`; only the fields we need are stored, never `params`.
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -94,6 +95,23 @@ async function pool(since: string) {
   return { since, subs: ids.length };
 }
 
+async function tickets(since: string) {
+  const call = frCall();
+  const { data: subs, error } = await db.from('sched_subs').select('subscription_id,customer_id,raw').eq('frequency', 0).gte('raw->>lastCompleted', since);
+  if (error) throw new Error(error.message);
+  const apptSub: Record<string, string> = {};
+  for (const x of subs ?? []) for (const a of s(x.raw?.completedAppointmentIDs).split(',').map(s).filter(Boolean)) apptSub[a] = x.subscription_id;
+  const ap = Object.keys(apptSub).length ? await getMany(call, 'appointment/get', 'appointmentIDs', 'appointments', Object.keys(apptSub)) : [];
+  const tAppt: Record<string, any> = {}; for (const a of ap) if (s(a.ticketID) && s(a.ticketID) !== '0') tAppt[s(a.ticketID)] = a;
+  const tk = Object.keys(tAppt).length ? await getMany(call, 'ticket/get', 'ticketIDs', 'tickets', Object.keys(tAppt)) : [];
+  const rows = tk.map(t => { const a = tAppt[s(t.ticketID)] ?? {};
+    return { ticket_id: s(t.ticketID), customer_id: s(t.customerID), subscription_id: s(t.subscriptionID) || apptSub[s(a.appointmentID)] || null, appointment_id: s(a.appointmentID) || null,
+      service_day: s(a.date) || null, total: Number(t.total ?? 0), balance: Number(t.balance ?? 0), invoice_date: ts(t.invoiceDate), date_created: ts(t.dateCreated),
+      synced_at: new Date().toISOString() }; });
+  for (const c of chunks(rows, 500)) { const { error } = await db.from('sched_tickets').upsert(c); if (error) throw new Error(error.message); }
+  return { since, subs: subs?.length ?? 0, appts: ap.length, tickets: rows.length };
+}
+
 async function weather() {
   const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=36.85&longitude=-76.20&daily=precipitation_probability_max,precipitation_sum,wind_speed_10m_max,weather_code&precipitation_unit=inch&wind_speed_unit=mph&timezone=America%2FNew_York&forecast_days=16');
   if (!r.ok) throw new Error('weather ' + r.status);
@@ -113,6 +131,7 @@ Deno.serve(async req => {
     let out: unknown;
     if (b.mode === 'appts') out = await appts(b.from, b.to);
     else if (b.mode === 'pool') out = await pool(b.since);
+    else if (b.mode === 'tickets') out = await tickets(b.since);
     else if (b.mode === 'weather') out = await weather();
     else if (b.mode === 'cleanup') out = { cleaned: true };
     else return new Response('unknown mode', { status: 400 });

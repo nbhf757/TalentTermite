@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import CalendarView from './CalendarView';
+import PipelineView from './PipelineView';
 import {
   CALLBACK_CAUSES, CREWS, CREW_DAY_TARGET, callbackSummary, loadBoard, loadCallbacks, monthPace, rainy, rankFill, summarizeDays, tagCallback, todayET, workdays,
   type Callback, type DayCrew, type Fill, type Weather,
@@ -9,7 +11,7 @@ const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('e
 
 /** Schedule board (Nathan 2026-12-13): is each upcoming day booked to the goal, and what can fill a short one. Read-only. */
 export default function BoardScreen({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<'days' | 'callbacks'>('days');
+  const [tab, setTab] = useState<'calendar' | 'pipeline' | 'days' | 'callbacks'>('calendar');
   return (
     <div className="screen">
       <div className="row-between">
@@ -17,10 +19,12 @@ export default function BoardScreen({ onClose }: { onClose: () => void }) {
         <button onClick={onClose}>Back</button>
       </div>
       <div className="chips">
+        <button className={tab === 'calendar' ? 'primary' : ''} onClick={() => setTab('calendar')}>Calendar</button>
+        <button className={tab === 'pipeline' ? 'primary' : ''} onClick={() => setTab('pipeline')}>Pipeline</button>
         <button className={tab === 'days' ? 'primary' : ''} onClick={() => setTab('days')}>Days vs goal</button>
         <button className={tab === 'callbacks' ? 'primary' : ''} onClick={() => setTab('callbacks')}>Callbacks</button>
       </div>
-      {tab === 'days' ? <Days /> : <Callbacks />}
+      {tab === 'calendar' ? <CalendarView /> : tab === 'pipeline' ? <PipelineView /> : tab === 'days' ? <Days /> : <Callbacks />}
     </div>
   );
 }
