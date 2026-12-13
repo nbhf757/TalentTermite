@@ -59,9 +59,9 @@ export default function CalendarView({ dailyGoal = 29845, initial }: { dailyGoal
                         <td key={d} className={`${light ? 'light' : ''} ${d === today ? 'today' : ''}`}>
                           {crew ? list.map(a => (
                             <div key={a.appointment_id} className={`blk ${a.status === 1 ? 'done' : a.status === -2 ? 'cxl' : a.is_reservice ? 'cb' : 'booked'}${!a.is_reservice && !a.est_value ? ' minor' : ''}`}
-                              title={`${a.customer_name ?? ''} · ${a.type_name ?? ''} · ${a.city ?? ''}`}>
+                              title={`${a.customer_name ?? ''} · ${a.type_name ?? ''} · ${a.city ?? ''}${(a.job_days ?? 1) > 1 ? ` · job split over ${a.job_days} crew-days` : ''}`}>
                               <span className="blk-name">{shortName(a.customer_name, a.type_name)}</span>
-                              <span className="blk-val">{a.is_reservice ? 'CB' : a.est_value ? $k(a.est_value) : <span className="muted">{(a.type_name ?? '').replace(/^General Service-? ?/, '').slice(0, 10)}</span>}</span>
+                              <span className="blk-val">{(a.job_days ?? 1) > 1 && <span className="split">÷{a.job_days} </span>}{a.is_reservice ? 'CB' : a.est_value ? $k(a.est_value) : <span className="muted">{(a.type_name ?? '').replace(/^General Service-? ?/, '').slice(0, 10)}</span>}</span>
                             </div>
                           )) : list.length ? <div className="stops"><strong>{$k(tot)}</strong> · {list.length} stops</div> : null}
                           {(tot > 0 || light) && crew && <div className={`cell-tot ${light ? 'warn-text' : ''}`}>{$k(tot)}</div>}
@@ -79,7 +79,7 @@ export default function CalendarView({ dailyGoal = 29845, initial }: { dailyGoal
         <span className="blk booked">Booked</span><span className="blk done">Done</span><span className="blk cb">Callback</span><span className="blk cxl">Cancelled</span>
         <span className="light-key">Light crew day (under {$k(CREW_DAY_TARGET)})</span>
       </div>
-      <p className="small muted">Header bar = the day's booked $ against the {$(dailyGoal)} daily goal. Estimated $ from FieldRoutes. Book or move jobs in FieldRoutes.</p>
+      <p className="small muted">Header bar = the day's booked $ against the {$(dailyGoal)} daily goal. A multi-day job's $ is split evenly across its crew-days (÷3 = one of 3). Estimated $ from FieldRoutes. Book or move jobs in FieldRoutes.</p>
     </>
   );
 }

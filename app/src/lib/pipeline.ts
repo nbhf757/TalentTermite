@@ -25,6 +25,8 @@ export type Appt = {
   appointment_id: string; day: string; status: number; status_text: string; crew: string; crew_kind: string;
   customer_name: string | null; city: string | null; est_value: number; is_reservice: boolean; is_initial: boolean;
   service_type: string | null; type_name: string | null; subscription_id: string | null;
+  /** Visits the job's $ is split across (1 for a one-day job). */
+  job_days?: number;
 };
 
 const n = (v: unknown) => Number(v ?? 0) || 0;
@@ -145,7 +147,7 @@ export async function loadPipeline(today: string) {
   const s = db();
   const [jobs, appts] = await Promise.all([
     s.from('job_pipeline').select('*'),
-    s.from('sched_appt_value').select('appointment_id,day,status,status_text,crew,crew_kind,customer_name,city,est_value,is_reservice,is_initial,service_type,type_name,subscription_id')
+    s.from('sched_appt_value').select('appointment_id,day,status,status_text,crew,crew_kind,customer_name,city,est_value,is_reservice,is_initial,service_type,type_name,subscription_id,job_days')
       .gte('day', addDays(today, -14)).lte('day', addDays(today, 30)),
   ]);
   for (const r of [jobs, appts]) if (r.error) throw new Error(r.error.message);
@@ -158,7 +160,7 @@ export async function loadPipeline(today: string) {
 export async function loadWeek(monday: string) {
   const s = db();
   const [appts, weather] = await Promise.all([
-    s.from('sched_appt_value').select('appointment_id,day,status,status_text,crew,crew_kind,customer_name,city,est_value,is_reservice,is_initial,service_type,type_name,subscription_id')
+    s.from('sched_appt_value').select('appointment_id,day,status,status_text,crew,crew_kind,customer_name,city,est_value,is_reservice,is_initial,service_type,type_name,subscription_id,job_days')
       .gte('day', monday).lte('day', addDays(monday, 4)),
     s.from('sched_weather').select('day,precip_prob,precip_in,wind_mph').gte('day', monday).lte('day', addDays(monday, 4)),
   ]);
