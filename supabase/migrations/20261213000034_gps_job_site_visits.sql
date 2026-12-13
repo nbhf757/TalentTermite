@@ -160,3 +160,20 @@ revoke all on function public.refresh_job_site_visits(date,date), public.gps_pos
 -- select cron.schedule('gps-nightly', '0 10 * * *', $$select public.gps_nightly()$$);
 -- select cron.schedule('gps-visits-nightly', '25 10 * * *', $$select public.refresh_job_site_visits(((now() at time zone 'America/New_York')::date - 15), ((now() at time zone 'America/New_York')::date - 1))$$);
 -- select cron.schedule('gps-backfill', '*/4 * * * *', $$select public.gps_backfill_step()$$);
+
+-- 2026-12-13 fixes (applied live as job_site_visits_zero_dates + gps_excluded_places):
+-- * FieldRoutes sends "0000-00-00 00:00:00" for missing check-in/out -> gps_fr_ts() returns null for those.
+-- * Talent's own shop has FR pest appointments, so shop parking matched as "job time" -> gps_places excludes it (250 m).
+create or replace function public.gps_fr_ts(v text) returns timestamp language sql immutable as $$
+  select case when v ~ '^[12]\d{3}-\d{2}-\d{2}' and v !~ '^\d{4}-00' and v !~ '-00 ' then v::timestamp end $$;
+create table if not exists public.gps_places (
+  id bigserial primary key, name text not null, kind text not null default 'shop', lat double precision not null, lon double precision not null,
+  radius_m int not null default 250
+);
+alter table public.gps_places enable row level security;
+create policy gps_places_admin_read on public.gps_places for select using (public.my_role() = 'admin');
+-- seeded live: 'Talent shop, 515 Central Dr' at 36.824843, -76.054817
+create index if not exists gps_fr_appts_day on public.gps_fr_appts(day);
+-- refresh_job_site_visits(): uses gps_fr_ts(time_in/out) and adds
+--   and not exists (select 1 from gps_places p where gps_dist_m(m.lat, m.lon, p.lat, p.lon) <= p.radius_m)
+-- to the inner where clause (see live function for the full body).
