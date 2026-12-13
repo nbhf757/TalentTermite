@@ -351,3 +351,16 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .job-mats summary { cursor: pointer; font-weight: 600; }
 .job-mats table { width: 100%; border-collapse: collapse; margin-top: 4px; }
 .job-mats th, .job-mats td { text-align: left; padding: 3px 6px 3px 0; vertical-align: top; border-bottom: 1px solid var(--line, #e2e8f0); }
+
+/* Job margin (admin) */
+.margin-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.margin-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); padding: 4px 6px; }
+.margin-table td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.margin-table .num { text-align: right; white-space: nowrap; }
+.margin-table tr.strong td { font-weight: 700; }
+.margin-table .bar-cell { width: 30%; }
+.margin-table .bar { display: block; height: 10px; border-radius: 5px; background: var(--green); }
+.margin .chips { margin-bottom: 10px; }
+.margin .review-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.margin .review-form { margin-top: 8px; flex-wrap: wrap; }
+.margin .review-form input { flex: 1; min-width: 120px; }
