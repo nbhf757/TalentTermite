@@ -105,7 +105,7 @@ async function tickets(since: string) {
   const tAppt: Record<string, any> = {}; for (const a of ap) if (s(a.ticketID) && s(a.ticketID) !== '0') tAppt[s(a.ticketID)] = a;
   const tk = Object.keys(tAppt).length ? await getMany(call, 'ticket/get', 'ticketIDs', 'tickets', Object.keys(tAppt)) : [];
   const rows = tk.map(t => { const a = tAppt[s(t.ticketID)] ?? {};
-    return { ticket_id: s(t.ticketID), customer_id: s(t.customerID), subscription_id: s(t.subscriptionID) || apptSub[s(a.appointmentID)] || null, appointment_id: s(a.appointmentID) || null,
+    return { ticket_id: s(t.ticketID), customer_id: s(t.customerID), subscription_id: apptSub[s(a.appointmentID)] || (Number(t.subscriptionID) > 0 ? s(t.subscriptionID) : null), appointment_id: s(a.appointmentID) || null,
       service_day: s(a.date) || null, total: Number(t.total ?? 0), balance: Number(t.balance ?? 0), invoice_date: ts(t.invoiceDate), date_created: ts(t.dateCreated),
       synced_at: new Date().toISOString() }; });
   for (const c of chunks(rows, 500)) { const { error } = await db.from('sched_tickets').upsert(c); if (error) throw new Error(error.message); }
