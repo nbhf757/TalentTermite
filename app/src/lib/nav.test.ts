@@ -6,7 +6,7 @@ describe('nav', () => {
     expect(tabsFor('rep').map(t => t.view)).toEqual(['schedule', 'proposal', 'open']);
   });
   it('gives admins every tab, Prices last', () => {
-    expect(tabsFor('admin').map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'board', 'jobs', 'closeout', 'wdis', 'prices']);
+    expect(tabsFor('admin').map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'board', 'sales', 'jobs', 'closeout', 'wdis', 'prices']);
   });
   it('keeps prices from the office', () => {
     expect(tabsFor('office').some(t => t.view === 'prices')).toBe(false);
@@ -17,7 +17,7 @@ describe('nav', () => {
   it('puts tabs past five under More', () => {
     const s = splitForPhone(tabsFor('admin'));
     expect(s.bar.map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'board']);
-    expect(s.more.map(t => t.view)).toEqual(['jobs', 'closeout', 'wdis', 'prices']);
+    expect(s.more.map(t => t.view)).toEqual(['sales', 'jobs', 'closeout', 'wdis', 'prices']);
     expect(splitForPhone(tabsFor('rep')).more).toEqual([]);
   });
   it('opens reps on Schedule, others on Proposal, and keeps a saved tab they can use', () => {

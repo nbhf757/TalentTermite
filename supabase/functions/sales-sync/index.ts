@@ -1,0 +1,87 @@
+// Sales rep scorecard sync (Nathan 2026-12-13). READ-ONLY against FieldRoutes: only search/get calls, nothing is written to FieldRoutes.
+// Called only by pg_cron / sales_call() with header x-sync-key = app_secrets.sales_sync. Deployed with verify_jwt = false.
+// POST {mode:'range', from, to}  sales appointments (31/75/57/1481) in the range + subscriptions added in the range + employee names + customer names.
+// FieldRoutes echoes the API key in every reply's `params`; it is deleted on receipt and never stored or logged.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+const s = (v: unknown) => (v == null ? '' : String(v)).trim();
+const ts = (v: unknown) => { const x = s(v); return !x || x.startsWith('0000') ? null : x; };
+const SALES_TYPES = new Set(['31', '75', '57', '1481']);
+const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+
+function frCall() {
+  const base = `https://${Deno.env.get('FR_SUBDOMAIN')}.fieldroutes.com/api`;
+  return async (path: string, params: Record<string, string>) => {
+    const r = await fetch(`${base}/${path}`, { method: 'POST', body: new URLSearchParams({ ...params, authenticationKey: Deno.env.get('FR_AUTH_KEY')!, authenticationToken: Deno.env.get('FR_AUTH_TOKEN')! }) });
+    const t = await r.text(); let d: any; try { d = JSON.parse(t); } catch { throw new Error(`FR ${path} ${r.status}`); }
+    delete d.params;
+    if (!r.ok || d.success === false) throw new Error(`FR ${path}: ${s(d.errorMessage) || r.status}`);
+    return d;
+  };
+}
+type Call = ReturnType<typeof frCall>;
+async function getMany(call: Call, path: string, idParam: string, prop: string, ids: string[]) {
+  const out: any[] = [];
+  for (const c of chunks(ids, 1000)) out.push(...((await call(path, { [idParam]: JSON.stringify(c.map(Number)) }))[prop] ?? []));
+  return out;
+}
+async function upsert(table: string, rows: any[]) {
+  for (const c of chunks(rows, 500)) { const { error } = await db.from(table).upsert(c); if (error) throw new Error(`${table}: ${error.message}`); }
+}
+
+async function range(from: string, to: string) {
+  const call = frCall();
+  const date = JSON.stringify({ operator: 'BETWEEN', value: [from, to] });
+  // 1. Appointments (completed + pending) in the window, keep the sales types.
+  const ids = new Set<string>();
+  for (const status of ['0', '1']) for (const id of (await call('appointment/search', { date, status })).appointmentIDs ?? []) ids.add(String(id));
+  const appts = (await getMany(call, 'appointment/get', 'appointmentIDs', 'appointments', [...ids])).filter(a => SALES_TYPES.has(s(a.type)));
+  // 2. Route -> rep (the rep's own Flex Route; appointment.employeeID is whoever booked it).
+  const routes: Record<string, string> = {};
+  for (const r of (await call('route/search', { date, includeData: '1' })).routes ?? []) routes[s(r.routeID)] = s(r.assignedTech);
+  const apptRows = appts.map(a => ({ appointment_id: s(a.appointmentID), day: s(a.date), status: Number(a.status ?? 0), customer_id: s(a.customerID),
+    route_id: s(a.routeID), employee_id: routes[s(a.routeID)] || s(a.servicedBy) || null, type_id: s(a.type), subscription_id: s(a.subscriptionID) || null,
+    duration: Number(a.duration) || null, synced_at: new Date().toISOString() }));
+  await upsert('sales_appts', apptRows);
+  // 3. Subscriptions added in the window (soldBy = seller).
+  const subIds = ((await call('subscription/search', { dateAdded: date })).subscriptionIDs ?? []).map(String);
+  const subs = subIds.length ? await getMany(call, 'subscription/get', 'subscriptionIDs', 'subscriptions', subIds) : [];
+  const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) && x !== 0 ? x : null; };
+  const subRows = subs.map(x => ({ subscription_id: s(x.subscriptionID), customer_id: s(x.customerID), sold_by: s(x.soldBy) && s(x.soldBy) !== '0' ? s(x.soldBy) : null,
+    sold_by2: s(x.soldBy2) && s(x.soldBy2) !== '0' ? s(x.soldBy2) : null, service_id: s(x.serviceID), service_type: s(x.serviceType), frequency: Number(x.frequency ?? 0),
+    date_added: ts(x.dateAdded), value: n(x.contractValue) ?? n(x.initialServiceTotal) ?? 0, initial_status: s(x.initialStatusText), active: s(x.active) === '1',
+    date_cancelled: ts(x.dateCancelled), last_completed: ts(x.lastCompleted)?.slice(0, 10) ?? null, synced_at: new Date().toISOString() }));
+  await upsert('sales_subs', subRows);
+  // 4. Employee names for every rep / seller seen.
+  const emp = new Set<string>([...apptRows.map(r => r.employee_id), ...subRows.map(r => r.sold_by)].filter((x): x is string => !!x && x !== '0'));
+  const { data: known } = await db.from('fr_employees').select('employee_id').gte('synced_at', new Date(Date.now() - 30 * 864e5).toISOString());
+  const needEmp = [...emp].filter(e => !(known ?? []).some(k => k.employee_id === e));
+  if (needEmp.length) {
+    const es = (await call('employee/get', { employeeIDs: JSON.stringify(needEmp.map(Number)) })).employees ?? [];
+    await upsert('fr_employees', es.map((e: any) => ({ employee_id: s(e.employeeID), name: `${s(e.fname)} ${s(e.lname)}`.trim(), active: s(e.active) === '1', synced_at: new Date().toISOString() })));
+  }
+  // 5. Customer names for the drill-down (reuses the schedule board's customer cache; refreshed if older than 30 days).
+  const custIds = [...new Set([...apptRows.map(r => r.customer_id), ...subRows.filter(r => r.sold_by && (r.value ?? 0) > 0).map(r => r.customer_id)].filter(Boolean))];
+  const have = new Set<string>();
+  for (const c of chunks(custIds, 500)) {
+    const { data } = await db.from('sched_customers').select('customer_id').in('customer_id', c).gte('synced_at', new Date(Date.now() - 30 * 864e5).toISOString());
+    for (const r of data ?? []) have.add(r.customer_id);
+  }
+  const need = custIds.filter(i => !have.has(i));
+  const cs = need.length ? await getMany(call, 'customer/get', 'customerIDs', 'customers', need) : [];
+  await upsert('sched_customers', cs.map(c => ({ customer_id: s(c.customerID), name: (s(c.companyName) || `${s(c.fname)} ${s(c.lname)}`).trim(), address: s(c.address), city: s(c.city),
+    lat: n(c.lat), lng: n(c.lng), phone: s(c.phone1), email: s(c.email), synced_at: new Date().toISOString() })));
+  return { from, to, appts_scanned: ids.size, sales_appts: apptRows.length, subs: subRows.length, employees: needEmp.length, customers: need.length };
+}
+
+Deno.serve(async req => {
+  const { data: sec } = await db.from('app_secrets').select('value').eq('key', 'sales_sync').maybeSingle();
+  if (!sec?.value || req.headers.get('x-sync-key') !== sec.value) return new Response('forbidden', { status: 403 });
+  const b = await req.json().catch(() => ({}));
+  try {
+    if (b.mode !== 'range' || !/^\d{4}-\d{2}-\d{2}$/.test(s(b.from)) || !/^\d{4}-\d{2}-\d{2}$/.test(s(b.to))) return new Response('bad request', { status: 400 });
+    const out = await range(b.from, b.to);
+    await db.from('sales_log').insert({ kind: 'sync_range', payload: out });
+    return new Response(JSON.stringify({ ok: true, out }));
+  } catch (e) { await db.from('sales_log').insert({ kind: 'sync_error', payload: { from: b.from, to: b.to, msg: String(e).slice(0, 500) } }); return new Response(JSON.stringify({ ok: false }), { status: 500 }); }
+});

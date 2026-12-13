@@ -351,3 +351,15 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .job-mats summary { cursor: pointer; font-weight: 600; }
 .job-mats table { width: 100%; border-collapse: collapse; margin-top: 4px; }
 .job-mats th, .job-mats td { text-align: left; padding: 3px 6px 3px 0; vertical-align: top; border-bottom: 1px solid var(--line, #e2e8f0); }
+
+/* Sales rep scorecard */
+.table-wrap { overflow-x: auto; margin: 8px 0; }
+table.score { border-collapse: collapse; width: 100%; font-size: 14px; white-space: nowrap; }
+table.score th, table.score td { padding: 6px 8px; border-bottom: 1px solid #e3e6ea; text-align: right; }
+table.score th:first-child, table.score td:first-child { text-align: left; position: sticky; left: 0; background: #fff; }
+table.score th { font-size: 12px; color: #555; font-weight: 600; cursor: help; }
+table.score .group-row td { background: #f3f5f7; font-weight: 600; text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+table.score .total-row td { font-weight: 600; border-top: 2px solid #cfd4da; }
+table.score tr.active td { background: #eef5ff; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 6px; }
+@media (max-width: 700px) { .two-col { grid-template-columns: 1fr; } }
