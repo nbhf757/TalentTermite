@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupStages, kpis, stepState, waiting, weekGrid, weekStart, type Appt, type Job } from './pipeline';
+import { defaultWeek, groupStages, kpis, stepState, waiting, weekGrid, weekStart, type Appt, type Job } from './pipeline';
 
 const job = (p: Partial<Job>): Job => ({
   subscription_id: '1', customer_id: 'c', customer_name: 'A B', address: null, city: 'VB', service_type: 'General Service- Crawl', sold_date: '2026-12-01',
@@ -38,6 +38,18 @@ describe('pipeline', () => {
     const g = weekGrid([appt({}), appt({ status_text: 'Re-Scheduled', status: 3 }), appt({ crew: 'Other', crew_kind: 'pest', est_value: 150 })], '2026-12-14');
     expect(g.cells.Sonic['2026-12-14']).toHaveLength(1);
     expect(g.cells.Pest['2026-12-14']).toHaveLength(1);
+    expect(defaultWeek('2026-12-13')).toBe('2026-12-14');
+    expect(defaultWeek('2026-12-16')).toBe('2026-12-14');
     expect(g.dayTotal['2026-12-14']).toBe(4150);
+  });
+});
+
+describe('calendar labels', () => {
+  it('uses last name, street for address-named customers, email name', async () => {
+    const { shortName } = await import('./pipeline');
+    expect(shortName('Michael Augeri')).toBe('Augeri');
+    expect(shortName('23851 507 Vaughans Ln')).toBe('Vaughans Ln');
+    expect(shortName('mnn967@yahoo.com;')).toBe('mnn967');
+    expect(shortName(null, 'Dehumidifier Maintenance')).toBe('Dehumidifier Maintenance');
   });
 });

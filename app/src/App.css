@@ -390,3 +390,6 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .cell-tot { text-align: right; font-weight: 700; font-size: 11px; margin-top: 2px; }
 .legend { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; } .legend .blk { display: inline-block; margin: 0; }
 .light-key { background: #fef2f2; border: 1px solid #fecaca; padding: 1px 6px; border-radius: 4px; }
+.blk.minor { opacity: .75; font-weight: 400; } .blk.minor .blk-val { font-weight: 400; font-size: 10px; }
+.cal .stops { font-size: 11px; color: var(--muted); }
+.show-all { width: 100%; background: #f9fafb; border: 0; border-top: 1px solid var(--line); padding: 8px; font-size: 13px; color: #2563eb; cursor: pointer; }

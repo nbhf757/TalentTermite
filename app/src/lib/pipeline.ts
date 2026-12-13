@@ -9,7 +9,7 @@ export const STAGE_INFO: Record<Stage | 'callback', { label: string; color: stri
   unscheduled: { label: 'Sold, needs a date', color: '#dc2626', hint: 'Sold in FieldRoutes with no visit on the calendar' },
   scheduled: { label: 'Scheduled', color: '#2563eb', hint: 'First visit is booked' },
   in_progress: { label: 'In progress', color: '#d97706', hint: 'On the schedule today, or a multi-day job partway done' },
-  unpaid: { label: 'Done, not paid', color: '#9333ea', hint: 'Work complete, invoice has a balance' },
+  unpaid: { label: 'Done, not paid', color: '#9333ea', hint: 'Work complete, invoice has a balance. TMR (real estate) jobs are usually paid at closing.' },
   paid: { label: 'Paid (last 45 days)', color: '#16a34a', hint: 'Complete and paid in full' },
   callback: { label: 'Callbacks', color: '#db2777', hint: 'Return visits booked or done in the last 14 days ($0, crew time)' },
 };
@@ -96,23 +96,47 @@ export function addDays(day: string, k: number) {
   const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10);
 }
 
-export const CAL_ROWS = [...CREWS, 'Pest', 'WDI'] as const;
-/** Calendar cells: rows = crews (+ pest, WDI totals), columns = the 5 weekdays; cancelled visits kept to show the hole. */
+/** Calendar rows: the crews (plus any other crew route that has visits that week, e.g. Ian), then pest and WDI totals. */
+export function calRows(appts: Appt[]) {
+  const extra = [...new Set(appts.filter(a => a.crew_kind === 'crew' && !CREWS.includes(a.crew)).map(a => a.crew))].sort();
+  return [...CREWS, ...extra, 'Pest', 'WDI'];
+}
+const moved = (a: Appt) => /re-?scheduled/i.test(a.status_text);
+/** Calendar cells: rows = crews (+ pest, WDI totals), columns = the 5 weekdays. Rescheduled visits are left out (they show on their new day);
+ * cancelled crew visits with $ stay, struck through, to show the hole. */
 export function weekGrid(appts: Appt[], monday: string) {
   const days = [0, 1, 2, 3, 4].map(k => addDays(monday, k));
-  const rowOf = (a: Appt) => (CREWS.includes(a.crew) ? a.crew : a.crew_kind === 'pest' ? 'Pest' : a.crew_kind === 'wdi' ? 'WDI' : null);
+  const rows = calRows(appts);
+  const rowOf = (a: Appt) => (a.crew_kind === 'crew' ? a.crew : a.crew_kind === 'pest' ? 'Pest' : a.crew_kind === 'wdi' ? 'WDI' : null);
   const cells: Record<string, Record<string, Appt[]>> = {};
-  for (const r of CAL_ROWS) cells[r] = Object.fromEntries(days.map(d => [d, [] as Appt[]]));
+  for (const r of rows) cells[r] = Object.fromEntries(days.map(d => [d, [] as Appt[]]));
   for (const a of appts) {
     const r = rowOf(a);
-    if (r && cells[r][a.day] && a.status !== -2 && a.status !== 2 && !/re-?scheduled/i.test(a.status_text)) cells[r][a.day].push(a);
-    else if (r && cells[r][a.day] && a.status === -2 && n(a.est_value) > 0 && CREWS.includes(a.crew)) cells[r][a.day].push(a);
+    if (!r || !cells[r]?.[a.day] || moved(a)) continue;
+    if (a.status === 0 || a.status === 1 || (a.status === -2 && n(a.est_value) > 0 && a.crew_kind === 'crew')) cells[r][a.day].push(a);
   }
-  for (const r of CAL_ROWS) for (const d of days) cells[r][d].sort((a, b) => n(b.est_value) - n(a.est_value));
+  for (const r of rows) for (const d of days) cells[r][d].sort((a, b) => n(b.est_value) - n(a.est_value));
   const live = (a: Appt) => a.status === 0 || a.status === 1;
-  const dayTotal = Object.fromEntries(days.map(d => [d, CAL_ROWS.reduce((s, r) => s + cells[r][d].filter(live).reduce((t, a) => t + n(a.est_value), 0), 0)]));
   const cellTotal = (r: string, d: string) => cells[r][d].filter(live).reduce((t, a) => t + n(a.est_value), 0);
-  return { days, cells, dayTotal, cellTotal };
+  const dayTotal = Object.fromEntries(days.map(d => [d, rows.reduce((s, r) => s + cellTotal(r, d), 0)]));
+  return { days, rows, cells, dayTotal, cellTotal };
+}
+
+/** The week to open on: this week on weekdays, next week on a weekend. */
+export function defaultWeek(today: string) {
+  const dow = new Date(`${today}T12:00:00Z`).getUTCDay();
+  return dow === 0 || dow === 6 ? addDays(weekStart(today), 7) : weekStart(today);
+}
+
+/** Short label for a calendar block: last name, or the street for address-named (TMR) customers, or the email's name. */
+export function shortName(s: string | null, type?: string | null) {
+  const x = (s ?? '').trim();
+  if (!x) return (type ?? '—').replace(/^General Service-? ?/, '');
+  if (x.includes('@')) return x.split('@')[0];
+  const addr = x.match(/^\d{5}\s+\d+\S*\s+(.+)$/);
+  if (addr) return addr[1];
+  const p = x.split(/\s+/);
+  return p.length > 1 && !/llc|inc|properties|group|realty|homes/i.test(x) ? p[p.length - 1] : x;
 }
 
 const db = () => { if (!supabase) throw new Error('The app is not connected to the server.'); return supabase; };

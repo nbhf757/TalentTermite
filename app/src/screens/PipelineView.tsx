@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { STAGE_INFO, STEPS, callbacks, groupStages, kpis, loadPipeline, stepState, waiting, type Appt, type Job } from '../lib/pipeline';
 import { todayET } from '../lib/board';
 
+const ROWS = 10;
 const $ = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const short = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' }) : '');
 
@@ -11,12 +12,14 @@ export default function PipelineView({ initial }: { initial?: { jobs: Job[]; app
   const [data, setData] = useState<{ jobs: Job[]; appts: Appt[] } | null>(initial ?? null);
   const [err, setErr] = useState('');
   const [closed, setClosed] = useState<Record<string, boolean>>({ paid: true });
+  const [all, setAll] = useState<Record<string, boolean>>({});
   useEffect(() => { if (!initial) loadPipeline(today).then(setData).catch(e => setErr((e as Error).message)); }, [today, initial]);
   if (err) return <p className="warn small">{err}</p>;
   if (!data) return <p className="muted">Loading…</p>;
   const k = kpis(data.jobs, data.appts, today);
   const groups = groupStages(data.jobs, today);
-  const cbs = callbacks(data.appts, today);
+  const cbAll = callbacks(data.appts, today);
+  const cbs = [...cbAll.filter(c => c.status === 0), ...cbAll.filter(c => c.status !== 0).reverse()];
   const toggle = (s: string) => setClosed(c => ({ ...c, [s]: !c[s] }));
 
   return (
@@ -37,9 +40,13 @@ export default function PipelineView({ initial }: { initial?: { jobs: Job[]; app
             <span className="count" style={{ background: STAGE_INFO[g.stage].color }}>{g.count}</span>
             <span className="stage-total">{$(g.total)}{g.stage === 'unpaid' ? ' owed' : ''}</span>
           </button>
+          {!closed[g.stage] && <p className="small muted pad">{STAGE_INFO[g.stage].hint}</p>}
           {!closed[g.stage] && (g.list.length === 0
             ? <p className="small muted pad">Nothing here.</p>
-            : <div className="jobs">{g.list.map(j => <JobRow key={j.subscription_id} j={j} today={today} />)}</div>)}
+            : <div className="jobs">
+                {(all[g.stage] ? g.list : g.list.slice(0, ROWS)).map(j => <JobRow key={j.subscription_id} j={j} today={today} />)}
+                {g.list.length > ROWS && <button className="show-all" onClick={() => setAll(a => ({ ...a, [g.stage]: !a[g.stage] }))}>{all[g.stage] ? 'Show fewer' : `Show all ${g.list.length}`}</button>}
+              </div>)}
         </section>
       ))}
 
@@ -50,13 +57,16 @@ export default function PipelineView({ initial }: { initial?: { jobs: Job[]; app
           <span className="count" style={{ background: STAGE_INFO.callback.color }}>{cbs.length}</span>
           <span className="stage-total">{cbs.filter(c => c.status === 0).length} booked ahead</span>
         </button>
-        {!closed.callback && <div className="jobs">{cbs.map(c => (
+        {!closed.callback && <p className="small muted pad">{STAGE_INFO.callback.hint}</p>}
+        {!closed.callback && <div className="jobs">{(all.callback ? cbs : cbs.slice(0, ROWS)).map(c => (
           <div key={c.appointment_id} className="job">
             <div className="job-name"><strong>{c.customer_name ?? 'Customer'}</strong><div className="small muted">{c.type_name}</div></div>
             <div className="small">{c.city}</div>
             <div className="small">{c.crew}</div>
             <div className="small">{c.status === 1 ? 'Done' : 'Booked'} {short(c.day)}</div>
-          </div>))}</div>}
+          </div>))}
+          {cbs.length > ROWS && <button className="show-all" onClick={() => setAll(a => ({ ...a, callback: !a.callback }))}>{all.callback ? 'Show fewer' : `Show all ${cbs.length}`}</button>}
+        </div>}
       </section>
       <p className="small muted">From FieldRoutes, refreshed every 30 minutes on weekdays (payments nightly). Nothing here changes FieldRoutes.</p>
     </>

@@ -19,7 +19,10 @@ with subs as (
     nullif(nullif(s.raw->>'lastCompleted',''),'0000-00-00')::date last_done
   from public.sched_subs s
   where s.frequency = 0 and s.active
-    and coalesce(s.raw->>'serviceType','') !~* 'inspection'
+    and coalesce(s.raw->>'serviceType','') !~* 'inspection|one time pest'
+    -- $110 "TMR Crawlspace / TMR Slab" subscriptions are WDI letters for real estate, not crew jobs
+    and not (coalesce(s.raw->>'serviceType','') ~* '^TMR +(crawlspace|slab)$'
+             and greatest(coalesce(nullif(s.raw->>'contractValue','')::numeric,0), coalesce(nullif(s.raw->>'initialServiceTotal','')::numeric,0)) < 250)
     and (s.raw->>'initialStatusText' <> 'Completed' or nullif(nullif(s.raw->>'lastCompleted',''),'0000-00-00')::date >= current_date - 45)),
 ap as (
   select a.subscription_id,
