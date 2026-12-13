@@ -28,6 +28,7 @@ import WdiReportScreen from './screens/WdiReportScreen';
 import FeedbackButton from './components/FeedbackButton';
 import { usePastWork } from './lib/pastWork';
 import ScheduleScreen from './screens/ScheduleScreen';
+import BoardScreen from './screens/BoardScreen';
 import MonthStrip from './components/MonthStrip';
 import SearchPanel from './components/SearchPanel';
 import HelpPanel from './components/HelpPanel';
@@ -240,7 +241,7 @@ export default function App() {
 
   // Which screen the rep is on and which proposal, sent with each feedback note.
   const v: View = view ?? 'proposal';
-  const fbScreen = v === 'wdis' ? 'WDIs' : v === 'closeout' ? 'Close-out' : v === 'jobs' ? 'Jobs' : v === 'open' ? 'Open proposals'
+  const fbScreen = v === 'board' ? 'Schedule board' : v === 'wdis' ? 'WDIs' : v === 'closeout' ? 'Close-out' : v === 'jobs' ? 'Jobs' : v === 'open' ? 'Open proposals'
     : v === 'schedule' ? 'Schedule' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
@@ -284,6 +285,7 @@ export default function App() {
       {v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
       : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
       : v === 'closeout' ? <main><CloseoutScreen onClose={back} /></main>
+      : v === 'board' ? <main><BoardScreen onClose={back} /></main>
       : v === 'jobs' ? <main><JobsScreen onClose={back} /></main>
       : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onClose={back} /></main>
       : v === 'prices' && sub === 'materials' ? <main><MaterialsEditor onClose={() => setSub(null)} /></main>
