@@ -351,3 +351,46 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .job-mats summary { cursor: pointer; font-weight: 600; }
 .job-mats table { width: 100%; border-collapse: collapse; margin-top: 4px; }
 .job-mats th, .job-mats td { text-align: left; padding: 3px 6px 3px 0; vertical-align: top; border-bottom: 1px solid var(--line, #e2e8f0); }
+
+/* Board: pipeline + calendar (Nathan 2026-12-13, Heartwood-style) */
+.ok-text { color: #15803d; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
+.kpi { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 600; }
+.kpi-value { font-size: 22px; font-weight: 700; margin: 2px 0; }
+.kpi-sub { font-size: 12px; color: var(--muted); }
+.kpi.red { border-top: 3px solid #dc2626; } .kpi.amber { border-top: 3px solid #d97706; } .kpi.pink { border-top: 3px solid #db2777; }
+.stage { background: #fff; border: 1px solid var(--line); border-left: 5px solid; border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+.stage-head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: none; border: 0; text-align: left; font-size: 15px; cursor: pointer; }
+.stage-head .chev { width: 14px; color: var(--muted); }
+.stage-head .count { color: #fff; border-radius: 999px; font-size: 12px; padding: 1px 8px; font-weight: 700; }
+.stage-total { margin-left: auto; font-weight: 700; }
+.pad { padding: 0 12px 10px; margin: 0; }
+.jobs { border-top: 1px solid var(--line); }
+.job { display: grid; grid-template-columns: minmax(130px, 1.3fr) auto minmax(110px, 1fr) 100px 80px; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #eef0f2; }
+.job:last-child { border-bottom: 0; }
+.job-val { text-align: right; }
+.steps { display: flex; gap: 3px; flex-wrap: wrap; }
+.step { font-size: 11px; padding: 2px 6px; border-radius: 4px; background: #eceef1; color: #8a929c; }
+.step.done { background: #dcfce7; color: #166534; } .step.doing { background: #ffedd5; color: #9a3412; }
+@media (max-width: 640px) { .job { grid-template-columns: 1fr auto; } .job .steps { grid-column: 1 / -1; order: 3; } .job-svc, .job-when { font-size: 12px; } }
+.cal-nav { margin: 12px 0 8px; }
+.cal-wrap { overflow-x: auto; }
+.cal { border-collapse: collapse; width: 100%; min-width: 640px; table-layout: fixed; background: #fff; font-size: 12px; }
+.cal th, .cal td { border: 1px solid var(--line); padding: 4px; vertical-align: top; }
+.cal thead th { font-weight: 600; text-align: left; background: #f9fafb; }
+.cal th.rowhead { width: 84px; text-align: left; background: #f9fafb; font-size: 12px; }
+.cal .today { background: #fefce8; }
+.cal td.light { background: #fef2f2; }
+.cal .bar { height: 4px; background: #eceef1; border-radius: 2px; margin-top: 3px; } .cal .bar span { display: block; height: 100%; border-radius: 2px; }
+.blk { display: flex; justify-content: space-between; gap: 4px; border-radius: 4px; padding: 2px 5px; margin-bottom: 2px; font-size: 11px; border-left: 3px solid; }
+.blk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .blk-val { font-weight: 600; }
+.blk.booked { background: #dbeafe; border-color: #2563eb; } .blk.done { background: #dcfce7; border-color: #16a34a; }
+.blk.cb { background: #fce7f3; border-color: #db2777; } .blk.cxl { background: #f3f4f6; border-color: #9ca3af; color: #9ca3af; text-decoration: line-through; }
+.cell-tot { text-align: right; font-weight: 700; font-size: 11px; margin-top: 2px; }
+.legend { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; } .legend .blk { display: inline-block; margin: 0; }
+.light-key { background: #fef2f2; border: 1px solid #fecaca; padding: 1px 6px; border-radius: 4px; }
+.blk.minor { opacity: .75; font-weight: 400; } .blk.minor .blk-val { font-weight: 400; font-size: 10px; }
+.cal .stops { font-size: 11px; color: var(--muted); }
+.show-all { width: 100%; background: #f9fafb; border: 0; border-top: 1px solid var(--line); padding: 8px; font-size: 13px; color: #2563eb; cursor: pointer; }
+.blk .split { font-weight: 400; font-size: 10px; color: var(--muted); }
