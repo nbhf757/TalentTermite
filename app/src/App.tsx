@@ -31,6 +31,8 @@ import ScheduleScreen from './screens/ScheduleScreen';
 import BoardScreen from './screens/BoardScreen';
 import SalesScreen from './screens/SalesScreen';
 import MarginScreen from './screens/MarginScreen';
+import CrewGameScreen from './screens/CrewGameScreen';
+import { myCrew } from './lib/crewGame';
 import OwnersScreen from './screens/OwnersScreen';
 import MonthStrip from './components/MonthStrip';
 import SearchPanel from './components/SearchPanel';
@@ -67,6 +69,8 @@ export default function App() {
   const session = useSession();
   const [isAdmin, setIsAdmin] = useState(false);
   const [role, setRole] = useState('');
+  const [crewLead, setCrewLead] = useState<string | null>(null); // crew game: the crew this user leads, if any
+  const [crewTab, setCrewTab] = useState<'game' | 'closeout'>('game');
   const [isOwner, setIsOwner] = useState(false); // Owners tab: the database decides (public.owners), not the role
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
   const [view, setViewRaw] = useState<View | null>(null);
@@ -75,15 +79,16 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const setView = (v: View) => { setViewRaw(v); setSub(null); setMoreOpen(false); sessionStorage.setItem('talent_view', v); window.scrollTo(0, 0); };
   useEffect(() => {
-    if (!session || !supabase) { setIsAdmin(false); setRole(''); setIsOwner(false); return; }
+    if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); return; }
     Promise.all([
       supabase.from('profiles').select('role, full_name').eq('id', session.user.id).maybeSingle(),
       supabase.rpc('is_owner'),
-    ]).then(([{ data }, own]) => {
+      myCrew(),
+    ]).then(([{ data }, own, lead]) => {
       const r = data?.role ?? '';
       const o = own.data === true;
-      setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o);
-      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), o));
+      setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o); setCrewLead(lead);
+      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o }));
     });
   }, [session]);
   // Search: Ctrl+K or Cmd+K, or / when not typing in a box.
@@ -231,29 +236,33 @@ export default function App() {
     </div>
   );
 
-  // Crew leads only close out jobs: they never see proposals, prices or costs.
+  // Crew leads see their crew's game (points, never dollars) and close out jobs: never proposals, prices or costs.
   if (role === 'crew') return (
     <div className="app">
       <header className="topbar">
         <span className="brand">Talent</span>
-        <span className="sub">Job close-out</span>
+        <span className="sub">{crewTab === 'game' ? 'My crew' : 'Job close-out'}</span>
         <span className="top-actions">
           <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
         </span>
       </header>
-      <main><CloseoutScreen /></main>
-      <FeedbackButton screen="Close-out" proposalRef={null} />
+      <nav className="tabbar" aria-label="Main">
+        <button className={`tabbar-btn${crewTab === 'game' ? ' active' : ''}`} onClick={() => setCrewTab('game')}><span className="tb-ic" aria-hidden="true">🎯</span><span>My crew</span></button>
+        <button className={`tabbar-btn${crewTab === 'closeout' ? ' active' : ''}`} onClick={() => setCrewTab('closeout')}><span className="tb-ic" aria-hidden="true">✅</span><span>Close out</span></button>
+      </nav>
+      <main>{crewTab === 'game' ? <CrewGameScreen /> : <CloseoutScreen />}</main>
+      <FeedbackButton screen={crewTab === 'game' ? 'My crew' : 'Close-out'} proposalRef={null} />
     </div>
   );
 
   // Which screen the rep is on and which proposal, sent with each feedback note.
   const v: View = view ?? 'proposal';
-  const fbScreen = v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'closeout' ? 'Close-out' : v === 'jobs' ? 'Jobs' : v === 'open' ? 'Open proposals'
+  const fbScreen = v === 'crew' ? 'Crews' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'closeout' ? 'Close-out' : v === 'jobs' ? 'Jobs' : v === 'open' ? 'Open proposals'
     : v === 'schedule' ? 'Schedule' : v === 'owners' ? 'Owners' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const tabs = tabsFor(role, isOwner);
+  const tabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner });
   const phone = splitForPhone(tabs);
   const back = () => setView(role === 'rep' ? 'schedule' : 'proposal');
   const si = steps.indexOf(shownStep);
@@ -293,6 +302,7 @@ export default function App() {
       : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
       : v === 'closeout' ? <main><CloseoutScreen onClose={back} /></main>
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
+      : v === 'crew' ? <main><CrewGameScreen canPickCrew={['admin', 'manager', 'office'].includes(role)} /></main>
       : v === 'sales' ? <main><SalesScreen onClose={back} /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>

@@ -1,7 +1,7 @@
 // The app's main tabs and who sees each (Nathan 2026-12-10, layout borrowed from Heartwood Stringline).
 // On a phone the tabs are a bar at the bottom; past five, the rest go under More.
 
-export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'jobs' | 'closeout' | 'wdis' | 'margin' | 'prices' | 'owners';
+export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'jobs' | 'closeout' | 'wdis' | 'margin' | 'prices' | 'owners' | 'crew';
 export type Tab = { view: View; label: string; icon: string };
 
 const ALL: (Tab & { roles: string[] })[] = [
@@ -9,6 +9,7 @@ const ALL: (Tab & { roles: string[] })[] = [
   { view: 'proposal', label: 'Proposal', icon: '📝', roles: ['admin', 'manager', 'office', 'rep'] },
   { view: 'open', label: 'Open', icon: '📂', roles: ['admin', 'manager', 'office', 'rep'] },
   { view: 'board', label: 'Board', icon: '📊', roles: ['admin', 'manager', 'office'] },
+  { view: 'crew', label: 'Crews', icon: '🎯', roles: ['admin', 'manager', 'office', 'crew'] },
   { view: 'sales', label: 'Sales', icon: '🏆', roles: ['admin', 'manager'] },
   { view: 'jobs', label: 'Jobs', icon: '🔨', roles: ['admin', 'manager', 'office'] },
   { view: 'closeout', label: 'Close out', icon: '✅', roles: ['admin', 'manager', 'office'] },
@@ -20,10 +21,18 @@ const ALL: (Tab & { roles: string[] })[] = [
 // Shown only when the database says this login is an owner (public.owners); the data itself is locked the same way.
 const OWNERS: Tab = { view: 'owners', label: 'Owners', icon: '🔒' };
 
-/** The tabs this role can use, in order. An unknown role gets the rep's tabs. */
-export function tabsFor(role: string, owner = false): Tab[] {
+/** Who this login is beyond its role: a crew lead (crew_leads table, e.g. Kyle, who is also a rep) and/or an owner (public.owners). */
+export type Extra = { crewLead?: boolean; owner?: boolean };
+
+/** The tabs this role can use, in order. An unknown role gets the rep's tabs.
+ *  A crew lead gets "My crew" first (crew game, Nathan 2026-12-14); an owner gets Owners last. */
+export function tabsFor(role: string, extra: Extra = {}): Tab[] {
+  const { crewLead = false, owner = false } = extra;
   const r = ALL.some(t => t.roles.includes(role)) ? role : 'rep';
-  const tabs = ALL.filter(t => t.roles.includes(r)).map(({ view, label, icon }) => ({ view, label, icon }));
+  let tabs = ALL.filter(t => t.roles.includes(r)).map(({ view, label, icon }) => ({ view, label, icon }));
+  const crew = tabs.find(t => t.view === 'crew');
+  if (crew && (r === 'crew' || crewLead) && !['admin', 'manager', 'office'].includes(r)) crew.label = 'My crew';
+  if (crewLead && !crew) tabs = [{ view: 'crew', label: 'My crew', icon: '🎯' }, ...tabs];
   return owner ? [...tabs, OWNERS] : tabs;
 }
 
@@ -33,8 +42,9 @@ export function splitForPhone(tabs: Tab[]): { bar: Tab[]; more: Tab[] } {
 }
 
 /** Where the app opens: the tab you were on (this browser session), else Schedule for reps and Proposal for everyone else. */
-export function startView(role: string, saved: string | null, owner = false): View {
-  const tabs = tabsFor(role, owner);
+export function startView(role: string, saved: string | null, extra: Extra = {}): View {
+  const tabs = tabsFor(role, extra);
   if (saved && tabs.some(t => t.view === saved)) return saved as View;
+  if (role === 'crew') return 'crew';
   return role === 'rep' ? 'schedule' : 'proposal';
 }
