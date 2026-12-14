@@ -479,3 +479,6 @@ table.score tr.active td { background: #eef5ff; }
 /* Drawing: the marks button stands out from the draw modes, with a hint once walls are drawn (Tyler 2026-12-14). */
 .chips .opt.marks-btn { border-color: var(--green); border-width: 2px; font-weight: 700; }
 .marks-hint { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: #fef9c3; border: 1px solid #fde047; }
+/* New-version banner (Nathan 2026-12-14) */
+.update-banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 16px; background: #eef7e3; border-bottom: 1px solid var(--green); font-size: 14px; }
+.update-banner button { padding: 6px 14px; }
