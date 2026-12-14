@@ -1,6 +1,7 @@
 // Sales rep scorecard sync (Nathan 2026-12-13). READ-ONLY against FieldRoutes: only search/get calls, nothing is written to FieldRoutes.
 // Called only by pg_cron / sales_call() with header x-sync-key = app_secrets.sales_sync. Deployed with verify_jwt = false.
 // POST {mode:'range', from, to}  sales appointments (31/75/57/1481 + WDI types) in the range + subscriptions added in the range + employee names + customer names.
+// POST {mode:'flags', limit?}  agent tags (customer flags) of WDI customers for the WDIs tab's real estate growth (Nathan 2026-12-14).
 // FieldRoutes echoes the API key in every reply's `params`; it is deleted on receipt and never stored or logged.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
@@ -77,11 +78,43 @@ async function range(from: string, to: string) {
   return { from, to, appts_scanned: ids.size, sales_appts: apptRows.length, subs: subRows.length, employees: needEmp.length, customers: need.length };
 }
 
+// Agent tags live on the customer as FieldRoutes "generic flags" (code = agent name, description = brokerage).
+// Reads customers from wdi_flag_todo(): never read, or with a WDI in the last 21 days (tags are often added a few days late).
+async function flags(limit: number) {
+  const call = frCall();
+  const { data: todo, error } = await db.rpc('wdi_flag_todo', { p_limit: Math.min(Math.max(limit || 1500, 1), 3000) });
+  if (error) throw new Error(`wdi_flag_todo: ${error.message}`);
+  const ids = (todo ?? []).map((r: any) => s(r.customer_id)).filter(Boolean);
+  const links: { customer_id: string; flag_id: string }[] = [];
+  for (const c of chunks(ids, 300)) {
+    const fa = await call('genericFlagAssignment/search', { entityIDs: JSON.stringify(c.map(Number)), includeData: '1' });
+    for (const a of fa.genericFlagAssignments ?? []) if (s(a.type) === 'CUST') links.push({ customer_id: s(a.entityID), flag_id: s(a.genericFlagID) });
+  }
+  // Replace each customer's flags (a removed tag disappears too), then mark them read.
+  for (const c of chunks(ids, 500)) { const { error: e } = await db.from('fr_customer_flags').delete().in('customer_id', c); if (e) throw new Error(`fr_customer_flags: ${e.message}`); }
+  const uniq = [...new Map(links.map(l => [`${l.customer_id}|${l.flag_id}`, l])).values()];
+  await upsert('fr_customer_flags', uniq);
+  const flagIds = [...new Set(uniq.map(l => l.flag_id))];
+  const have = new Set<string>();
+  for (const c of chunks(flagIds, 500)) { const { data } = await db.from('fr_flags').select('flag_id').in('flag_id', c); for (const r of data ?? []) have.add(r.flag_id); }
+  const need = flagIds.filter(f => !have.has(f));
+  const meta = need.length ? await getMany(call, 'genericFlag/get', 'genericFlagIDs', 'genericFlags', need) : [];
+  await upsert('fr_flags', meta.map((f: any) => ({ flag_id: s(f.genericFlagID), code: s(f.code), description: s(f.description), synced_at: new Date().toISOString() })));
+  const now = new Date().toISOString();
+  await upsert('fr_customer_flags_checked', ids.map((customer_id: string) => ({ customer_id, checked_at: now })));
+  return { customers: ids.length, links: uniq.length, new_flags: meta.length };
+}
+
 Deno.serve(async req => {
   const { data: sec } = await db.from('app_secrets').select('value').eq('key', 'sales_sync').maybeSingle();
   if (!sec?.value || req.headers.get('x-sync-key') !== sec.value) return new Response('forbidden', { status: 403 });
   const b = await req.json().catch(() => ({}));
   try {
+    if (b.mode === 'flags') {
+      const out = await flags(Number(b.limit) || 1500);
+      await db.from('sales_log').insert({ kind: 'sync_flags', payload: out });
+      return new Response(JSON.stringify({ ok: true, out }));
+    }
     if (b.mode !== 'range' || !/^\d{4}-\d{2}-\d{2}$/.test(s(b.from)) || !/^\d{4}-\d{2}-\d{2}$/.test(s(b.to))) return new Response('bad request', { status: 400 });
     const out = await range(b.from, b.to);
     await db.from('sales_log').insert({ kind: 'sync_range', payload: out });
