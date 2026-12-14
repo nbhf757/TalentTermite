@@ -41,6 +41,7 @@ import HelpPanel from './components/HelpPanel';
 import WhatsNew from './components/WhatsNew';
 import { splitForPhone, startView, tabsFor, type View } from './lib/nav';
 import type { Appointment } from './lib/schedule';
+import UpdateBanner from './components/UpdateBanner';
 import './App.css';
 
 const STEPS = ['Customer', 'Drawing', 'Inspection', 'Work', 'Proposal'] as const;
@@ -279,6 +280,7 @@ export default function App() {
           <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
         </span>
       </header>
+      <UpdateBanner />
       <nav className="tabbar" aria-label="Main">
         <button className={`tabbar-btn${crewTab === 'game' ? ' active' : ''}`} onClick={() => setCrewTab('game')}><span className="tb-ic" aria-hidden="true">🎯</span><span>My crew</span></button>
         <button className={`tabbar-btn${crewTab === 'closeout' ? ' active' : ''}`} onClick={() => setCrewTab('closeout')}><span className="tb-ic" aria-hidden="true">✅</span><span>Close out</span></button>
@@ -312,6 +314,7 @@ export default function App() {
           <button className="top-btn wide-only" title={session.user.email} onClick={signOut}>Sign out</button>
         </span>
       </header>
+      <UpdateBanner />
       <nav className="tabbar" aria-label="Main">
         {tabs.map(t => (
           <button key={t.view} className={`tabbar-btn${v === t.view ? ' active' : ''}${phone.more.some(m => m.view === t.view) ? ' in-more' : ''}`} onClick={() => setView(t.view)}>
