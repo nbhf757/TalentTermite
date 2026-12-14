@@ -45,6 +45,7 @@ export const HELP: HelpSection[] = [
     { title: 'Correct and re-issue', roles: OFFICE, text: 'WDIs lists saved WDI reports. Correct and re-issue reopens one, and sending it again marks the PDFs Revised.' },
   ]},
   { title: 'Office', roles: OFFICE, topics: [
+    { title: 'Materials', text: 'Board > Materials lists what scheduled jobs need, by the day each job starts, or added up for the week (Week totals). Tap a job, or any job on the Calendar or Pipeline, to see its own materials. Numbers come from the price book recipes. Vapor barrier, insulation and drain work that FieldRoutes books as quantity 1 shows under Measure first, and items with no recipe show under No materials set up (add them in Prices > Materials).' },
     { title: 'Open proposals', text: 'Office, managers and admins find open proposals under Sales > Open proposals. Reps keep their own Open tab.' },
     { title: 'Prices', roles: ['admin'], text: 'Prices edits the price book, material costs and the educational material attached to proposals. Changes reach phones the next time they sign in with signal.' },
   ]},
@@ -60,6 +61,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-14-materials', date: 'Dec 14, 2026', title: 'Materials on the Board', roles: ['admin', 'manager', 'office'],
+    text: 'New Board > Materials: what scheduled jobs need, by day or added up for the week, with a crew filter. Tapping a job on the Calendar or Pipeline now shows its materials too. Work FieldRoutes has no size for is listed under Measure first.' },
   { id: '2026-12-14-tabs', date: 'Dec 14, 2026', title: 'Fewer tabs', roles: ['admin', 'manager', 'office'],
     text: 'Jobs and Close out are gone: sold jobs are on the Board, and close-out happens in FieldRoutes. Open proposals moved under Sales (Sales > Open proposals). Reps still have their own Open tab.' },
   { id: '2026-12-14-drafts', date: 'Dec 14, 2026', title: 'Save draft and damaged lumber', roles: STAFF,
