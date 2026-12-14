@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BLOCK_REASONS, DID_CHIPS, badges, callbackCost, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
+  BLOCK_REASONS, DID_CHIPS, askForWork, needsDetail, badges, callbackCost, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
   type CheckResult, type Day, type GameData, type Visit,
 } from '../lib/crewGame';
 
@@ -17,7 +17,7 @@ const wx = (d: GameData, day: string) => {
   const p = w.precip_prob ?? 0;
   return (w.precip_in ?? 0) >= 0.25 || p >= 60 ? `🌧️ ${p}%` : p >= 30 ? `🌦️ ${p}%` : '☀️';
 };
-const STATE_LABEL: Record<Day['state'], string> = { met: 'Goal met', missed: 'Short', today: 'In progress', upcoming: 'Coming up', excused: 'Excused', off: 'No crew work' };
+const STATE_LABEL: Record<Day['state'], string> = { met: 'Goal met', missed: 'Short', today: 'In progress', upcoming: 'Coming up', excused: 'Excused', off: 'No crew work', light: 'Light day (no ask)' };
 
 /**
  * Crew lead game (Nathan 2026-12-14). Points, never dollars: 100 points = one full crew day.
@@ -45,6 +45,18 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
     catch (e) { setErr(navigator.onLine ? `Not saved: ${(e as Error).message}` : "You're offline. Tap it again when you have signal."); load(crew); }
   };
 
+  // Ask for more work (Nathan 2026-12-14): logs the ask (a finished light day then counts toward the streak) and opens a
+  // text to the office so the lead and Lindsey still talk it through.
+  const ask = async (day: string) => {
+    if (!data || !crew) return;
+    setData({ ...data, asks: [...(data.asks ?? []), { day, crew, at: new Date().toISOString() }] });
+    if (!preview) {
+      try { await askForWork(day); } catch (e) { setErr(`Not saved: ${(e as Error).message}`); load(crew); return; }
+    }
+    const num = data.rules.office_text;
+    if (num) window.location.href = `sms:${num}?&body=${encodeURIComponent(`${crew} has room ${day === data.today ? 'today' : fmtDay(day)}. Any work we can pick up?`)}`;
+  };
+
   const view = useMemo(() => {
     if (!data || !crew) return null;
     const days = crewDays(data, crew);
@@ -52,6 +64,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
       days, today: days.find(x => x.day === data.today), streak: streaks(days), clean: cleanStreak(days),
       upcoming: days.filter(x => x.day > data.today).slice(0, 10),
       recent: days.filter(x => x.day < data.today).slice(-15),
+      openAsks: (data.asks ?? []).filter(a => a.day >= data.today).sort((a, b) => a.day.localeCompare(b.day)),
       board: leaderboard(data), badges: badges(data, crew), cb: callbackCost(days, data.today.slice(0, 7)),
       month: days.filter(x => x.day.startsWith(data.today.slice(0, 7)) && x.day <= data.today).reduce((a, x) => a + x.net, 0),
     };
@@ -73,6 +86,13 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
         )}
       </div>
       {err && <p className="warn-text small">{err}</p>}
+      {canPickCrew && view.openAsks.length > 0 && (
+        <section className="card ask-list">
+          <h3>🙋 Crews asking for more work</h3>
+          {view.openAsks.map(a => <div key={a.day + a.crew} className="small"><b>{a.crew}</b> has room {a.day === data.today ? 'today' : fmtDay(a.day)}
+            <span className="muted"> · asked {new Date(a.at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}</span></div>)}
+        </section>
+      )}
 
       <section className="card game-hero">
         <div className="game-today">
@@ -88,6 +108,15 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
             </> : <div className="game-big muted">No crew work today</div>}
           </div>
         </div>
+        {today && today.light && today.state !== 'met' && today.goal > 0 && (
+          <div className="light-banner">
+            {today.asked ? <span>✅ You asked for more work. Finish what's booked and today counts toward your streak.</span> : <>
+              <span>Light day: {today.booked} of {today.goal} pts booked. Ask for more work and today counts toward your streak.</span>
+              <button className="primary" onClick={() => ask(data.today)}>🙋 Ask for more work</button>
+            </>}
+          </div>
+        )}
+        {(() => { const n = (today?.visits ?? []).filter(needsDetail).length; return n > 0 && <div className="detail-banner">📝 {n} job{n === 1 ? '' : 's'} still need{n === 1 ? 's' : ''} what you did.</div>; })()}
         <div className="game-streaks">
           <div className="streak"><span className="streak-ic">🔥</span><b>{streak.current}</b><span className="small">day streak · best {streak.best}</span></div>
           <div className="streak"><span className="streak-ic">🧹</span><b>{clean.days}</b><span className="small">days, no callback</span></div>
@@ -109,7 +138,9 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
               <span className="gd-date">{fmtDay(x.day)} <span className="gd-wx">{wx(data, x.day)}</span></span>
               <span className="gd-bar" title="Line = the day's goal"><span style={{ width: `${Math.min(100, x.booked / 2)}%` }} className={x.booked >= (rules.day_points ?? 100) ? 'full' : ''} /><i /></span>
               <span className="gd-pts">{x.booked} pts</span>
-              <span className="small muted gd-jobs">{(n => `${n} job${n === 1 ? '' : 's'}`)(x.visits.filter(v => v.status === 0).length)}{x.visits.some(v => v.reservice && v.charged) ? <span title="Callback booked"> ⚠️</span> : ''}</span>
+              {x.light && (x.asked ? <span className="small gd-jobs">🙋 asked</span>
+                : <button className="chip ask-chip" onClick={e => { e.preventDefault(); ask(x.day); }}>🙋 Ask</button>)}
+              {!x.light && <span className="small muted gd-jobs">{(n => `${n} job${n === 1 ? '' : 's'}`)(x.visits.filter(v => v.status === 0).length)}{x.visits.some(v => v.reservice && v.charged) ? <span title="Callback booked"> ⚠️</span> : ''}</span>}
             </summary>
             {x.visits.filter(v => v.status === 0).map(v => (
               <div key={v.id} className="small gd-visit">
@@ -119,7 +150,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
             ))}
           </details>
         ))}
-        <p className="small muted">Points booked each day. The line is the 100-point goal. On a light day your goal is whatever is booked: that's the schedule, not you.</p>
+        <p className="small muted">Points booked each day; the line is the 100-point goal. Light day? Tap 🙋 Ask to text the office for more work. A light day never breaks your streak, and it adds to it when you asked and finished what was booked.</p>
       </section>
 
       <h3>Last 3 weeks</h3>
@@ -129,7 +160,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
             <details key={x.day} className={`gs-day ${x.state}`}>
               <summary title={`${fmtDay(x.day)}: ${STATE_LABEL[x.state]}`}>
                 <span className="gs-d">{fmtDay(x.day).split(' ')[1]}</span>
-                <span className="gs-dot">{x.state === 'met' ? '✓' : x.state === 'missed' ? '✗' : x.state === 'excused' ? '–' : '·'}</span>
+                <span className="gs-dot">{x.state === 'met' ? '✓' : x.state === 'missed' ? '✗' : x.state === 'excused' ? '–' : x.state === 'light' ? '○' : '·'}</span>
                 {x.callbacks > 0 && <span className="gs-cb">CB</span>}
               </summary>
               <div className="small gs-detail">
@@ -140,7 +171,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
             </details>
           ))}
         </div>
-        <p className="small muted">✓ goal met · ✗ short · – excused (rain, or the office excused it) · CB = callback. Rain days and excused days don't break a streak.</p>
+        <p className="small muted">✓ goal met · ✗ short · ○ light day, didn't ask for work · – excused (rain, or the office excused it) · CB = callback. Light, rain and excused days don't break a streak.</p>
       </section>
 
       <h3>Callbacks this month</h3>
@@ -180,9 +211,10 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
         <ul className="small">
           <li>Every job on your schedule is worth points. Your daily goal is 100 points. It grows with the company's goal each month, so 100 points takes a bit more work in a busy month. Multi-day jobs are split across their days.</li>
           <li>Booked is everything on your schedule. Some days you're booked for more than 100: hit 100 to keep your streak, and the rest is bonus for the leaderboard.</li>
-          <li>Tap <b>Done</b> when a job is finished. If you forget, it still counts once FieldRoutes shows it complete, or GPS shows the truck there {rules.gps_min_minutes}+ minutes.</li>
+          <li>Light day (under 100 booked)? Tap 🙋 Ask for more work. It texts the office. If you asked and finish what's booked, the day counts. If you didn't ask, it doesn't break your streak, but it doesn't add to it either.</li>
+          <li>Tap <b>Done</b> when a job is finished, then tap what you did (required). If you forget, it still counts once FieldRoutes shows it complete, or GPS shows the truck there {rules.gps_min_minutes}+ minutes.</li>
           <li><b>Part done</b> earns half. <b>Couldn't</b> earns nothing, but customer, weather and missing-materials jobs come out of your goal.</li>
-          <li>Hit {rules.met_pct}% of the goal (or of what's booked, on a light day) to keep your streak. Days with no crew work, rain days and days the office excuses don't break it.</li>
+          <li>Hit {rules.met_pct}% of the goal to keep your streak. Days with no crew work, rain days and days the office excuses don't break it.</li>
           <li>Workmanship callbacks cost {rules.callback_penalty} points on the day you go back.</li>
           <li>You can check off today's jobs and the last {rules.checkoff_days_back} days.</li>
         </ul>
@@ -222,8 +254,9 @@ function VisitCard({ v, d, open, onOpen, onSave }: {
     </section>
   );
   const did = v.check?.did ?? [];
+  const missing = needsDetail(v);
   return (
-    <section className={`card visit${res === 'done' || c.source ? ' done' : ''}`}>
+    <section className={`card visit${res === 'done' || c.source ? ' done' : ''}${missing ? ' needs' : ''}`}>
       <div className="row-between" onClick={onOpen} role="button">
         <b>{fmtTime(v.start)} {v.customer}</b>
         <b className="pts">{v.points === 0 ? <span className="muted small">no points</span> : c.points ? `+${c.points} pts` : `${v.points} pts`}</b>
@@ -233,16 +266,16 @@ function VisitCard({ v, d, open, onOpen, onSave }: {
         {c.source && c.source !== 'you' ? ` · counted from ${c.source}` : ''}{v.gps ? ` · ${Math.round(v.gps / 6) / 10} h on site` : ''}</div>
       {can && (
         <div className="chips check-row">
-          <button className={`chip big${res === 'done' ? ' on' : ''}`} onClick={() => onSave(v, res === 'done' ? null : 'done', did, undefined, note)}>✓ Done</button>
+          <button className={`chip big${res === 'done' ? ' on' : ''}`} onClick={() => { onSave(v, res === 'done' ? null : 'done', did, undefined, note); if (res !== 'done' && !open) onOpen(); }}>✓ Done</button>
           <button className={`chip big${res === 'partial' ? ' on' : ''}`} onClick={() => { onSave(v, res === 'partial' ? null : 'partial', did, undefined, note); if (!open) onOpen(); }}>½ Part done</button>
           <button className={`chip big no${res === 'blocked' ? ' on' : ''}`} onClick={() => { if (res === 'blocked') onSave(v, null); else if (!open) onOpen(); }}>✗ Couldn't</button>
-          {!open && res && res !== 'blocked' && <button className="link small" onClick={onOpen}>+ what we did</button>}
+          {!open && missing && <button className="link small needs-text" onClick={onOpen}>📝 Tap what you did</button>}
         </div>
       )}
       {can && open && (
         <div className="visit-more">
           {res !== 'blocked' && <>
-            <div className="small muted">What did you do? (optional)</div>
+            <div className={`small ${missing ? 'needs-text' : 'muted'}`}>What did you do? {res ? '(required)' : '(tap Done or Part done first)'}</div>
             <div className="chips">
               {DID_CHIPS.map(k => <button key={k} className={`chip${did.includes(k) ? ' on' : ''}`}
                 onClick={() => onSave(v, res ?? 'done', did.includes(k) ? did.filter(x => x !== k) : [...did, k], undefined, note)}>{k}</button>)}

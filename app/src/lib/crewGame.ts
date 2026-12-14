@@ -1,7 +1,8 @@
 // Crew lead game (Nathan 2026-12-14). Each crew lead sees their booked work and what they've finished as POINTS, never
 // dollars: 100 points = the crew's daily goal (company monthly goal x crew share / workdays; the goal moves each month).
 // The server (crew_game RPC) turns each visit's estimated $ into points and never sends $. Callbacks cost points.
-// Streak = days at goal: 100 points, or everything booked when less than that was booked (Nathan: goal, not 2x the goal).
+// Streak = days at goal (100 points; Nathan: the goal, not 2x the goal). A light day (under 100 booked) never breaks it,
+// but only adds to it when the crew finished what was booked AND asked the office for more work (Nathan 2026-12-14).
 import { supabase } from './supabase';
 
 export type CheckResult = 'done' | 'partial' | 'blocked';
@@ -10,10 +11,11 @@ export type Visit = {
   id: string; day: string; crew: string; status: number; points: number; reservice: boolean; charged: boolean;
   job_days?: number; day_n?: number; gps?: number; type?: string; start?: string; customer?: string; address?: string; cause?: string; check?: Check;
 };
-export type Rules = { met_pct: number; day_points?: number; callback_penalty: number; gps_min_minutes: number; checkoff_days_back: number };
+export type Rules = { met_pct: number; day_points?: number; callback_penalty: number; gps_min_minutes: number; checkoff_days_back: number; office_text?: string | null };
 export type GameData = {
   crew: string; from: string; to: string; today: string; crews: string[]; rules: Rules;
   excuses: { day: string; crew: string; reason: string }[];
+  asks?: { day: string; crew: string; at: string }[];
   weather: { day: string; precip_in: number | null; precip_prob: number | null }[];
   visits: Visit[];
 };
@@ -50,10 +52,10 @@ export function credit(v: Visit, today: string, rules: Rules): Credit {
   return { points: 0, source: null, inGoal: true, penalty: 0 };
 }
 
-export type DayState = 'met' | 'missed' | 'today' | 'upcoming' | 'excused' | 'off';
+export type DayState = 'met' | 'missed' | 'today' | 'upcoming' | 'excused' | 'off' | 'light';
 export type Day = {
-  /** booked = points on the schedule that day; goal = the day's goal (100, or booked when less is booked) */
-  day: string; booked: number; goal: number; earned: number; penalty: number; net: number; pct: number; state: DayState;
+  /** booked = points on the schedule that day; goal = the day's goal (100 points); light = less than the goal booked */
+  day: string; booked: number; goal: number; light: boolean; asked: boolean; earned: number; penalty: number; net: number; pct: number; state: DayState;
   visits: Visit[]; callbacks: number; excuse?: string; rain: boolean;
 };
 
@@ -73,19 +75,23 @@ export function crewDays(d: GameData, crew: string): Day[] {
       if (c.penalty) callbacks++;
     }
     const net = earned - penalty;
-    const goal = Math.min(booked, d.rules.day_points ?? 100);
+    const goal = d.rules.day_points ?? 100;
     const excuse = d.excuses.find(e => e.day === day && e.crew === crew)?.reason;
     const w = d.weather.find(x => x.day === day);
     const rain = (w?.precip_in ?? 0) >= RAIN_IN;
-    const met = goal > 0 && net >= (goal * d.rules.met_pct) / 100;
+    const asked = !!d.asks?.some(a => a.day === day && a.crew === crew);
+    const light = booked < goal;
+    const met = net >= (goal * d.rules.met_pct) / 100;
+    const finishedBooked = booked > 0 && net >= (booked * d.rules.met_pct) / 100;
     const state: DayState = day > d.today ? 'upcoming'
       : excuse ? 'excused'
-      : goal === 0 && penalty === 0 ? 'off'
+      : booked === 0 && penalty === 0 && net <= 0 ? 'off'
       : met ? 'met'
+      : light && finishedBooked ? (asked ? 'met' : day === d.today ? 'today' : 'light')
       : day === d.today ? 'today'
       : rain ? 'excused'
       : 'missed';
-    return { day, booked, goal, earned, penalty, net, pct: goal ? net / goal : 0, state, visits, callbacks,
+    return { day, booked, goal, light, asked, earned, penalty, net, pct: goal ? net / goal : 0, state, visits, callbacks,
       excuse: excuse ?? (state === 'excused' && rain ? 'Rain day' : undefined), rain };
   });
 }
@@ -94,7 +100,7 @@ export function crewDays(d: GameData, crew: string): Day[] {
 export function streaks(days: Day[]) {
   let current = 0, best = 0, run = 0, broken = false;
   for (const x of [...days].reverse()) {
-    if (x.state === 'upcoming' || x.state === 'today' || x.state === 'off' || x.state === 'excused') continue;
+    if (x.state === 'upcoming' || x.state === 'today' || x.state === 'off' || x.state === 'excused' || x.state === 'light') continue;
     if (x.state === 'met') { if (!broken) current++; } else broken = true;
   }
   for (const x of days) {
@@ -164,7 +170,7 @@ export function badges(d: GameData, crew: string): Badge[] {
     return [...weeks.entries()].some(([wk, xs]) => wk < weekStart(d.today) && xs.length >= 3 && xs.every(x => x.state === 'met'));
   })();
   const last5 = worked.slice(-5);
-  const logger = last5.length === 5 && last5.every(x => x.visits.filter(v => !v.reservice && v.status >= 0 && v.status <= 1).every(v => !!v.check));
+  const logger = last5.length === 5 && last5.every(x => x.visits.filter(v => !v.reservice && v.status >= 0 && v.status <= 1).every(v => !!v.check && !needsDetail(v)));
   const winner = leaderboard(d, lastWeek)[0];
   return [
     { key: 'streak3', icon: '🔥', name: 'On a roll', how: '3 days in a row at goal', earned: top >= 3 },
@@ -172,12 +178,16 @@ export function badges(d: GameData, crew: string): Badge[] {
     { key: 'streak10', icon: '⚡', name: 'Ten straight', how: '10 days in a row at goal', earned: top >= 10 },
     { key: 'streak20', icon: '🏔️', name: 'Unstoppable', how: '20 days in a row at goal', earned: top >= 20 },
     { key: 'perfect', icon: '⭐', name: 'Perfect week', how: 'Every workday of a week at goal', earned: perfectWeek },
+    { key: 'hustle', icon: '🙋', name: 'Go-getter', how: 'Asked for more work on a light day and finished it', earned: days.some(x => x.light && x.asked && x.state === 'met') },
     { key: 'big', icon: '💪', name: 'Big day', how: '150+ points in one day', earned: days.some(x => x.day <= d.today && x.net >= 150) },
     { key: 'clean', icon: '🧹', name: 'Clean month', how: 'No callbacks against you all month (10+ workdays)', earned: monthDays.length >= 10 && monthDays.every(x => x.penalty === 0) },
     { key: 'logger', icon: '📋', name: 'Logger', how: 'Checked off every job for 5 workdays', earned: logger },
     { key: 'winner', icon: '🏆', name: 'Week winner', how: 'Most points last week', earned: !!winner && winner.crew === crew && winner.points > 0 },
   ];
 }
+
+/** A Done or Part-done check-off still needs "what did you do" (Nathan 2026-12-14: required, not optional). */
+export const needsDetail = (v: Visit) => (v.check?.result === 'done' || v.check?.result === 'partial') && !(v.check.did?.length) && !v.check.note?.trim();
 
 /** Can this crew lead still check off a visit on `day`? Today and the last few days only. */
 export const canCheck = (day: string, today: string, back: number) => day <= today && day >= addDays(today, -back);
@@ -192,6 +202,11 @@ export async function loadGame(crew?: string): Promise<GameData> {
 
 export async function checkOff(id: string, result: CheckResult | null, did: string[] = [], reason?: string, note?: string) {
   const r = await db().rpc('crew_checkoff', { p_appointment: id, p_result: result, p_did: did, p_reason: reason ?? null, p_note: note ?? null });
+  if (r.error) throw new Error(r.error.message);
+}
+
+export async function askForWork(day: string) {
+  const r = await db().rpc('crew_ask_work', { p_day: day });
   if (r.error) throw new Error(r.error.message);
 }
 

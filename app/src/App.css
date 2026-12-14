@@ -467,3 +467,8 @@ table.score tr.active td { background: #eef5ff; }
 .game-how ul { padding-left: 18px; }
 
 .gd-jobs { white-space: nowrap; text-align: right; }
+.light-banner, .detail-banner { margin-top: 10px; padding: 8px 10px; border-radius: 10px; font-size: 14px; display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.light-banner { background: #eff6ff; color: #1e3a8a; } .detail-banner { background: #fff7ed; color: #9a3412; }
+.visit.needs { border-left-color: #ea580c; } .needs-text { color: #c2410c; font-weight: 600; }
+.ask-chip { font-size: 12px; padding: 3px 8px; border-color: #3b82f6; color: #1d4ed8; justify-self: end; }
+.ask-list { border-left: 4px solid #3b82f6; } .ask-list h3 { margin-top: 10px; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badges, callbackCost, canCheck, cleanStreak, credit, crewDays, leaderboard, streaks, weekStart, type GameData, type Visit } from './crewGame';
+import { badges, callbackCost, needsDetail, canCheck, cleanStreak, credit, crewDays, leaderboard, streaks, weekStart, type GameData, type Visit } from './crewGame';
 
 const rules = { met_pct: 90, callback_penalty: 25, gps_min_minutes: 45, checkoff_days_back: 3 };
 const v = (p: Partial<Visit>): Visit => ({ id: Math.random().toString(36), day: '2026-12-14', crew: 'Sonic', status: 1, points: 50, reservice: false, charged: false, ...p });
@@ -39,27 +39,35 @@ describe('days and streaks', () => {
     v({ day: '2026-12-14', points: 80, status: 0 }), // today in progress
     v({ day: '2026-12-15', points: 90, status: 0 }),
   ];
-  it('sets the day goal at 100 points even when more is booked, and at what is booked on a light day', () => {
-    const d = crewDays(game([v({ points: 103, day: '2026-12-11' }), v({ points: 100, day: '2026-12-11', status: 0 }), v({ points: 40, day: '2026-12-12' })]), 'Sonic');
+  it('sets the day goal at 100 points even when more is booked', () => {
+    const d = crewDays(game([v({ points: 103, day: '2026-12-11' }), v({ points: 100, day: '2026-12-11', status: 0 })]), 'Sonic');
     expect(d[0]).toMatchObject({ booked: 203, goal: 100, net: 103, state: 'met' });
-    expect(d[1]).toMatchObject({ booked: 40, goal: 40, state: 'met' });
+  });
+  it('lets a finished light day count only when the crew asked for more work, and never breaks the streak for it', () => {
+    const visits = [v({ day: '2026-12-10', points: 100 }), v({ day: '2026-12-11', points: 40 }), v({ day: '2026-12-12', points: 40, status: 0 })];
+    const plain = crewDays(game(visits), 'Sonic');
+    expect(plain.map(x => x.state)).toEqual(['met', 'light', 'missed']);
+    const asked = crewDays(game(visits, { asks: [{ day: '2026-12-11', crew: 'Sonic', at: '' }] }), 'Sonic');
+    expect(asked[1]).toMatchObject({ state: 'met', light: true, asked: true });
+    expect(streaks(crewDays(game(visits.slice(0, 2)), 'Sonic'))).toEqual({ current: 1, best: 1 });
+    expect(streaks(crewDays(game(visits.slice(0, 2), { asks: [{ day: '2026-12-11', crew: 'Sonic', at: '' }] }), 'Sonic'))).toEqual({ current: 2, best: 2 });
   });
   it('scores each day and marks met, missed, today and upcoming', () => {
     const d = crewDays(game(visits), 'Sonic');
-    expect(d.map(x => x.state)).toEqual(['met', 'missed', 'met', 'missed', 'met', 'today', 'upcoming']);
+    expect(d.map(x => x.state)).toEqual(['met', 'missed', 'met', 'missed', 'light', 'today', 'upcoming']);
     expect(d[3]).toMatchObject({ goal: 100, earned: 100, penalty: 25, net: 75, callbacks: 1 });
   });
   it('counts the current streak back from the last finished day and keeps the best', () => {
-    expect(streaks(crewDays(game(visits), 'Sonic'))).toEqual({ current: 1, best: 1 });
+    expect(streaks(crewDays(game(visits), 'Sonic'))).toEqual({ current: 0, best: 1 });
     const good = visits.map(x => ({ ...x, status: x.day < '2026-12-14' ? 1 : x.status, reservice: false, charged: false }));
-    expect(streaks(crewDays(game(good), 'Sonic'))).toEqual({ current: 5, best: 5 });
+    expect(streaks(crewDays(game(good), 'Sonic'))).toEqual({ current: 4, best: 4 });
   });
   it('freezes the streak on an excused day or a rain day instead of breaking it', () => {
     const ex = game(visits, { excuses: [{ day: '2026-12-11', crew: 'Sonic', reason: 'Truck broke down' }], weather: [{ day: '2026-12-09', precip_in: 0.6, precip_prob: 90 }] });
     const d = crewDays(ex, 'Sonic');
     expect(d[1].state).toBe('excused');
     expect(d[3]).toMatchObject({ state: 'excused', excuse: 'Truck broke down' });
-    expect(streaks(d).current).toBe(3);
+    expect(streaks(d).current).toBe(2);
   });
   it('counts workdays since the last callback that cost points', () => {
     expect(cleanStreak(crewDays(game(visits), 'Sonic'))).toEqual({ days: 2, since: '2026-12-11' });
@@ -97,5 +105,14 @@ describe('dates', () => {
     expect(canCheck('2026-12-11', '2026-12-14', 3)).toBe(true);
     expect(canCheck('2026-12-10', '2026-12-14', 3)).toBe(false);
     expect(canCheck('2026-12-15', '2026-12-14', 3)).toBe(false);
+  });
+});
+
+describe('job detail', () => {
+  it('flags a Done check-off with no detail', () => {
+    expect(needsDetail(v({ check: { result: 'done' } }))).toBe(true);
+    expect(needsDetail(v({ check: { result: 'done', did: ['Vapor barrier'] } }))).toBe(false);
+    expect(needsDetail(v({ check: { result: 'partial', note: 'Half the joists' } }))).toBe(false);
+    expect(needsDetail(v({ check: { result: 'blocked', reason: 'weather' } }))).toBe(false);
   });
 });
