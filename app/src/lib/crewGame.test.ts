@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badges, callbackCost, didChoices, needsDetail, canCheck, cleanStreak, credit, crewDays, leaderboard, streaks, weekStart, type GameData, type Visit } from './crewGame';
+import { badges, callbackCost, didChoices, onTime, onTimeStreak, smsLink, needsDetail, canCheck, cleanStreak, credit, crewDays, leaderboard, streaks, weekStart, type GameData, type Visit } from './crewGame';
 
 const rules = { met_pct: 90, callback_penalty: 25, gps_min_minutes: 45, checkoff_days_back: 3 };
 const v = (p: Partial<Visit>): Visit => ({ id: Math.random().toString(36), day: '2026-12-14', crew: 'Sonic', status: 1, points: 50, reservice: false, charged: false, ...p });
@@ -116,15 +116,29 @@ describe('dates', () => {
 
 describe('job detail', () => {
   it('flags a Done check-off with no detail', () => {
-    expect(needsDetail(v({ check: { result: 'done' } }))).toBe(true);
-    expect(needsDetail(v({ check: { result: 'done', did: ['Vapor barrier'] } }))).toBe(false);
-    expect(needsDetail(v({ check: { result: 'partial', note: 'Half the joists' } }))).toBe(false);
-    expect(needsDetail(v({ check: { result: 'blocked', reason: 'weather' } }))).toBe(false);
-    expect(needsDetail(v({ check: { result: 'done', did: ['Other'] } }))).toBe(true);
-    expect(needsDetail(v({ check: { result: 'done', did: ['Beam Install', 'Other'], note: 'Extra sill plate' } }))).toBe(false);
+    expect(needsDetail(v({ status: 0, check: { result: 'done' } }))).toBe(true);
+    expect(needsDetail(v({ status: 1, check: { result: 'done' } }))).toBe(false); // completed in FieldRoutes: nothing to add
+    expect(needsDetail(v({ status: 0, check: { result: 'done', did: ['Vapor barrier'] } }))).toBe(false);
+    expect(needsDetail(v({ status: 0, check: { result: 'partial', note: 'Half the joists' } }))).toBe(false);
+    expect(needsDetail(v({ status: 0, check: { result: 'blocked', reason: 'weather' } }))).toBe(false);
+    expect(needsDetail(v({ status: 0, check: { result: 'done', did: ['Other'] } }))).toBe(true);
+    expect(needsDetail(v({ status: 0, check: { result: 'done', did: ['Beam Install', 'Other'], note: 'Extra sill plate' } }))).toBe(false);
   });
   it('offers the job\'s own line items plus Other', () => {
     expect(didChoices(v({ lines: ['Beam Install', 'Strong Posts'] }))).toEqual(['Beam Install', 'Strong Posts', 'Other']);
     expect(didChoices(v({})).slice(-1)).toEqual(['Other']);
+  });
+  it('scores on-time arrival at the first job', () => {
+    const d = game([], { ontime: [
+      { day: '2026-12-08', crew: 'Sonic', arrive: '08:25' }, { day: '2026-12-09', crew: 'Sonic', arrive: '08:30' },
+      { day: '2026-12-10', crew: 'Sonic', arrive: '08:44' }, { day: '2026-12-11', crew: 'Sonic', arrive: '09:05' },
+      { day: '2026-12-12', crew: 'Sonic', arrive: '07:50' }, { day: '2026-12-15', crew: 'Sonic', arrive: '08:00' }] });
+    const rows = onTime(d, 'Sonic');
+    expect(rows.map(r => r.score)).toEqual([10, 10, 0, -10]); // Saturday and future days left out
+    expect(onTimeStreak(rows)).toBe(0);
+    expect(onTimeStreak(rows.slice(0, 2))).toBe(2);
+  });
+  it('builds a text link that works on iPhone and Android', () => {
+    expect(smsLink('+17575304060', 'Sonic has room today. Any work?')).toBe('sms:+17575304060?&body=Sonic%20has%20room%20today.%20Any%20work%3F');
   });
 });
