@@ -492,3 +492,6 @@ table.score tr.active td { background: #eef5ff; }
 .js-total { border-top: 2px solid var(--line); margin-top: 4px; padding-top: 6px; }
 .js-visit { padding: 4px 0; border-bottom: 1px solid #eef0f2; } .js-visit.here { font-weight: 700; }
 .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #dbeafe; color: #1e40af; } .pill.cb { background: #fce7f3; color: #9d174d; }
+/* New-version banner (Nathan 2026-12-14) */
+.update-banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 16px; background: #eef7e3; border-bottom: 1px solid var(--green); font-size: 14px; }
+.update-banner button { padding: 6px 14px; }
