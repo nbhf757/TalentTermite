@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badges, callbackCost, needsDetail, canCheck, cleanStreak, credit, crewDays, leaderboard, streaks, weekStart, type GameData, type Visit } from './crewGame';
+import { badges, callbackCost, didChoices, needsDetail, canCheck, cleanStreak, credit, crewDays, leaderboard, streaks, weekStart, type GameData, type Visit } from './crewGame';
 
 const rules = { met_pct: 90, callback_penalty: 25, gps_min_minutes: 45, checkoff_days_back: 3 };
 const v = (p: Partial<Visit>): Visit => ({ id: Math.random().toString(36), day: '2026-12-14', crew: 'Sonic', status: 1, points: 50, reservice: false, charged: false, ...p });
@@ -120,5 +120,11 @@ describe('job detail', () => {
     expect(needsDetail(v({ check: { result: 'done', did: ['Vapor barrier'] } }))).toBe(false);
     expect(needsDetail(v({ check: { result: 'partial', note: 'Half the joists' } }))).toBe(false);
     expect(needsDetail(v({ check: { result: 'blocked', reason: 'weather' } }))).toBe(false);
+    expect(needsDetail(v({ check: { result: 'done', did: ['Other'] } }))).toBe(true);
+    expect(needsDetail(v({ check: { result: 'done', did: ['Beam Install', 'Other'], note: 'Extra sill plate' } }))).toBe(false);
+  });
+  it('offers the job\'s own line items plus Other', () => {
+    expect(didChoices(v({ lines: ['Beam Install', 'Strong Posts'] }))).toEqual(['Beam Install', 'Strong Posts', 'Other']);
+    expect(didChoices(v({})).slice(-1)).toEqual(['Other']);
   });
 });
