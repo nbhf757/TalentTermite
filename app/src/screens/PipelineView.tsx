@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import JobDetailSheet from './JobDetailSheet';
 import { STAGE_INFO, STEPS, callbacks, groupStages, kpis, loadPipeline, stepState, waiting, type Appt, type Job } from '../lib/pipeline';
 import { todayET } from '../lib/board';
 
@@ -13,6 +14,7 @@ export default function PipelineView({ initial }: { initial?: { jobs: Job[]; app
   const [err, setErr] = useState('');
   const [closed, setClosed] = useState<Record<string, boolean>>({ paid: true });
   const [all, setAll] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState<{ appointmentId?: string; subscriptionId?: string } | null>(null);
   useEffect(() => { if (!initial) loadPipeline(today).then(setData).catch(e => setErr((e as Error).message)); }, [today, initial]);
   if (err) return <p className="warn small">{err}</p>;
   if (!data) return <p className="muted">Loading…</p>;
@@ -44,7 +46,7 @@ export default function PipelineView({ initial }: { initial?: { jobs: Job[]; app
           {!closed[g.stage] && (g.list.length === 0
             ? <p className="small muted pad">Nothing here.</p>
             : <div className="jobs">
-                {(all[g.stage] ? g.list : g.list.slice(0, ROWS)).map(j => <JobRow key={j.subscription_id} j={j} today={today} />)}
+                {(all[g.stage] ? g.list : g.list.slice(0, ROWS)).map(j => <JobRow key={j.subscription_id} j={j} today={today} onOpen={() => setOpen({ subscriptionId: j.subscription_id })} />)}
                 {g.list.length > ROWS && <button className="show-all" onClick={() => setAll(a => ({ ...a, [g.stage]: !a[g.stage] }))}>{all[g.stage] ? 'Show fewer' : `Show all ${g.list.length}`}</button>}
               </div>)}
         </section>
@@ -59,7 +61,7 @@ export default function PipelineView({ initial }: { initial?: { jobs: Job[]; app
         </button>
         {!closed.callback && <p className="small muted pad">{STAGE_INFO.callback.hint}</p>}
         {!closed.callback && <div className="jobs">{(all.callback ? cbs : cbs.slice(0, ROWS)).map(c => (
-          <div key={c.appointment_id} className="job">
+          <div key={c.appointment_id} className="job click" role="button" tabIndex={0} onClick={() => setOpen({ appointmentId: c.appointment_id })}>
             <div className="job-name"><strong>{c.customer_name ?? 'Customer'}</strong><div className="small muted">{c.type_name}</div></div>
             <div className="small">{c.city}</div>
             <div className="small">{c.crew}</div>
@@ -68,6 +70,7 @@ export default function PipelineView({ initial }: { initial?: { jobs: Job[]; app
           {cbs.length > ROWS && <button className="show-all" onClick={() => setAll(a => ({ ...a, callback: !a.callback }))}>{all.callback ? 'Show fewer' : `Show all ${cbs.length}`}</button>}
         </div>}
       </section>
+      {open && <JobDetailSheet {...open} onClose={() => setOpen(null)} />}
       <p className="small muted">From FieldRoutes, refreshed every 30 minutes on weekdays (payments nightly). Nothing here changes FieldRoutes.</p>
     </>
   );
@@ -77,12 +80,12 @@ function Tile({ label, value, sub, tone = '' }: { label: string; value: string; 
   return <div className={`kpi ${tone}`}><div className="kpi-label">{label}</div><div className="kpi-value">{value}</div><div className="kpi-sub">{sub}</div></div>;
 }
 
-function JobRow({ j, today }: { j: Job; today: string }) {
+function JobRow({ j, today, onOpen }: { j: Job; today: string; onOpen: () => void }) {
   const steps = stepState(j);
   const w = waiting(j, today);
   const done = steps.filter(s => s === 'done').length;
   return (
-    <div className="job">
+    <div className="job click" role="button" tabIndex={0} onClick={onOpen} onKeyDown={e => { if (e.key === 'Enter') onOpen(); }}>
       <div className="job-name">
         <strong>{j.customer_name ?? 'Customer'}</strong>
         <div className="small muted">{done} of {STEPS.length} steps done</div>
