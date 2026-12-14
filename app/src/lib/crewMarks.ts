@@ -20,7 +20,7 @@ export function drawingProblems(sections: Pick<Section, 'label' | 'areaType' | '
 
 export type MarkKind =
   | 'pier' | 'beam' | 'joist' | 'hanger'
-  | 'dehu' | 'sump' | 'drain' | 'vapor'
+  | 'dehu' | 'sump' | 'drain' | 'vapor' | 'vent_cover'
   | 'termite' | 'termite_damage' | 'sentricon'
   | 'exclusion' | 'damage' | 'damaged_lumber' | 'rot' | 'water' | 'repair' | 'door' | 'access' | 'note'
   | 'area' | 'tree' | 'fence' | 'pool' | 'deck' | 'driveway' | 'shed'
@@ -30,8 +30,8 @@ export type MarkKind =
 export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string; textFt?: number };
 
 // glyph: a bold letter with no circle (T termite evidence, S Sentricon); burst: letters in a red jagged circle (TD);
-// hammer: repair; tree: outside detail (Nathan 2026-12-11).
-export type Shape = 'pin' | 'square' | 'x' | 'z' | 'line' | 'area' | 'text' | 'hammer' | 'glyph' | 'burst' | 'tree';
+// hammer: repair; tree: outside detail (Nathan 2026-12-11); vent: a louvered vent cover (Nathan 2026-12-14).
+export type Shape = 'pin' | 'square' | 'x' | 'z' | 'line' | 'area' | 'text' | 'hammer' | 'glyph' | 'burst' | 'tree' | 'vent';
 export type Group = 'Structural' | 'Moisture' | 'Termite' | 'Findings' | 'Areas' | 'Outside' | 'Text';
 export const GROUPS: Group[] = ['Structural', 'Moisture', 'Termite', 'Findings', 'Areas', 'Outside', 'Text'];
 export type KindInfo = {
@@ -67,6 +67,8 @@ export const MARK_KINDS: KindInfo[] = [
   { kind: 'dehu', label: 'Dehumidifier', plural: 'dehumidifiers', color: '#7c3aed', shape: 'pin', letter: 'D', group: 'Moisture' },
   { kind: 'sump', label: 'Sump pump', plural: 'sump pumps', color: '#1d4ed8', shape: 'pin', letter: 'S', group: 'Moisture' },
   { kind: 'drain', label: 'Drain line', plural: 'drain lines', color: '#0284c7', shape: 'line', group: 'Moisture' },
+  // Vent cover (Nathan 2026-12-14): drop one on each foundation vent that gets closed off; the count shows in the box.
+  { kind: 'vent_cover', label: 'Vent cover', plural: 'vent covers', color: '#0f766e', shape: 'vent', group: 'Moisture' },
   { kind: 'vapor', label: 'Vapor barrier', plural: 'vapor barrier', color: '#0d9488', shape: 'pin', letter: 'V', group: 'Moisture', sized: true, noCount: true, sizeLabel: 'Thickness', sizes: VAPOR_SIZES },
   { kind: 'termite', label: 'Termite evidence', plural: 'termite evidence', color: '#7c2d12', shape: 'glyph', letter: 'T', group: 'Termite', numbered: true },
   { kind: 'termite_damage', label: 'Termite damage', plural: 'termite damage', color: '#dc2626', shape: 'burst', letter: 'TD', group: 'Termite', numbered: true },
@@ -152,7 +154,7 @@ function nearestOnLine(p: Point, pts: Point[]): Point {
 
 /** Where a tap lands when drawing a line (Nathan 2026-12-11: beams rest on piers, joists end on beams):
  *  on a pier or other icon within tol, else on a line (or its end) within tol, else where it was tapped. */
-export function snapPoint(p: Point, marks: Pick<Mark, 'kind' | 'pts'>[], tol: number): Point {
+export function snapPoint(p: Point, marks: Pick<Mark, 'kind' | 'pts'>[], tol: number, walls: Point[][] = []): Point {
   const r = (q: Point) => ({ x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 });
   let best: Point | null = null, d = tol;
   for (const m of marks) {
@@ -169,6 +171,16 @@ export function snapPoint(p: Point, marks: Pick<Mark, 'kind' | 'pts'>[], tol: nu
   for (const m of marks) {
     if (kindInfo(m.kind).shape !== 'line' || m.pts.length < 2) continue;
     const q = nearestOnLine(p, m.pts), dq = Math.hypot(q.x - p.x, q.y - p.y);
+    if (dq <= d) { d = dq; best = q; }
+  }
+  if (best) return r(best);
+  // Then the house (Nathan 2026-12-14: draw off existing lines and corners): a wall corner, else a point on a wall.
+  for (const w of walls) for (const c of w) { const dq = Math.hypot(c.x - p.x, c.y - p.y); if (dq <= d) { d = dq; best = c; } }
+  if (best) return r(best);
+  d = tol * 0.6;
+  for (const w of walls) {
+    if (w.length < 2) continue;
+    const q = nearestOnLine(p, w), dq = Math.hypot(q.x - p.x, q.y - p.y);
     if (dq <= d) { d = dq; best = q; }
   }
   return best ? r(best) : p;
@@ -257,7 +269,8 @@ function drawingMap(sections: Section[], isExtra: (s: Section) => boolean, crew:
   const marks = numberedMarks(sections).filter(m => m.kind !== 'text' || (m.note ?? '').trim());
   const r = (n: number) => Math.round(n * 10) / 10;
   return {
-    sections: sections.filter(s => s.walls.length).map(s => ({ label: s.label ?? '', pts: placedVertices(s).map(p => ({ x: r(p.x), y: r(p.y) })), extra: isExtra(s) })),
+    // A name the rep turned into text (to move, resize or reword it, Nathan 2026-12-14) is drawn as that text instead.
+    sections: sections.filter(s => s.walls.length).map(s => ({ label: s.nameHidden ? '' : s.label ?? '', pts: placedVertices(s).map(p => ({ x: r(p.x), y: r(p.y) })), extra: isExtra(s) })),
     marks: marks.map(m => {
       const k = kindInfo(m.kind);
       // Fixed choices (damage type) become the label: "Termite damage" rather than "Damage".

@@ -135,3 +135,24 @@ describe('damaged lumber (Tyler 2026-12-14)', () => {
     expect(m.note).toBe('Joist - rotted 8 ft');
   });
 });
+
+import { snapPoint as _snap, productCounts as _counts, proposalPlan as _plan } from './crewMarks';
+describe('Dec 14 2026 drawing feedback', () => {
+  const house = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 30 }, { x: 0, y: 30 }, { x: 0, y: 0 }];
+  it('line ends snap to a house corner, then a wall', () => {
+    expect(_snap({ x: 39.5, y: 0.4 }, [], 1.5, [house])).toEqual({ x: 40, y: 0 });
+    expect(_snap({ x: 20.3, y: 0.5 }, [], 1.5, [house])).toEqual({ x: 20.3, y: 0 });
+    expect(_snap({ x: 20, y: 10 }, [], 1.5, [house])).toEqual({ x: 20, y: 10 });
+  });
+  it('counts vent covers', () => {
+    expect(_counts([{ marks: [{ id: 'a', kind: 'vent_cover', pts: [{ x: 1, y: 1 }] }, { id: 'b', kind: 'vent_cover', pts: [{ x: 2, y: 1 }] }] }])).toContain('2 vent covers');
+  });
+  it('a name turned into text is not drawn twice', () => {
+    const s = { id: 's', label: 'garage', areaType: 'porch' as const, includeInTotals: false, nameHidden: true,
+      walls: [{ lengthFt: 10, dirDeg: 0 }, { lengthFt: 10, dirDeg: 90 }, { lengthFt: 10, dirDeg: 180 }, { lengthFt: 10, dirDeg: 270 }],
+      marks: [{ id: 't', kind: 'text' as const, pts: [{ x: 2, y: 5 }], note: 'Garage', textFt: 2 }] };
+    const m = _plan([s], () => true)!;
+    expect(m.sections[0].label).toBe('');
+    expect(m.marks.find(k => k.shape === 'text')?.note).toBe('Garage');
+  });
+});

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { isNegative, notesMissing, optionsFor, progress, SECTIONS, isAnswered, type Answers, type Point } from '../lib/inspection';
+import { atticSkipped, isNegative, notesMissing, optionsFor, progress, skipAttic, SECTIONS, isAnswered, type Answers, type Point } from '../lib/inspection';
 
 function PointRow({ p, answers, set }: { p: Point; answers: Answers; set: (k: string, v: string, note?: string) => void }) {
   const a = answers[p.key];
@@ -45,12 +45,23 @@ export default function InspectionScreen({ answers, onChange, comments, onCommen
       <p className="small muted">Take five wood moisture readings in the crawl space: front right, front left, rear right, rear left, and center.</p>
       <p className={prog.complete ? '' : 'warn'}>{prog.done} of {prog.total} points answered</p>
       {missing.length > 0 && <p className="small warn-text">{missing.length} finding{missing.length === 1 ? ' needs a note' : 's need notes'} (marked in orange).</p>}
-      {SECTIONS.map(s => (
-        <section key={s.key} className="insp-section">
-          <h3>{s.title}</h3>
-          {s.points.map(p => <PointRow key={p.key} p={p} answers={answers} set={set} />)}
-        </section>
-      ))}
+      {SECTIONS.map(s => {
+        // Crawl-only inspection (Nathan 2026-12-14): skip the attic points instead of answering each one.
+        const skip = s.key === 'attic' && atticSkipped(answers);
+        return (
+          <section key={s.key} className="insp-section">
+            <h3>{s.title}</h3>
+            {s.key === 'attic' && (
+              <label className="check skip-attic">
+                <input type="checkbox" checked={skip} onChange={e => onChange(skipAttic(answers, e.target.checked))} />
+                Crawl space only: attic not inspected (skip these {s.points.length} points)
+              </label>
+            )}
+            {skip ? <p className="small muted">Attic skipped. These points are marked Not inspected and nothing about the attic goes on the proposal.</p>
+              : s.points.map(p => <PointRow key={p.key} p={p} answers={answers} set={set} />)}
+          </section>
+        );
+      })}
       <label className="block"><strong>Inspector's notes</strong> (optional, shown on the proposal under "Inspector's Notes")
         <textarea rows={6} value={comments} onChange={e => onComments(e.target.value)} placeholder="In your own words: what you saw, what worries you, what you'd tell the homeowner" />
       </label>

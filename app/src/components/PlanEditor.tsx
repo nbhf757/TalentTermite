@@ -3,7 +3,7 @@
 //  - mark:  tap to place the chosen product/finding; press and drag any mark (or a point of a line/area) to move it;
 //           tap a mark to select it (then delete it from the toolbar)
 //  - shape: press and drag a corner of the section being edited; tap a "+" in the middle of a wall to add a corner
-import { useRef, useState, type MouseEvent, type MutableRefObject, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type MutableRefObject, type PointerEvent } from 'react';
 import { fitBox, placedVertices, type Point, type Section } from '../lib/footprint';
 import { gridStep, kindInfo, labelAt, lineMid, numberedMarks, snapPoint, textExtent, textLines, TEXT_FT, wallLabels, type MarkKind } from '../lib/crewMarks';
 import { corners } from '../lib/shapeEdit';
@@ -63,6 +63,14 @@ export function MarkIcon({ kind, x, y, r, n, sw }: { kind: MarkKind; x: number; 
       {num}
     </g>
   );
+  // Vent cover (Nathan 2026-12-14): a small louvered grille.
+  if (k.shape === 'vent') return (
+    <g>
+      <rect x={x - r * 1.1} y={y - r * 0.75} width={r * 2.2} height={r * 1.5} rx={r * 0.15} fill="#fff" stroke={k.color} strokeWidth={r * 0.22} />
+      {[-0.38, 0, 0.38].map(t => <line key={t} x1={x - r * 0.75} y1={y + r * t} x2={x + r * 0.75} y2={y + r * t} stroke={k.color} strokeWidth={r * 0.18} strokeLinecap="round" />)}
+      {num}
+    </g>
+  );
   if (k.shape === 'tree') return (
     <g>
       <circle cx={x} cy={y} r={r * 1.3} fill="#d9f99d" fillOpacity={0.6} stroke={k.color} strokeWidth={sw} strokeDasharray={`${sw * 2} ${sw}`} />
@@ -111,11 +119,17 @@ export function DrawnText({ x, y, text, ft, color = '#111827', placeholder }: { 
   );
 }
 
-export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onResize, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef, placing = 'pin', onBox }: {
+type Box = { x: number; y: number; w: number; h: number; span: number };
+
+export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onResize, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef, placing = 'pin', onBox, onLine, onNameTap }: {
   sections: Section[]; activeId: string; mode?: 'view' | 'mark' | 'shape'; pending?: Point[];
   /** What the armed tool draws (Nathan 2026-12-11): 'line' taps land on piers and beams instead of picking them;
    *  'area' boxes are pressed and dragged corner to corner (onBox). */
   placing?: 'pin' | 'line' | 'area'; onBox?: (a: Point, b: Point) => void;
+  /** Line tools: press and drag from start to end draws the line in one go (Nathan 2026-12-14), as well as two taps. */
+  onLine?: (a: Point, b: Point) => void;
+  /** Mark mode: the rep tapped a section's name on the drawing (to reword, resize or move it, Nathan 2026-12-14). */
+  onNameTap?: (sectionId: string, at: Point, ft: number) => void;
   selected?: string | null; onSelect?: (id: string | null) => void;
   onTap?: (p: Point) => void; onMove?: (id: string, idx: number, p: Point) => void; onResize?: (id: string, p: Point) => void;
   onCorner?: (idx: number, p: Point) => void; onAddCorner?: (wall: number) => void;
@@ -125,8 +139,16 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   const ref = useRef<SVGSVGElement>(null);
   const [grab, setGrab] = useState<Grab | null>(null);
   const moved = useRef(false), justDragged = useRef(false), downAt = useRef<Point | null>(null);
-  const [box1, setBox1] = useState<{ a: Point; b: Point } | null>(null); // area box being dragged out
-  const frozen = useRef<ReturnType<typeof fitBox> | null>(null);
+  // Area box or line being dragged out; fromMark: a line started on a pier/beam (a short press is a tap on it)
+  type Rub = { a: Point; b: Point; line?: boolean; fromMark?: boolean };
+  const [box1, setBox1State] = useState<Rub | null>(null);
+  const rub = useRef<Rub | null>(null); // the latest, even before React re-renders (fast drags lost their last move)
+  const setBox1 = (v: Rub | null) => { rub.current = v; setBox1State(v); };
+  const frozen = useRef<Box | null>(null);
+  const [zoomBox, setZoomBox] = useState<Box | null>(null); // two-finger / wheel zoom (Nathan 2026-12-14); null = fit
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d0: number; mid0: { x: number; y: number }; f0: Point; b0: Box; ftPerPx: number } | null>(null);
+  const pinched = useRef(false);
 
   const active = sections.find(s => s.id === activeId)!;
   const all = sections.filter(s => s.walls.length);
@@ -134,7 +156,9 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   const marks = numberedMarks(sections);
   const texts = marks.filter(m => m.kind === 'text').map(m => ({ m, e: textExtent({ ...m, note: m.note?.trim() ? m.note : 'Text' }) }));
   const fitted = fitBox([...placed.flatMap(p => p.pts), ...placedVertices({ walls: [], origin: active.origin }), ...marks.flatMap(m => m.pts), ...texts.map(t => t.e.corner), ...pending]);
-  const box = (grab || box1) && frozen.current ? frozen.current : fitted; // keep the view still while dragging
+  const box: Box = (grab || box1) && frozen.current ? frozen.current : zoomBox ?? fitted; // keep the view still while dragging
+  const walls = placed.map(p => p.pts); // marks lines snap to the house corners and walls too (Nathan 2026-12-14)
+  const tol = box.span / 30; // about an icon's width
   const fs = box.span / 22, sw = box.span / 150, r = box.span / 38;
   const order = [...placed.filter(p => p.s.id !== activeId), ...placed.filter(p => p.s.id === activeId)];
 
@@ -145,38 +169,93 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
     return { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 };
   };
   if (toPtRef) toPtRef.current = toPt;
+  const ftPerPx = () => { const m = ref.current?.getScreenCTM(); return m && m.a ? 1 / m.a : 0; };
+  /** Zooms by k (under 1 = closer) keeping the point f under the same spot on screen, then slides by (dx, dy) px. */
+  const zoomBy = (b: Box, f: Point, k: number, fpp: number, dx = 0, dy = 0): Box => {
+    const kk = Math.min(Math.max(k, 0.08 * fitted.span / b.span), 3 * fitted.span / b.span); // between 12x in and 3x out of the fit
+    return { x: f.x - (f.x - b.x) * kk - dx * fpp * kk, y: f.y - (f.y - b.y) * kk - dy * fpp * kk, w: b.w * kk, h: b.h * kk, span: b.span * kk };
+  };
+  const wheel = useRef<(e: WheelEvent) => void>(() => {});
+  wheel.current = e => {
+    const f = toPt(e), fpp = ftPerPx(); if (!f || !fpp) return;
+    e.preventDefault(); setZoomBox(zoomBy(box, f, e.deltaY < 0 ? 1 / 1.15 : 1.15, fpp));
+  };
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const h = (e: WheelEvent) => wheel.current(e);
+    el.addEventListener('wheel', h, { passive: false });
+    return () => el.removeEventListener('wheel', h);
+  });
 
   if (active.walls.length < 1 && all.length === 0) return <div className="svg-empty">Add the first wall to start the drawing.</div>;
 
   const start = (g: Grab) => (e: PointerEvent<SVGElement>) => {
-    if (mode === 'view') return;
+    if (mode === 'view' || pinched.current) return;
     e.stopPropagation(); frozen.current = box; moved.current = false; downAt.current = toPt(e);
-    ref.current?.setPointerCapture?.(e.pointerId); setGrab(g);
+    ref.current?.setPointerCapture?.(e.pointerId);
+    // A line tool pressed on a pier, beam or line draws a new line from there (its end handles still move).
+    if (mode === 'mark' && placing === 'line' && g.type === 'mark' && g.idx === 0 && !pending.length && downAt.current) {
+      const a = snapPoint(downAt.current, marks, tol, walls); setBox1({ a, b: a, line: true, fromMark: true }); return;
+    }
+    setGrab(g);
+  };
+  // Two fingers zoom and slide the drawing (Nathan 2026-12-14); they never place or move anything.
+  const fingerDown = (e: PointerEvent<SVGSVGElement>) => {
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.current.size < 2) return;
+    e.stopPropagation(); try { ref.current?.setPointerCapture?.(e.pointerId); } catch { /* not an active pointer */ }
+    const [a, b] = [...fingers.current.values()], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, f0 = toPt({ clientX: mid.x, clientY: mid.y });
+    if (f0) pinch.current = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid0: mid, f0, b0: box, ftPerPx: ftPerPx() };
+    pinched.current = true; justDragged.current = true; setGrab(null); setBox1(null);
+  };
+  const fingerUp = (e: PointerEvent<SVGSVGElement>) => {
+    fingers.current.delete(e.pointerId);
+    if (fingers.current.size < 2) pinch.current = null;
+    if (!fingers.current.size && pinched.current) { pinched.current = false; justDragged.current = true; }
   };
   // Area tools: press on the drawing and drag to the opposite corner.
   const boxDown = (e: PointerEvent<SVGSVGElement>) => {
-    if (mode !== 'mark' || placing !== 'area' || pending.length || grab) return;
+    if (mode !== 'mark' || placing === 'pin' || pending.length || grab || pinched.current) return;
     const p = toPt(e); if (!p) return;
-    frozen.current = box; ref.current?.setPointerCapture?.(e.pointerId); setBox1({ a: p, b: p });
+    const a = placing === 'line' ? snapPoint(p, marks, tol, walls) : p;
+    frozen.current = box; ref.current?.setPointerCapture?.(e.pointerId); setBox1({ a, b: a, line: placing === 'line' });
   };
   const move = (e: PointerEvent<SVGSVGElement>) => {
-    if (box1) { const p = toPt(e); if (p) setBox1({ a: box1.a, b: p }); return; }
+    if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pz = pinch.current;
+    if (pz && fingers.current.size >= 2) {
+      const [a, b] = [...fingers.current.values()], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      setZoomBox(zoomBy(pz.b0, pz.f0, pz.d0 / (Math.hypot(a.x - b.x, a.y - b.y) || 1), pz.ftPerPx, mid.x - pz.mid0.x, mid.y - pz.mid0.y));
+      return;
+    }
+    if (pinched.current) return;
+    const rb = rub.current;
+    if (rb) { const p = toPt(e); if (p) setBox1({ ...rb, b: rb.line ? snapPoint(p, marks, tol, walls) : p }); return; }
     if (!grab) return;
     const p = toPt(e); if (!p) return;
     moved.current = true;
     if (grab.type === 'mark') onMove?.(grab.id, grab.idx, p); else if (grab.type === 'resize') onResize?.(grab.id, p); else onCorner?.(grab.idx, p);
   };
-  const tol = box.span / 30; // about an icon's width
-  const end = () => {
-    if (box1) {
-      const { a, b } = box1; setBox1(null);
+  const end = (e: PointerEvent<SVGSVGElement>) => {
+    fingerUp(e);
+    if (pinched.current) return;
+    if (rub.current) {
+      if (e.type === 'pointercancel') { setBox1(null); return; } // the phone took the gesture: add nothing
+      const { a, line, fromMark } = rub.current, q = toPt(e); setBox1(null);
+      // where the finger came up is the end, even when the last moves were dropped on a busy phone
+      const b = q ? (line ? snapPoint(q, marks, tol, walls) : q) : rub.current.b;
+      if (line) {
+        if (Math.hypot(b.x - a.x, b.y - a.y) >= 1) { onLine?.(a, b); justDragged.current = true; }
+        else if (fromMark) { onTap?.(a); justDragged.current = true; } // a tap on a pier or beam: the line's first point
+        return; // a plain tap: the click handler places the first point
+      }
       if (Math.abs(b.x - a.x) >= 0.5 && Math.abs(b.y - a.y) >= 0.5) { onBox?.(a, b); justDragged.current = true; }
       return;
     }
     if (!grab) return;
     if (!moved.current) {
       // Drawing a line: a tap on a pier, beam or line end puts the point there (Nathan 2026-12-11) instead of picking the mark.
-      if (grab.type === 'mark' && placing === 'line' && downAt.current) onTap?.(snapPoint(downAt.current, marks, tol));
+      if (grab.type === 'mark' && placing === 'line' && downAt.current) onTap?.(snapPoint(downAt.current, marks, tol, walls));
       // Otherwise a tap on a mark or corner selects it
       else if (grab.type === 'mark') onSelect?.(selected === grab.id ? null : grab.id); else if (grab.type === 'corner') onSelectCorner?.(selCorner === grab.idx ? null : grab.idx);
     }
@@ -185,14 +264,15 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   const click = (e: MouseEvent<SVGSVGElement>) => {
     if (justDragged.current) { justDragged.current = false; return; }
     if (mode !== 'mark') return;
-    const p = toPt(e); if (p) onTap?.(placing === 'line' ? snapPoint(p, marks, tol) : p);
+    const p = toPt(e); if (p) onTap?.(placing === 'line' ? snapPoint(p, marks, tol, walls) : p);
   };
 
   const activeCorners = mode === 'shape' ? corners(active) : [];
   const activePts = placedVertices(active);
   return (
-    <svg ref={ref} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className={`footprint${mode !== 'view' ? ' marking' : ''}`} role="img" aria-label="Foundation drawing"
-      onClick={click} onPointerDown={boxDown} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+    <div className="plan-wrap">
+    <svg ref={ref} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className={`footprint zoomable${mode !== 'view' ? ' marking' : ''}`} role="img" aria-label="Foundation drawing"
+      onClick={click} onPointerDownCapture={fingerDown} onPointerDown={boxDown} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
       <defs>
         <pattern id="hatch" width={sw * 6} height={sw * 6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1="0" y1="0" x2="0" y2={sw * 6} stroke="#9ca3af" strokeWidth={sw} />
@@ -214,9 +294,13 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
             })}
             {/* Exterior dimensions on every wall of every section (Nathan 2026-12-04) */}
             {wallLabels(pts).map((l, k) => { const t = isActive ? fs : fs * 0.8, c = labelAt(l, l.text.length * t * 0.55, t, t * 0.3); return <text key={`d${k}`} x={c.x} y={c.y} fontSize={t} textAnchor="middle" dominantBaseline="central" className="fp-label" pointerEvents="none">{l.text}</text>; })}
-            {!isActive && s.walls.length > 2 && (() => {
+            {(!isActive || (mode === 'mark' && onNameTap)) && s.walls.length > 2 && !s.nameHidden && s.label && (() => {
               const cx = pts.reduce((t, p) => t + p.x, 0) / pts.length, cy = pts.reduce((t, p) => t + p.y, 0) / pts.length;
-              return <text x={cx} y={cy} fontSize={fs * 0.85} textAnchor="middle" className="fp-name">{s.label}</text>;
+              // Mark mode: tap the name to make it text the rep can reword, resize and move (Nathan 2026-12-14).
+              const tap = mode === 'mark' && onNameTap;
+              return <text x={cx} y={cy} fontSize={fs * 0.85} textAnchor="middle" className={`fp-name${tap ? ' name-tap' : ''}`}
+                onPointerDown={tap ? e => e.stopPropagation() : undefined}
+                onClick={tap ? e => { e.stopPropagation(); onNameTap!(s.id, { x: cx - s.label!.length * fs * 0.85 * 0.31, y: cy }, fs * 0.85); } : undefined}>{s.label}</text>;
             })()}
           </g>
         );
@@ -275,7 +359,8 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
         );
       })}
 
-      {box1 && <rect x={Math.min(box1.a.x, box1.b.x)} y={Math.min(box1.a.y, box1.b.y)} width={Math.abs(box1.b.x - box1.a.x)} height={Math.abs(box1.b.y - box1.a.y)}
+      {box1?.line && <line x1={box1.a.x} y1={box1.a.y} x2={box1.b.x} y2={box1.b.y} stroke="#111827" strokeWidth={sw * 1.4} strokeDasharray={`${sw * 2} ${sw * 2}`} pointerEvents="none" />}
+      {box1 && !box1.line && <rect x={Math.min(box1.a.x, box1.b.x)} y={Math.min(box1.a.y, box1.b.y)} width={Math.abs(box1.b.x - box1.a.x)} height={Math.abs(box1.b.y - box1.a.y)}
         fill="url(#hatch)" fillOpacity={0.6} stroke="#111827" strokeWidth={sw} strokeDasharray={`${sw * 2} ${sw * 2}`} pointerEvents="none" />}
       {pending.length > 0 && <polyline points={pending.map(q => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#111827" strokeWidth={sw * 1.4} strokeDasharray={`${sw * 2} ${sw * 2}`} />}
       {pending.map((q, i) => <circle key={i} cx={q.x} cy={q.y} r={box.span / 90} fill="#111827" />)}
@@ -297,5 +382,7 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
           className="mark-handle" onPointerDown={start({ type: 'corner', idx: i })} />
       ))}
     </svg>
+    {zoomBox && !grab && !box1 && <button className="plan-fit" onClick={() => setZoomBox(null)}>Fit drawing</button>}
+    </div>
   );
 }

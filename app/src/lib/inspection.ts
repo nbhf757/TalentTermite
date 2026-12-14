@@ -20,8 +20,23 @@ export const optionsFor = (p: Point): string[] | null => {
   }
 };
 
+/** Attic points on a crawl-space-only inspection (Nathan 2026-12-14): they count as answered and are never findings. */
+export const NOT_INSPECTED = 'Not inspected';
+export const ATTIC_KEYS = SECTIONS.find(s => s.key === 'attic')?.points.map(p => p.key) ?? [];
+export const atticSkipped = (answers: Answers) => ATTIC_KEYS.length > 0 && ATTIC_KEYS.every(k => answers[k]?.value === NOT_INSPECTED);
+/** Marks every attic point Not inspected, or clears them again (back to unanswered). */
+export function skipAttic(answers: Answers, on: boolean): Answers {
+  const next = { ...answers };
+  for (const k of ATTIC_KEYS) {
+    if (on) next[k] = { value: NOT_INSPECTED };
+    else if (next[k]?.value === NOT_INSPECTED) delete next[k];
+  }
+  return next;
+}
+
 export const isAnswered = (p: Point, a?: Answer) => {
   if (!a || a.value.trim() === '') return false;
+  if (a.value === NOT_INSPECTED) return true;
   if (p.type === 'percent_or_na' || p.type === 'inches') return a.value === 'N/A' || Number.isFinite(Number(a.value));
   return (optionsFor(p) ?? []).includes(a.value);
 };

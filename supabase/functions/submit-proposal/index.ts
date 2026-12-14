@@ -432,6 +432,11 @@ function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: n
       if (m.n) page.drawText(String(m.n), { x: p.x + 11, y: p.y + 7, size: 8.5, font: bold, color: col });
       continue;
     }
+    if (m.shape === 'vent') { // vent cover (Nathan 2026-12-14): a louvered grille
+      page.drawRectangle({ x: p.x - 8, y: p.y - 5.5, width: 16, height: 11, color: white, borderColor: col, borderWidth: 1.4 });
+      for (const dy of [-3, 0, 3]) page.drawLine({ start: { x: p.x - 5.5, y: p.y + dy }, end: { x: p.x + 5.5, y: p.y + dy }, thickness: 1.2, color: col });
+      continue;
+    }
     if (m.shape === 'hammer') { // repair
       page.drawCircle({ x: p.x, y: p.y, size: 9, color: white, borderColor: col, borderWidth: 1 });
       page.drawLine({ start: { x: p.x - 4, y: p.y - 5 }, end: { x: p.x + 2, y: p.y + 3 }, thickness: 2.2, color: col });
