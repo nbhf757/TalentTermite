@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BLOCK_REASONS, OTHER, didChoices, askForWork, needsDetail, badges, callbackCost, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
+  BLOCK_REASONS, OTHER, didChoices, onTime, onTimeStreak, weekStart, smsLink, askForWork, needsDetail, badges, callbackCost, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
   type CheckResult, type Day, type GameData, type Visit,
 } from '../lib/crewGame';
 
@@ -47,14 +47,15 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
 
   // Ask for more work (Nathan 2026-12-14): logs the ask (a finished light day then counts toward the streak) and opens a
   // text to the office so the lead and Lindsey still talk it through.
-  const ask = async (day: string) => {
+  // The text opens FIRST, inside the tap: iPhones block opening Messages after waiting on the server, and an ask the server
+  // refuses (not a crew lead, day already full) used to stop the text from ever opening (Nathan 2026-12-14).
+  const ask = (day: string) => {
     if (!data || !crew) return;
-    setData({ ...data, asks: [...(data.asks ?? []), { day, crew, at: new Date().toISOString() }] });
-    if (!preview) {
-      try { await askForWork(day); } catch (e) { setErr(`Not saved: ${(e as Error).message}`); load(crew); return; }
-    }
     const num = data.rules.office_text;
-    if (num) window.location.href = `sms:${num}?&body=${encodeURIComponent(`${crew} has room ${day === data.today ? 'today' : fmtDay(day)}. Any work we can pick up?`)}`;
+    const body = `${crew} has room ${day === data.today ? 'today' : fmtDay(day)}. Any work we can pick up?`;
+    if (num) window.location.href = smsLink(num, body);
+    setData({ ...data, asks: [...(data.asks ?? []), { day, crew, at: new Date().toISOString() }] });
+    if (!preview) askForWork(day).catch(e => setErr(`Text opened, but the ask wasn't logged: ${(e as Error).message}`));
   };
 
   const view = useMemo(() => {
@@ -65,7 +66,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
       upcoming: days.filter(x => x.day > data.today).slice(0, 10),
       recent: days.filter(x => x.day < data.today).slice(-15),
       openAsks: (data.asks ?? []).filter(a => a.day >= data.today).sort((a, b) => a.day.localeCompare(b.day)),
-      board: leaderboard(data), badges: badges(data, crew), cb: callbackCost(days, data.today.slice(0, 7)),
+      board: leaderboard(data), badges: badges(data, crew), ontime: onTime(data, crew), cb: callbackCost(days, data.today.slice(0, 7)),
       month: days.filter(x => x.day.startsWith(data.today.slice(0, 7)) && x.day <= data.today).reduce((a, x) => a + x.net, 0),
     };
   }, [data, crew]);
@@ -113,11 +114,21 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
             {today.asked ? <span>✅ You asked for more work. Finish everything booked (new jobs too) and put in a full day ({rules.ask_min_onsite_hours ?? 5}+ hours on site by GPS) and today counts toward your streak.</span> : <>
               <span>Light day: {today.booked} of {today.goal} pts booked. Ask for more work and today counts toward your streak.</span>
               <button className="primary" onClick={() => ask(data.today)}>🙋 Ask for more work</button>
+              {rules.office_text && <span className="small muted">Texts the office at {fmtPhone(rules.office_text)}</span>}
             </>}
           </div>
         )}
         {(() => { const n = (today?.visits ?? []).filter(needsDetail).length; return n > 0 && <div className="detail-banner">📝 {n} job{n === 1 ? '' : 's'} still need{n === 1 ? 's' : ''} what you did.</div>; })()}
+        {(() => {
+          const last = view.ontime[view.ontime.length - 1];
+          const wk = view.ontime.filter(o => o.day >= weekStart(data.today)).reduce((a, o) => a + o.score, 0);
+          return <div className="ontime-line small">⏰ On site by {fmtClock(rules.ontime_target ?? '08:30')}: {last
+            ? <>last workday {fmtDay(last.day)} at <b>{fmtClock(last.arrive)}</b> <b className={last.score > 0 ? 'ok-text' : last.score < 0 ? 'cb-text' : 'muted'}>{signed(last.score)}</b></>
+            : <span className="muted">no GPS arrival yet</span>} · this week <b className={wk < 0 ? 'cb-text' : ''}>{signed(wk)}</b>
+            <span className="muted"> (GPS loads overnight)</span></div>;
+        })()}
         <div className="game-streaks">
+          <div className="streak"><span className="streak-ic">⏰</span><b>{onTimeStreak(view.ontime)}</b><span className="small">days on time in a row</span></div>
           <div className="streak"><span className="streak-ic">🔥</span><b>{streak.current}</b><span className="small">day streak · best {streak.best}</span></div>
           <div className="streak"><span className="streak-ic">🧹</span><b>{clean.days}</b><span className="small">days, no callback</span></div>
           <div className="streak"><span className="streak-ic">⭐</span><b>{view.month}</b><span className="small">pts this month</span></div>
@@ -126,7 +137,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
 
       {today && today.visits.length > 0 && <>
         <h3>Today's jobs</h3>
-        {today.visits.map(v => <VisitCard key={v.id} v={v} d={data} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
+        {today.visits.map(v => <VisitCard key={v.id} v={v} d={data} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} canEdit={canPickCrew} />)}
       </>}
 
       <h3>Coming up</h3>
@@ -166,7 +177,8 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
               <div className="small gs-detail">
                 <b>{fmtDay(x.day)}</b>: {x.net} pts done, goal {x.goal} (booked {x.booked}){x.asked ? ` · 🙋 asked${x.onsiteHours != null ? `, ${x.onsiteHours} h on site` : ''}` : ''} · {STATE_LABEL[x.state]}{x.excuse ? ` (${x.excuse})` : ''}
                 {x.penalty > 0 && <span className="cb-text"> · callback −{x.penalty}</span>}
-                {canCheck(x.day, data.today, rules.checkoff_days_back) && x.visits.map(v => <VisitCard key={v.id} v={v} d={data} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
+                {(o => o && <div>⏰ First job {fmtClock(o.arrive)} <b className={o.score > 0 ? 'ok-text' : o.score < 0 ? 'cb-text' : 'muted'}>{signed(o.score)}</b></div>)(view.ontime.find(o => o.day === x.day))}
+                {x.visits.map(v => <VisitCard key={v.id} v={v} d={data} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} canEdit={canPickCrew && canCheck(x.day, data.today, rules.checkoff_days_back)} />)}
               </div>
             </details>
           ))}
@@ -187,14 +199,14 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
       <h3>This week's leaderboard</h3>
       <section className="card">
         <table className="game-board">
-          <thead><tr><th>Crew</th><th>This wk</th><th>Last wk</th><th title="Day streak">🔥</th><th title="Callbacks this month">CB</th></tr></thead>
+          <thead><tr><th>Crew</th><th>This wk</th><th>Last wk</th><th title="Day streak">🔥</th><th title="On-time score this week">⏰</th><th title="Callbacks this month">CB</th></tr></thead>
           <tbody>{view.board.map((b, i) => (
             <tr key={b.crew} className={b.crew === crew ? 'me' : ''}>
-              <td>{i === 0 && b.points > 0 ? '🏆 ' : ''}{b.crew}</td><td>{b.points}{b.goal ? <span className="small muted"> · {Math.round(b.pct * 100)}%</span> : ''}</td><td>{b.lastWeek}</td><td>{b.streak}</td><td>{b.callbacks}</td>
+              <td>{i === 0 && b.points > 0 ? '🏆 ' : ''}{b.crew}</td><td>{b.points}{b.goal ? <span className="small muted"> · {Math.round(b.pct * 100)}%</span> : ''}</td><td>{b.lastWeek}</td><td>{b.streak}</td><td>{signed(b.onTime)}</td><td>{b.callbacks}</td>
             </tr>))}
           </tbody>
         </table>
-        <p className="small muted">Points net of callbacks; % is of the week's goal so far. Points are scaled to each crew's normal day, so a smaller crew can win. CB = callbacks this month.</p>
+        <p className="small muted">Points net of callbacks; % is of the week's goal so far. Points are scaled to each crew's normal day, so a smaller crew can win. ⏰ = on-time score this week. CB = callbacks this month.</p>
       </section>
 
       <h3>Badges</h3>
@@ -212,16 +224,20 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
           <li>Every job on your schedule is worth points. Your daily goal is 100 points. It grows with the company's goal each month, so 100 points takes a bit more work in a busy month. Multi-day jobs are split across their days.</li>
           <li>Booked is everything on your schedule. Some days you're booked for more than 100: hit 100 to keep your streak, and the rest is bonus for the leaderboard.</li>
           <li>Light day (under 100 booked)? Tap 🙋 Ask for more work. It texts the office. If you asked, finish everything booked (including new work) and GPS shows {rules.ask_min_onsite_hours ?? 5}+ hours on site, the day counts. Asking and not finishing the new work is a miss. If you didn't ask, it doesn't break your streak, but it doesn't add to it either.</li>
-          <li>Tap <b>Done</b> when a job is finished, then tap each item from the job you did (required). Did something that wasn't on the proposal? Tap + Other and say what. If you forget, it still counts once FieldRoutes shows it complete, or GPS shows the truck there {rules.gps_min_minutes}+ minutes.</li>
-          <li><b>Part done</b> earns half. <b>Couldn't</b> earns nothing, but customer, weather and missing-materials jobs come out of your goal.</li>
+          <li>Nothing to tap here. Complete the job in FieldRoutes like always and write what you did in the notes: the points, the job's items and your notes show up here. If FieldRoutes isn't updated, GPS showing the truck there {rules.gps_min_minutes}+ minutes still counts it.</li>
+          <li>A job rescheduled in FieldRoutes comes out of that day's goal.</li>
+          <li>⏰ On time: be on site at your first job by {fmtClock(rules.ontime_target ?? '08:30')} for +{rules.ontime_points ?? 10}. Up to {rules.ontime_grace ?? 15} minutes late is 0; later is −{rules.ontime_points ?? 10}. It's scored by the truck's GPS and kept separate from points.</li>
           <li>Hit {rules.met_pct}% of the goal to keep your streak. Days with no crew work, rain days and days the office excuses don't break it.</li>
           <li>Workmanship callbacks cost {rules.callback_penalty} points on the day you go back.</li>
-          <li>You can check off today's jobs and the last {rules.checkoff_days_back} days.</li>
         </ul>
       </details>
     </div>
   );
 }
+
+const fmtPhone = (n: string) => { const d = n.replace(/\D/g, '').slice(-10); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : n; };
+const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+const fmtClock = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}${h < 12 ? 'a' : 'p'}`; };
 
 function Ring({ pct, met }: { pct: number; met: boolean }) {
   const r = 34, c = 2 * Math.PI * r, p = Math.min(1, pct);
@@ -235,16 +251,17 @@ function Ring({ pct, met }: { pct: number; met: boolean }) {
   );
 }
 
-function VisitCard({ v, d, open, onOpen, onSave }: {
-  v: Visit; d: GameData; open: boolean; onOpen: () => void;
+function VisitCard({ v, d, open, onOpen, onSave, canEdit = false }: {
+  v: Visit; d: GameData; open: boolean; onOpen: () => void; canEdit?: boolean;
   onSave: (v: Visit, r: CheckResult | null, did?: string[], reason?: string, note?: string) => void;
 }) {
   const c = credit(v, d.today, d.rules);
-  const can = canCheck(v.day, d.today, d.rules.checkoff_days_back) && (v.status === 0 || v.status === 1);
+  // Crew leads work in FieldRoutes only (Nathan 2026-12-14); the office can still fix a check-off here.
+  const can = canEdit && canCheck(v.day, d.today, d.rules.checkoff_days_back) && (v.status === 0 || v.status === 1);
   const [note, setNote] = useState(v.check?.note ?? '');
   const res = v.check?.result;
   if (v.status !== 0 && v.status !== 1) return (
-    <section className="card visit gone"><div className="small muted">{fmtTime(v.start)} {v.customer} · {v.type} · cancelled, not counted</div></section>
+    <section className="card visit gone"><div className="small muted">{fmtTime(v.start)} {v.customer} · {v.type} · {v.resched ? 'rescheduled in FieldRoutes' : 'cancelled'}, not counted</div></section>
   );
   if (v.reservice) return (
     <section className={`card visit ${v.charged ? 'callback' : 'callback-free'}`}>
@@ -264,6 +281,15 @@ function VisitCard({ v, d, open, onOpen, onSave }: {
       <div className="small">{v.address}</div>
       <div className="small muted">{v.type}{v.job_days && v.job_days > 1 ? ` · day ${v.day_n} of ${v.job_days}` : ''}
         {c.source && c.source !== 'you' ? ` · counted from ${c.source}` : ''}{v.gps ? ` · ${Math.round(v.gps / 6) / 10} h on site` : ''}</div>
+      <div className={`small fr-status${v.status === 1 ? ' ok-text' : ''}`}>
+        {v.status === 1 ? '✓ Completed in FieldRoutes' : v.day <= d.today ? 'Not completed in FieldRoutes yet' : 'Booked'}</div>
+      {!!v.lines?.length && !(v.lines.length === 1 && v.lines[0] === v.type) && (
+        <ul className="job-lines small">
+          {v.lines.map(l => <li key={l} className={v.status === 1 && v.last_day ? 'did' : ''}>{v.status === 1 && v.last_day ? '✓ ' : '• '}{l}</li>)}
+          {v.status === 1 && !v.last_day && <li className="muted">Items tick when the job's last day is completed.</li>}
+        </ul>
+      )}
+      {v.notes && <div className="small fr-notes">📝 {v.notes}</div>}
       {can && (
         <div className="chips check-row">
           <button className={`chip big${res === 'done' ? ' on' : ''}`} onClick={() => { onSave(v, res === 'done' ? null : 'done', did, undefined, note); if (res !== 'done' && !open) onOpen(); }}>✓ Done</button>

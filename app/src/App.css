@@ -482,3 +482,10 @@ table.score tr.active td { background: #eef5ff; }
 .did-lines .chip { text-align: left; }
 .chip.other { border-style: dashed; }
 input.note.needs { border-color: #e67e22; }
+.ontime-line { margin: 6px 0 2px; }
+.ok-text { color: #16a34a; }
+.job-lines { list-style: none; padding: 0; margin: 4px 0; }
+.job-lines li { padding: 1px 0; }
+.job-lines li.did { color: #1f2328; }
+.fr-notes { background: #f6f8fa; border-radius: 8px; padding: 6px 8px; margin-top: 4px; white-space: pre-wrap; }
+.fr-status { margin-top: 2px; }

@@ -12,9 +12,16 @@ export type Visit = {
   id: string; day: string; crew: string; status: number; points: number; reservice: boolean; charged: boolean;
   job_days?: number; day_n?: number; gps?: number; type?: string;
   /** The job's own work items (proposal / FieldRoutes add-ons), for "what did you do" */
-  lines?: string[]; start?: string; customer?: string; address?: string; cause?: string; check?: Check;
+  lines?: string[];
+  /** FieldRoutes tech notes (what the crew typed in FieldRoutes) */
+  notes?: string;
+  /** FieldRoutes status Re-Scheduled */
+  resched?: boolean;
+  /** this is the job's last scheduled day (or a one-day job): items tick when FieldRoutes completes it */
+  last_day?: boolean; start?: string; customer?: string; address?: string; cause?: string; check?: Check;
 };
-export type Rules = { met_pct: number; day_points?: number; callback_penalty: number; gps_min_minutes: number; checkoff_days_back: number; office_text?: string | null; ask_min_onsite_hours?: number };
+export type Rules = { met_pct: number; day_points?: number; callback_penalty: number; gps_min_minutes: number; checkoff_days_back: number; office_text?: string | null; ask_min_onsite_hours?: number;
+  ontime_target?: string; ontime_grace?: number; ontime_points?: number };
 export type GameData = {
   crew: string; from: string; to: string; today: string; crews: string[]; rules: Rules;
   excuses: { day: string; crew: string; reason: string }[];
@@ -22,6 +29,8 @@ export type GameData = {
   /** GPS minutes on site per crew-day (busiest truck) */
   onsite?: { day: string; crew: string; minutes: number }[];
   weather: { day: string; precip_in: number | null; precip_prob: number | null }[];
+  /** first GPS arrival at a job per crew-day, HH:MM Eastern */
+  ontime?: { day: string; crew: string; arrive: string }[];
   visits: Visit[];
 };
 
@@ -140,7 +149,20 @@ export function weekStart(day: string) {
 }
 const addDays = (day: string, n: number) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
-export type Board = { crew: string; points: number; goal: number; pct: number; lastWeek: number; streak: number; callbacks: number };
+// ---- On-time score (Nathan 2026-12-14, 8:30 AM): first truck at the first job, by GPS. Separate from points. ----
+const mins = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+export type OnTime = { day: string; arrive: string; late: number; score: number };
+/** One row per workday the crew had GPS time on site: +points by the target, 0 within the grace minutes, -points later. */
+export function onTime(d: GameData, crew: string): OnTime[] {
+  const target = mins(d.rules.ontime_target ?? '08:30'), grace = d.rules.ontime_grace ?? 15, p = d.rules.ontime_points ?? 10;
+  return (d.ontime ?? []).filter(o => o.crew === crew && o.day <= d.today && new Date(`${o.day}T12:00:00Z`).getUTCDay() % 6 !== 0)
+    .map(o => { const late = mins(o.arrive) - target; return { day: o.day, arrive: o.arrive, late, score: late <= 0 ? p : late <= grace ? 0 : -p }; })
+    .sort((a, b) => a.day.localeCompare(b.day));
+}
+/** Days in a row at or before the target (most recent first). */
+export const onTimeStreak = (rows: OnTime[]) => { let n = 0; for (const r of [...rows].reverse()) { if (r.score > 0) n++; else break; } return n; };
+
+export type Board = { crew: string; points: number; goal: number; pct: number; lastWeek: number; streak: number; callbacks: number; onTime: number };
 
 /** Weekly leaderboard: points this week (net of callbacks), % of the week's goal so far, streak, callbacks this month. */
 export function leaderboard(d: GameData, week = weekStart(d.today)): Board[] {
@@ -150,7 +172,8 @@ export function leaderboard(d: GameData, week = weekStart(d.today)): Board[] {
     const wk = days.filter(x => x.day >= week && x.day <= end && x.day <= d.today);
     const points = wk.reduce((a, x) => a + x.net, 0), goal = wk.reduce((a, x) => a + x.goal, 0);
     const lastWeek = days.filter(x => x.day >= prev && x.day < week && x.day <= d.today).reduce((a, x) => a + x.net, 0);
-    return { crew, points, goal, pct: goal ? points / goal : 0, lastWeek, streak: streaks(days).current,
+    const onTimeWk = onTime(d, crew).filter(o => o.day >= week && o.day <= end).reduce((a, o) => a + o.score, 0);
+    return { crew, points, goal, pct: goal ? points / goal : 0, lastWeek, streak: streaks(days).current, onTime: onTimeWk,
       callbacks: days.filter(x => x.day.startsWith(month)).reduce((a, x) => a + x.callbacks, 0) };
   }).sort((a, b) => b.points - a.points || b.lastWeek - a.lastWeek);
 }
@@ -180,8 +203,7 @@ export function badges(d: GameData, crew: string): Badge[] {
     for (const x of worked) weeks.set(weekStart(x.day), [...(weeks.get(weekStart(x.day)) ?? []), x]);
     return [...weeks.entries()].some(([wk, xs]) => wk < weekStart(d.today) && xs.length >= 3 && xs.every(x => x.state === 'met'));
   })();
-  const last5 = worked.slice(-5);
-  const logger = last5.length === 5 && last5.every(x => x.visits.filter(v => !v.reservice && v.status >= 0 && v.status <= 1).every(v => !!v.check && !needsDetail(v)));
+  const early5 = onTimeStreak(onTime(d, crew)) >= 5;
   const winner = leaderboard(d, lastWeek)[0];
   return [
     { key: 'streak3', icon: '🔥', name: 'On a roll', how: '3 days in a row at goal', earned: top >= 3 },
@@ -192,7 +214,7 @@ export function badges(d: GameData, crew: string): Badge[] {
     { key: 'hustle', icon: '🙋', name: 'Go-getter', how: 'Asked for more work on a light day and finished it', earned: days.some(x => x.light && x.asked && x.state === 'met') },
     { key: 'big', icon: '💪', name: 'Big day', how: '150+ points in one day', earned: days.some(x => x.day <= d.today && x.net >= 150) },
     { key: 'clean', icon: '🧹', name: 'Clean month', how: 'No callbacks against you all month (10+ workdays)', earned: monthDays.length >= 10 && monthDays.every(x => x.penalty === 0) },
-    { key: 'logger', icon: '📋', name: 'Logger', how: 'Checked off every job for 5 workdays', earned: logger },
+    { key: 'early', icon: '⏰', name: 'Early bird', how: `On site by ${d.rules.ontime_target ?? '08:30'} five workdays in a row`, earned: early5 },
     { key: 'winner', icon: '🏆', name: 'Week winner', how: 'Most points last week', earned: !!winner && winner.crew === crew && winner.points > 0 },
   ];
 }
@@ -200,6 +222,7 @@ export function badges(d: GameData, crew: string): Badge[] {
 /** A Done or Part-done check-off still needs "what did you do" (Nathan 2026-12-14: required, not optional). */
 export const needsDetail = (v: Visit) => {
   if (v.check?.result !== 'done' && v.check?.result !== 'partial') return false;
+  if (v.status === 1) return false; // FieldRoutes has it complete; the lead's FieldRoutes notes cover it
   const did = v.check.did ?? [];
   if (did.includes(OTHER)) return !v.check.note?.trim(); // Other needs a few words on what it was
   return did.length === 0 && !v.check.note?.trim();
@@ -232,3 +255,6 @@ export async function myCrew(): Promise<string | null> {
   const r = await supabase.rpc('my_crew');
   return r.error ? null : ((r.data as string | null) ?? null);
 }
+
+/** sms: link that opens Messages with the text filled in: iPhone wants "&body=", Android "?body="; "?&body=" works on both. */
+export const smsLink = (num: string, body: string) => `sms:${num}?&body=${encodeURIComponent(body)}`;
