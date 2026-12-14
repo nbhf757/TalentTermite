@@ -39,6 +39,9 @@ export function tabsFor(role: string, extra: Extra = {}): Tab[] {
   return owner ? [...tabs, OWNERS] : tabs;
 }
 
+/** Prices (the price book) and Educational material open from buttons in the top right, not the tab bar (Nathan 2026-12-14). */
+export const barTabs = (tabs: Tab[]) => tabs.filter(t => t.view !== 'prices');
+
 /** Phone bottom bar: up to 5 tabs; with more, the first 4 plus More (the rest). */
 export function splitForPhone(tabs: Tab[]): { bar: Tab[]; more: Tab[] } {
   return tabs.length <= 5 ? { bar: tabs, more: [] } : { bar: tabs.slice(0, 4), more: tabs.slice(4) };

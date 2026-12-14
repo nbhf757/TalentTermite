@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitForPhone, startView, tabsFor } from './nav';
+import { barTabs, splitForPhone, startView, tabsFor } from './nav';
 
 describe('nav', () => {
   it('gives reps Schedule, Proposal and Open only', () => {
@@ -23,6 +23,10 @@ describe('nav', () => {
     expect(tabsFor('admin', { owner: true }).map(t => t.view).slice(-1)[0]).toBe('owners');
     expect(startView('admin', 'owners')).toBe('proposal');
     expect(startView('admin', 'owners', { owner: true })).toBe('owners');
+  });
+  it('keeps Prices out of the tab bar (it has its own top-right button)', () => {
+    expect(barTabs(tabsFor('admin')).some(t => t.view === 'prices')).toBe(false);
+    expect(barTabs(tabsFor('admin')).map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'sales', 'wdis', 'margin']);
   });
   it('treats an unknown role as a rep', () => {
     expect(tabsFor('')).toEqual(tabsFor('rep'));

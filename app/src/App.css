@@ -115,6 +115,7 @@ button.wide { width: 100%; padding: 12px; }
 .center { text-align: center; }
 .top-actions { margin-left: auto; display: flex; gap: 6px; }
 .top-btn { background: transparent; color: #fff; border-color: #555b61; font-size: 14px; padding: 6px 10px; }
+.top-btn.on { background: var(--green); border-color: var(--green); }
 .pkg { border-top: 1px solid var(--line); padding: 10px 0; }
 .pkg-head { display: flex; justify-content: space-between; gap: 12px; }
 .pkg-title { font-weight: 700; color: #3f6d10; font-size: 17px; }
