@@ -36,3 +36,16 @@ describe('27-point inspection', () => {
     expect(commentsMissing({ crawl_musty: { value: 'No' } })).toBe(false);
   });
 });
+
+import { atticSkipped as _skipped, skipAttic as _skip, progress as _progress, ATTIC_KEYS as _ATTIC, isNegative as _neg } from './inspection';
+describe('crawl-only inspection skips the attic (Nathan 2026-12-14)', () => {
+  it('marks every attic point answered, never a finding, and can be undone', () => {
+    const on = _skip({ attic_insulation_depth: { value: '6' } }, true);
+    expect(_skipped(on)).toBe(true);
+    expect(_progress(on).missing.some(k => _ATTIC.includes(k))).toBe(false);
+    expect(_ATTIC.some(k => _neg(k, on[k]))).toBe(false);
+    const off = _skip(on, false);
+    expect(_skipped(off)).toBe(false);
+    expect(_ATTIC.every(k => !off[k])).toBe(true);
+  });
+});

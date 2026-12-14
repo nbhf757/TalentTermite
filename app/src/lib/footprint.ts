@@ -27,6 +27,8 @@ export type Section = {
   origin?: Point | null;
   /** Crew marks placed while this section was being edited (feet, on the shared drawing). */
   marks?: Mark[];
+  /** The rep turned the section's name on the drawing into a text mark (Nathan 2026-12-14), so it is not drawn again. */
+  nameHidden?: boolean;
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;

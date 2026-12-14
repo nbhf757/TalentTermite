@@ -31,10 +31,28 @@ function sharedWall(x: SketchExtra, house: Wall[]) {
 /** Garages, porches, stoops and decks: on the drawing, but not crawl space. */
 export const sectionIsExtra = (s: Section) => s.areaType === 'porch' || (!s.includeInTotals && s.areaType !== 'attic');
 
-export default function DrawingScreen({ sections, setSections }: {
+export default function DrawingScreen({ sections, setSections: setSectionsRaw }: {
   sections: Section[]; setSections: Dispatch<SetStateAction<Section[]>>;
 }) {
-  const [activeId, setActiveId] = useState(sections[0].id);
+  // Undo for everything on the drawing (Nathan 2026-12-14): walls, marks, text, sections. Changes within a moment of
+  // each other (one drag, one word typed) undo together.
+  const history = useRef<Section[][]>([]);
+  const lastChange = useRef(0);
+  const [, setUndoCount] = useState(0);
+  const setSections: Dispatch<SetStateAction<Section[]>> = v => {
+    const now = Date.now();
+    if (now - lastChange.current > 700) { history.current = [...history.current.slice(-49), sections]; setUndoCount(history.current.length); }
+    lastChange.current = now;
+    setSectionsRaw(v);
+  };
+  const undo = () => {
+    const prev = history.current.pop(); if (!prev) return;
+    lastChange.current = 0; setUndoCount(history.current.length);
+    setSectionsRaw(prev); setPending([]); setSelected(null); setSelCorner(null);
+  };
+  const canUndo = history.current.length > 0;
+  const [activeIdRaw, setActiveId] = useState(sections[0].id);
+  const activeId = sections.some(s => s.id === activeIdRaw) ? activeIdRaw : sections[0].id; // undo can remove a section
   const [len, setLen] = useState('');
   const [dir, setDir] = useState(0);
   type Mode = 'pad' | 'drag' | 'shape' | 'mark';
@@ -102,6 +120,21 @@ export default function DrawingScreen({ sections, setSections }: {
     : { ...s, marks: s.marks.map(m => (m.id === id ? { ...m, ...resizeText(m, ft) } : m)) }));
   const onResize = (id: string, p: Point) => { const m = marks.find(k => k.id === id); if (m) resizeMark(id, textFtForHandle(m, p)); };
   const addBox = (a: Point, b: Point) => { setSelected(addMark({ kind: markKind, pts: [a, b] })); setPending([]); };
+  const addLine = (a: Point, b: Point) => { setSelected(addMark({ kind: markKind, pts: [a, b] })); setPending([]); };
+  // A section name on the drawing (e.g. "garage (Garage)" from an assessor sketch) becomes text the rep can reword,
+  // resize and move (Nathan 2026-12-14). The section keeps its name; only the words on the drawing change.
+  const nameToText = (sectionId: string, at: Point, ft: number) => {
+    const sec = sections.find(s => s.id === sectionId); if (!sec) return;
+    const id = crypto.randomUUID(), textFt = clampTextFt(ft);
+    setSections(ss => ss.map(s => (s.id === sectionId ? { ...s, nameHidden: true, marks: [...(s.marks ?? []), { id, kind: 'text' as const, pts: [{ x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10 }], note: sec.label ?? '', textFt }] } : s)));
+    setMarkKind('text'); setSelected(id);
+  };
+  // Drag-to-draw off a corner or wall (Nathan 2026-12-14): an empty section starts there; otherwise a new section does.
+  const branch = (start: Point, wall: Wall) => {
+    if (!active.walls.length) { update({ origin: start, walls: [wall] }); return; }
+    const s = { ...newSection(sections.length + 1), origin: start, walls: [wall] };
+    setSections(ss => [...ss, s]); setActiveId(s.id);
+  };
   const marks = numberedMarks(sections);
   const counts = productCounts(sections);
   const sel = marks.find(m => m.id === selected) ?? null;
@@ -185,6 +218,7 @@ export default function DrawingScreen({ sections, setSections }: {
         <button className={mode === 'pad' ? 'opt active' : 'opt'} onClick={() => setMode('pad')}>Arrow pad</button>
         <button className={mode === 'drag' ? 'opt active' : 'opt'} onClick={() => setMode('drag')}>Drag to draw</button>
         <button className={mode === 'shape' ? 'opt active' : 'opt'} onClick={() => setMode('shape')} disabled={active.walls.length < 2}>Edit shape</button>
+        <button className="opt undo-btn" onClick={undo} disabled={!canUndo} title="Undo the last change to the drawing">↶ Undo</button>
         {/* Tyler 2026-12-14 couldn't find where to mark damaged lumber: the marks button now says what is in it and stands out. */}
         <button className={mode === 'mark' ? 'opt active marks-btn' : 'opt marks-btn'} onClick={() => setMode('mark')}>✏️ Marks: damage, lumber, notes, text{marks.length ? ` (${marks.length})` : ''}</button>
         <button className={`door-btn${mode === 'mark' && markKind === 'door' ? ' active' : ''}${dragKind === 'door' ? ' dragging' : ''}`}
@@ -209,7 +243,7 @@ export default function DrawingScreen({ sections, setSections }: {
           <button disabled={selCorner == null} onClick={() => { if (selCorner != null) update(removeCorner(active, selCorner)); setSelCorner(null); }}>Remove selected corner</button>
         </div>
       </>) : mode === 'mark' ? (<>
-        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it; tap it to select it. Beams, joists, damaged lumber, drain lines and fences: tap the start, then the end (tapping a pier or beam puts the end right on it). Inaccessible area, pool, deck, driveway, shed: press and drag from one corner to the opposite corner. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. Notes and text show on the customer's proposal and the crew map.</p>
+        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it; tap it to select it. Beams, joists, damaged lumber, drain lines and fences: press at the start and drag to the end in any direction, or tap the start, then the end. Ends land right on a pier, beam, house corner or wall when you are close. Inaccessible area, pool, deck, driveway, shed: press and drag from one corner to the opposite corner. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. To change the words, size or spot of a name on the drawing (like the garage or porch from an assessor sketch), tap the name. Two fingers zoom and slide the drawing. Notes and text show on the customer's proposal and the crew map.</p>
         <div className="palette">
           {GROUPS.map(g => (
             <div key={g} className="palette-group">
@@ -235,7 +269,7 @@ export default function DrawingScreen({ sections, setSections }: {
         </div>
         <PlanEditor sections={sections} activeId={activeId} mode="mark" pending={pending} toPtRef={toPtRef}
           placing={isLineKind(markKind) ? 'line' : isAreaKind(markKind) ? 'area' : 'pin'} onBox={addBox}
-          onTap={onTap} onMove={moveMark} onResize={onResize} selected={selected} onSelect={setSelected} />
+          onTap={onTap} onMove={moveMark} onResize={onResize} selected={selected} onSelect={setSelected} onLine={addLine} onNameTap={nameToText} />
         {(isLineKind(markKind) || isAreaKind(markKind)) && pending.length > 0 && (
           <div className="chips">
             <span className="small">{isAreaKind(markKind) ? 'Now tap the opposite corner.' : `Now tap where the ${kindInfo(markKind).label.toLowerCase()} ends.`}</span>
@@ -287,7 +321,8 @@ export default function DrawingScreen({ sections, setSections }: {
             ))}
           </ol>
         )}
-      </>) : mode === 'drag' ? <DragDraw walls={active.walls} origin={active.origin} others={sections.filter(s => s.id !== activeId && s.walls.length).map(s => ({ id: s.id, label: s.label ?? '', pts: placedVertices(s), extra: sectionIsExtra(s) }))} onChange={walls => update({ walls })} /> : (<>
+      </>) : mode === 'drag' ? <DragDraw walls={active.walls} origin={active.origin} others={sections.filter(s => s.id !== activeId && s.walls.length).map(s => ({ id: s.id, label: s.nameHidden ? '' : s.label ?? '', pts: placedVertices(s), extra: sectionIsExtra(s) }))}
+        onChange={walls => update({ walls })} onBranch={branch} onUndo={undo} canUndo={canUndo} /> : (<>
       <PlanEditor sections={sections} activeId={activeId} />
 
       <div className="wall-entry">
@@ -299,7 +334,7 @@ export default function DrawingScreen({ sections, setSections }: {
         <input className="angle" inputMode="numeric" title="Angle (degrees)" value={dir}
           onChange={e => setDir(((Number(e.target.value) || 0) % 360 + 360) % 360)} />
         <button className="primary" onClick={addWall}>Add wall</button>
-        <button onClick={() => update({ walls: active.walls.slice(0, -1) })} disabled={!active.walls.length}>Undo</button>
+        <button onClick={undo} disabled={!canUndo}>↶ Undo</button>
       </div>
       </>)}
 

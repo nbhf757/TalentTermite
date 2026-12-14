@@ -53,7 +53,7 @@ function cleanParts(m: CrewMap): CrewMap {
   return {
     sections: (Array.isArray(m.sections) ? m.sections : []).slice(0, 20).map(s => ({ label: str(s.label, 40), extra: !!s.extra, pts: (s.pts ?? []).slice(0, 200).map(pt) })),
     marks: (Array.isArray(m.marks) ? m.marks : []).slice(0, 300).map(k => ({ n: Math.max(0, Math.floor(Number(k.n) || 0)), kind: str(k.kind, 20), label: str(k.label, 30), color: str(k.color, 7),
-      shape: ['pin', 'square', 'x', 'z', 'line', 'area', 'text', 'hammer', 'glyph', 'burst', 'tree'].includes(String(k.shape)) ? String(k.shape) : 'pin', letter: str(k.letter, 2),
+      shape: ['pin', 'square', 'x', 'z', 'line', 'area', 'text', 'hammer', 'glyph', 'burst', 'tree', 'vent'].includes(String(k.shape)) ? String(k.shape) : 'pin', letter: str(k.letter, 2),
       pts: (k.pts ?? []).slice(0, 50).map(pt), note: str(k.note, k.shape === 'text' ? 300 : 200), section: str(k.section, 40),
       ...(k.shape === 'text' ? { size: Math.min(12, Math.max(0.5, Number(k.size) || 1.5)) } : {}) }))
       .filter(k => k.pts.length && (k.shape !== 'text' || k.note.trim())),

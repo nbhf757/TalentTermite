@@ -547,3 +547,11 @@ input.note.needs { border-color: #e67e22; }
 .mat-table .num { text-align: right; }
 .mat-table .nowrap { white-space: nowrap; }
 .mat-job { padding: 6px 0; border-top: 1px dashed rgba(127,127,127,.3); cursor: pointer; }
+.skip-attic { display: flex; gap: 8px; align-items: center; margin: 4px 0 10px; font-weight: 600; }
+.dd-snap { fill: none; stroke: #16a34a; }
+.dd-branch { fill: #16a34a; }
+.angle-chips { margin: 0; }
+.plan-wrap { position: relative; }
+.plan-wrap .plan-fit { position: absolute; top: 8px; right: 8px; padding: 4px 10px; font-size: 13px; }
+.footprint.zoomable { touch-action: none; user-select: none; -webkit-user-select: none; }
+.fp-name.name-tap { cursor: pointer; text-decoration: underline dotted; }

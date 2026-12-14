@@ -19,19 +19,93 @@ export function viewFit(b: { x: number; y: number; w: number; h: number }, W: nu
   return { cx: at(b.x, b.w, vw), cy: at(b.y, b.h, vh), px };
 }
 
-type Drag = { sx: number; sy: number; wall: Wall | null; onWall: number | null };
+/** How walls snap while dragging (Nathan 2026-12-14 "drag/draw any direction"): square corners, 45s, or any angle. */
+export type AngleMode = 'square' | '45' | 'any';
+type Drag = { sx: number; sy: number; wall: Wall | null; onWall: number | null; from: Point | null; at: Point | null };
 export type OtherShape = { id: string; label: string; pts: Point[]; extra: boolean };
 
-export function snapWall(dxFt: number, dyFt: number, allow45: boolean, stepFt = 1): Wall | null {
-  const len = Math.hypot(dxFt, dyFt);
-  const step = allow45 ? 45 : 90;
+const modeOf = (a: boolean | AngleMode): AngleMode => (a === true ? '45' : a === false ? 'square' : a);
+
+export function snapWall(dxFt: number, dyFt: number, angle: boolean | AngleMode, stepFt = 1): Wall | null {
+  const len = Math.hypot(dxFt, dyFt), mode = modeOf(angle);
   const raw = (Math.atan2(dyFt, dxFt) * 180) / Math.PI;
+  if (mode === 'any') {
+    // Whole degrees; within 4 degrees of a square or 45 it lands on it, so near-straight walls stay straight.
+    const near45 = Math.round(raw / 45) * 45;
+    const deg = Math.abs(raw - near45) <= 4 ? near45 : Math.round(raw);
+    const lengthFt = Math.round(len / stepFt) * stepFt;
+    return len < stepFt / 2 || lengthFt < stepFt ? null : { lengthFt, dirDeg: ((deg % 360) + 360) % 360 };
+  }
+  const step = mode === '45' ? 45 : 90;
   const dirDeg = ((Math.round(raw / step) * step) % 360 + 360) % 360;
   // project onto the snapped direction so the length matches what the finger shows
   const r = (dirDeg * Math.PI) / 180;
   const proj = dxFt * Math.cos(r) + dyFt * Math.sin(r);
   const lengthFt = Math.round(Math.max(proj, 0) / stepFt) * stepFt;
   return len < stepFt / 2 || lengthFt < stepFt ? null : { lengthFt, dirDeg };
+}
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const endOf = (from: Point, w: Wall) => { const r = (w.dirDeg * Math.PI) / 180; return { x: from.x + w.lengthFt * Math.cos(r), y: from.y + w.lengthFt * Math.sin(r) }; };
+function nearestOnSeg(p: Point, a: Point, b: Point) {
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+  return { q: { x: a.x + dx * t, y: a.y + dy * t }, t, len: Math.sqrt(l2) };
+}
+
+/** Where a drag that starts away from the blue dot begins (Nathan 2026-12-14: draw off existing corners and walls):
+ *  a corner within tol, else the nearest whole foot along a wall within tol. Null = carry on from the blue dot. */
+export function branchPoint(p: Point, shapes: Point[][], tol: number): Point | null {
+  let best: Point | null = null, d = tol;
+  for (const pts of shapes) for (const c of pts) { const dc = Math.hypot(c.x - p.x, c.y - p.y); if (dc <= d) { d = dc; best = c; } }
+  if (best) return { x: r1(best.x), y: r1(best.y) };
+  d = tol;
+  for (const pts of shapes) for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1], { q, t, len } = nearestOnSeg(p, a, b), dq = Math.hypot(q.x - p.x, q.y - p.y);
+    if (dq > d || !len) continue;
+    const ft = Math.round(t * len), u = ft / len; // whole feet from the wall's corner
+    d = dq; best = { x: r1(a.x + (b.x - a.x) * u), y: r1(a.y + (b.y - a.y) * u) };
+  }
+  return best;
+}
+
+/** Makes a dragged wall end exactly on a nearby corner or wall (Nathan 2026-12-14). Square and 45 modes only change
+ *  the length, so the angle stays true; any-angle mode can aim the wall at a corner. */
+export function snapEnd(from: Point, w: Wall, mode: AngleMode, shapes: Point[][], tol: number): { wall: Wall; at: Point | null } {
+  const end = endOf(from, w), same = (c: Point) => Math.hypot(c.x - from.x, c.y - from.y) < 0.3;
+  if (mode === 'any') {
+    let best: Point | null = null, d = tol;
+    for (const pts of shapes) for (const c of pts) { const dc = Math.hypot(c.x - end.x, c.y - end.y); if (!same(c) && dc <= d) { d = dc; best = c; } }
+    if (!best) {
+      d = tol * 0.7;
+      for (const pts of shapes) for (let i = 0; i + 1 < pts.length; i++) {
+        const { q } = nearestOnSeg(end, pts[i], pts[i + 1]), dq = Math.hypot(q.x - end.x, q.y - end.y);
+        if (!same(q) && dq <= d) { d = dq; best = q; }
+      }
+    }
+    if (!best) return { wall: w, at: null };
+    const dx = best.x - from.x, dy = best.y - from.y;
+    return { wall: { lengthFt: r1(Math.hypot(dx, dy)), dirDeg: r1((((Math.atan2(dy, dx) * 180) / Math.PI) % 360 + 360) % 360) }, at: best };
+  }
+  const rad = (w.dirDeg * Math.PI) / 180, ux = Math.cos(rad), uy = Math.sin(rad);
+  let bestLen: number | null = null, d = tol;
+  const consider = (along: number) => { if (along > 0.5 && Math.abs(along - w.lengthFt) <= d) { d = Math.abs(along - w.lengthFt); bestLen = along; } };
+  for (const pts of shapes) {
+    for (const c of pts) { // a corner straight ahead
+      const vx = c.x - from.x, vy = c.y - from.y, along = vx * ux + vy * uy, off = Math.abs(vx * uy - vy * ux);
+      if (off <= 0.6) consider(along);
+    }
+    for (let i = 0; i + 1 < pts.length; i++) { // where the wall would cross another wall
+      const a = pts[i], b = pts[i + 1], ex = b.x - a.x, ey = b.y - a.y, den = ux * ey - uy * ex;
+      if (Math.abs(den) < 1e-6) continue;
+      const ax = a.x - from.x, ay = a.y - from.y, t = (ax * ey - ay * ex) / den, s = (ax * uy - ay * ux) / den;
+      if (s >= -0.01 && s <= 1.01) consider(t);
+    }
+  }
+  if (bestLen == null) return { wall: w, at: null };
+  const wall = { lengthFt: r1(bestLen), dirDeg: w.dirDeg };
+  const e = endOf(from, wall);
+  return { wall, at: { x: r1(e.x), y: r1(e.y) } };
 }
 
 /** Adds a dragged wall. Pulling back over the last wall (overshoot, then correct) shortens that wall instead of
@@ -59,13 +133,22 @@ export function closingWall(walls: Wall[]): Wall | null {
   return { lengthFt: Math.round(gap * 10) / 10, dirDeg };
 }
 
-export default function DragDraw({ walls, onChange, origin, others = [] }: {
+export default function DragDraw({ walls, onChange, origin, others = [], onBranch, onUndo, canUndo }: {
   walls: Wall[]; onChange: (w: Wall[]) => void; origin?: Point | null; others?: OtherShape[];
+  /** A wall dragged off a corner or wall (not the blue dot): starts this section there, or a new section. */
+  onBranch?: (start: Point, wall: Wall) => void;
+  onUndo?: () => void; canUndo?: boolean;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [zoom, setZoom] = useState(1); // 1 = the whole drawing fits with a margin (Nathan 2026-11-24)
-  const [allow45, setAllow45] = useState(false);
-  const [drag, setDrag] = useState<Drag | null>(null);
+  const [pan, setPan] = useState({ x: 0, y: 0 }); // ft the view has been slid by two fingers
+  const [angle, setAngleState] = useState<AngleMode>(() => {
+    try { const a = localStorage.getItem('talent.angle'); return a === '45' || a === 'any' ? a : 'square'; } catch { return 'square'; }
+  });
+  const setAngle = (a: AngleMode) => { setAngleState(a); try { localStorage.setItem('talent.angle', a); } catch { /* ignore */ } };
+  const [drag, setDragState] = useState<Drag | null>(null);
+  const dragNow = useRef<Drag | null>(null); // the latest drag, even before React re-renders
+  const setDrag = (d: Drag | null) => { dragNow.current = d; setDragState(d); };
   const [sel, setSel] = useState<number | null>(null);
   const [frozen, setFrozen] = useState<{ cx: number; cy: number; px: number } | null>(null); // keep the view still while dragging
 
@@ -77,27 +160,37 @@ export default function DragDraw({ walls, onChange, origin, others = [] }: {
   const fit = useMemo(() => {
     return viewFit(fitBox([...pts, ...others.flatMap(x => x.pts)], 0.12, 6), W, H);
   }, [pts, others]);
-  const { cx, cy } = frozen ?? fit;
-  const pxPerFt = frozen?.px ?? Math.min(Math.max(fit.px * zoom, 0.5), 40);
+  const shapes = useMemo(() => [...(walls.length ? [pts] : []), ...others.map(x => x.pts)], [pts, others, walls.length]);
+  const clampPx = (px: number) => Math.min(Math.max(px, 0.5), 40);
+  const cx = frozen?.cx ?? fit.cx + pan.x, cy = frozen?.cy ?? fit.cy + pan.y;
+  const pxPerFt = frozen?.px ?? clampPx(fit.px * zoom);
   const viewW = W / pxPerFt, viewH = H / pxPerFt;
   const vx = cx - viewW / 2, vy = cy - viewH / 2;
+  const tolFt = 16 / pxPerFt; // about a fingertip
 
-  const toFt = (e: RPointerEvent) => {
+  const toFt = (e: { clientX: number; clientY: number }) => {
     const r = svgRef.current!.getBoundingClientRect();
     return { x: vx + ((e.clientX - r.left) / r.width) * viewW, y: vy + ((e.clientY - r.top) / r.height) * viewH };
   };
+  /** The wall for a drag from (sx, sy) to p: snapped to the angle mode, then onto a nearby corner or wall. */
+  const wallFor = (d: Drag, p: Point, a: AngleMode, px: number) => {
+    const w = snapWall(p.x - d.sx, p.y - d.sy, a);
+    if (!w) return { wall: null, at: null };
+    return snapEnd(d.from ?? last, w, a, shapes, 16 / px);
+  };
+
   // Scroll while dragging (Nathan 2026-12-11): with the finger near an edge the view slides that way and the wall
   // keeps growing, so a long wall never runs off the screen.
   const ptr = useRef<{ x: number; y: number } | null>(null);
-  const live = useRef({ drag, frozen, allow45 });
-  live.current = { drag, frozen, allow45 };
+  const live = useRef({ drag, frozen, angle, wallFor });
+  live.current = { drag, frozen, angle, wallFor };
   const dragging = drag != null;
   useEffect(() => {
     if (!dragging) return;
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      const { drag: d, frozen: f, allow45: a45 } = live.current, el = svgRef.current, q = ptr.current;
+      const { frozen: f, angle: a, wallFor: wf } = live.current, d = dragNow.current, el = svgRef.current, q = ptr.current;
       if (!d || !f || !el || !q) return;
       const r = el.getBoundingClientRect();
       const fx = (q.x - r.left) / r.width, fy = (q.y - r.top) / r.height;
@@ -109,41 +202,90 @@ export default function DragDraw({ walls, onChange, origin, others = [] }: {
       const vw = W / nf.px, vh = H / nf.px;
       const p = { x: nf.cx - vw / 2 + fx * vw, y: nf.cy - vh / 2 + fy * vh };
       setFrozen(nf);
-      setDrag({ ...d, wall: snapWall(p.x - d.sx, p.y - d.sy, a45) });
+      setDrag({ ...d, ...wf(d, p, a, nf.px) });
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [dragging]);
 
+  // Two fingers zoom and slide the drawing; they never draw a wall (Nathan 2026-12-14).
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d0: number; px0: number; f0: Point } | null>(null);
+  const pinched = useRef(false); // until every finger is up, the finger left behind doesn't draw
+  const spread = () => { const [a, b] = [...fingers.current.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; };
+  const zoomAround = (screen: { x: number; y: number }, f0: Point, px: number) => {
+    const r = svgRef.current!.getBoundingClientRect(), npx = clampPx(px);
+    const fx = (screen.x - r.left) / r.width, fy = (screen.y - r.top) / r.height;
+    setZoom(npx / fit.px);
+    setPan({ x: f0.x - (fx - 0.5) * (W / npx) - fit.cx, y: f0.y - (fy - 0.5) * (H / npx) - fit.cy });
+  };
+  // Mouse wheel / trackpad zoom on a computer.
+  const wheelRef = useRef<(e: WheelEvent) => void>(() => {});
+  wheelRef.current = e => { e.preventDefault(); zoomAround({ x: e.clientX, y: e.clientY }, toFt(e), pxPerFt * (e.deltaY < 0 ? 1.15 : 1 / 1.15)); };
+  useEffect(() => {
+    const el = svgRef.current; if (!el) return;
+    const h = (e: WheelEvent) => wheelRef.current(e);
+    el.addEventListener('wheel', h, { passive: false });
+    return () => el.removeEventListener('wheel', h);
+  }, []);
+
   const down = (e: RPointerEvent<SVGSVGElement>) => {
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { svgRef.current?.setPointerCapture?.(e.pointerId); } catch { /* not an active pointer */ }
+    if (fingers.current.size >= 2) {
+      // second finger: drop the wall being drawn and zoom instead
+      const { d, mid } = spread();
+      pinch.current = { d0: d, px0: pxPerFt, f0: toFt({ clientX: mid.x, clientY: mid.y }) };
+      pinched.current = true;
+      if (frozen) { setPan({ x: frozen.cx - fit.cx, y: frozen.cy - fit.cy }); setZoom(frozen.px / fit.px); }
+      setDrag(null); setFrozen(null);
+      return;
+    }
+    if (pinched.current) return;
     ptr.current = { x: e.clientX, y: e.clientY };
     // a tap on a wall selects it; a drag (even one starting on a wall) draws the next wall
     const wallEl = (e.target as Element).closest('.dd-wall');
-    svgRef.current?.setPointerCapture?.(e.pointerId);
-    const p = toFt(e); setFrozen({ cx, cy, px: pxPerFt });
-    setDrag({ sx: p.x, sy: p.y, wall: null, onWall: wallEl ? Number(wallEl.getAttribute('data-i')) : null });
+    const p = toFt(e);
+    // Off the blue dot, on a corner or a wall of a finished (or not started) shape: the new wall starts there.
+    const nearDot = Math.hypot(p.x - last.x, p.y - last.y) <= tolFt * 1.5;
+    const done = walls.length === 0 || (walls.length >= 3 && !closingWall(walls));
+    const from = !nearDot && done && onBranch ? branchPoint(p, shapes, tolFt) : null;
+    setFrozen({ cx, cy, px: pxPerFt });
+    setDrag({ sx: p.x, sy: p.y, wall: null, onWall: wallEl ? Number(wallEl.getAttribute('data-i')) : null, from, at: null });
   };
   const move = (e: RPointerEvent<SVGSVGElement>) => {
+    if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch.current && fingers.current.size >= 2) {
+      const { d, mid } = spread();
+      zoomAround(mid, pinch.current.f0, pinch.current.px0 * (d / pinch.current.d0));
+      return;
+    }
     ptr.current = { x: e.clientX, y: e.clientY };
-    if (!drag) return;
-    const p = toFt(e);
-    setDrag({ ...drag, wall: snapWall(p.x - drag.sx, p.y - drag.sy, allow45) });
+    const d = dragNow.current;
+    if (!d) return;
+    setDrag({ ...d, ...wallFor(d, toFt(e), angle, pxPerFt) });
   };
-  const up = () => {
-    if (drag?.wall) { onChange(addWall(walls, drag.wall)); setSel(null); }
-    else if (drag) setSel(drag.onWall);
+  const up = (e: RPointerEvent<SVGSVGElement>) => {
+    fingers.current.delete(e.pointerId);
+    if (fingers.current.size < 2) pinch.current = null;
+    if (fingers.current.size === 0) pinched.current = false;
+    const drag = dragNow.current;
+    if (drag?.wall) {
+      if (drag.from && onBranch) onBranch(drag.from, drag.wall);
+      else onChange(addWall(walls, drag.wall));
+      setSel(null);
+    } else if (drag) setSel(drag.onWall);
     setDrag(null); setFrozen(null);
   };
 
-  const preview = drag?.wall ? (() => {
-    const r = (drag.wall.dirDeg * Math.PI) / 180;
-    return { x: last.x + drag.wall.lengthFt * Math.cos(r), y: last.y + drag.wall.lengthFt * Math.sin(r) };
-  })() : null;
+  const start = drag?.from ?? last;
+  const preview = drag?.wall ? endOf(start, drag.wall) : null;
   const close = closingWall(walls);
   const gridLines = [];
   for (let gx = Math.floor(vx / GRID_FT) * GRID_FT; gx <= vx + viewW; gx += GRID_FT) gridLines.push(<line key={`x${gx}`} x1={gx} y1={vy} x2={gx} y2={vy + viewH} className="dd-grid" />);
   for (let gy = Math.floor(vy / GRID_FT) * GRID_FT; gy <= vy + viewH; gy += GRID_FT) gridLines.push(<line key={`y${gy}`} x1={vx} y1={gy} x2={vx + viewW} y2={gy} className="dd-grid" />);
   const fs = 12 / pxPerFt, sw = 2.5 / pxPerFt;
+  const zoomed = zoom !== 1 || pan.x !== 0 || pan.y !== 0;
 
   return (
     <div className="dragdraw">
@@ -155,7 +297,7 @@ export default function DragDraw({ walls, onChange, origin, others = [] }: {
           <g key={x.id} className={`fp-other ${x.extra ? 'fp-extra' : ''}`}>
             {x.pts.length > 3 && <polygon points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}
             <polyline points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-wall" fill="none" strokeWidth={sw} />
-            {x.pts.length > 3 && <text x={x.pts.reduce((t, p) => t + p.x, 0) / x.pts.length} y={x.pts.reduce((t, p) => t + p.y, 0) / x.pts.length} fontSize={fs} textAnchor="middle" className="fp-name">{x.label}</text>}
+            {x.pts.length > 3 && x.label && <text x={x.pts.reduce((t, p) => t + p.x, 0) / x.pts.length} y={x.pts.reduce((t, p) => t + p.y, 0) / x.pts.length} fontSize={fs} textAnchor="middle" className="fp-name">{x.label}</text>}
           </g>
         ))}
         {/* Exterior dimensions on every wall (Nathan 2026-12-04) */}
@@ -170,20 +312,26 @@ export default function DragDraw({ walls, onChange, origin, others = [] }: {
             </g>
           );
         })}
+        {drag?.from && <circle cx={drag.from.x} cy={drag.from.y} r={7 / pxPerFt} className="dd-branch" />}
         {preview && (<>
-          <line x1={last.x} y1={last.y} x2={preview.x} y2={preview.y} className="dd-preview" strokeWidth={sw} />
-          <text x={(last.x + preview.x) / 2} y={(last.y + preview.y) / 2} dy={-fs / 2} fontSize={fs * 1.3} textAnchor="middle" className="dd-preview-label">{drag!.wall!.lengthFt}'</text>
+          <line x1={start.x} y1={start.y} x2={preview.x} y2={preview.y} className="dd-preview" strokeWidth={sw} />
+          <text x={(start.x + preview.x) / 2} y={(start.y + preview.y) / 2} dy={-fs / 2} fontSize={fs * 1.3} textAnchor="middle" className="dd-preview-label">{drag!.wall!.lengthFt}'</text>
         </>)}
+        {drag?.at && <circle cx={drag.at.x} cy={drag.at.y} r={9 / pxPerFt} className="dd-snap" strokeWidth={sw} />}
         <circle cx={o.x} cy={o.y} r={4 / pxPerFt} className="fp-start" />
         <circle cx={last.x} cy={last.y} r={6 / pxPerFt} className="dd-end" />
       </svg>
-      <p className="muted small">Drag anywhere to draw the next wall from the blue dot. Walls snap to {allow45 ? '45°' : 'right angles'} and whole feet. Tap a wall to type its exact length. Grid squares are {GRID_FT} ft.</p>
+      <p className="muted small">Drag anywhere to draw the next wall from the blue dot. Walls snap to {angle === 'any' ? 'any angle (whole degrees)' : angle === '45' ? '45°' : 'right angles'} and whole feet, and land right on a corner or wall you drag near (green ring). Once a shape is closed, drag off one of its corners or walls to start a new section there (a bump-out or porch). Two fingers zoom and slide the drawing. Tap a wall to type its exact length.</p>
       <div className="row">
+        <div className="chips angle-chips" role="group" aria-label="Wall angles">
+          <button className={angle === 'square' ? 'opt active' : 'opt'} onClick={() => setAngle('square')}>Square</button>
+          <button className={angle === '45' ? 'opt active' : 'opt'} onClick={() => setAngle('45')}>45°</button>
+          <button className={angle === 'any' ? 'opt active' : 'opt'} onClick={() => setAngle('any')}>Any angle</button>
+        </div>
         <button onClick={() => setZoom(z => Math.min(z * 1.4, 6))}>Zoom in</button>
         <button onClick={() => setZoom(z => Math.max(z / 1.4, 0.3))}>Zoom out</button>
-        {zoom !== 1 && <button onClick={() => setZoom(1)}>Fit drawing</button>}
-        <label className="check"><input type="checkbox" checked={allow45} onChange={e => setAllow45(e.target.checked)} /> Allow 45°</label>
-        <button onClick={() => { onChange(walls.slice(0, -1)); setSel(null); }} disabled={!walls.length}>Undo</button>
+        {zoomed && <button onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Fit drawing</button>}
+        <button onClick={() => { if (onUndo) onUndo(); else onChange(walls.slice(0, -1)); setSel(null); }} disabled={onUndo ? !canUndo : !walls.length}>↶ Undo</button>
         {close && <button className="primary" onClick={() => onChange([...walls, close])}>Close shape ({close.lengthFt}')</button>}
       </div>
       {sel != null && walls[sel] && (
