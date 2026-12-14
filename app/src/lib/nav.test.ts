@@ -8,6 +8,9 @@ describe('nav', () => {
   it('gives admins every tab, Prices last', () => {
     expect(tabsFor('admin').map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'board', 'crew', 'sales', 'jobs', 'closeout', 'wdis', 'margin', 'prices']);
   });
+  it('shows the office the Sales tab (Nathan, for Lindsey)', () => {
+    expect(tabsFor('office').some(t => t.view === 'sales')).toBe(true);
+  });
   it('keeps prices from the office', () => {
     expect(tabsFor('office').some(t => t.view === 'prices')).toBe(false);
   });

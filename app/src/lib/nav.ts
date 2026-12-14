@@ -10,7 +10,7 @@ const ALL: (Tab & { roles: string[] })[] = [
   { view: 'open', label: 'Open', icon: '📂', roles: ['admin', 'manager', 'office', 'rep'] },
   { view: 'board', label: 'Board', icon: '📊', roles: ['admin', 'manager', 'office'] },
   { view: 'crew', label: 'Crews', icon: '🎯', roles: ['admin', 'manager', 'office', 'crew'] },
-  { view: 'sales', label: 'Sales', icon: '🏆', roles: ['admin', 'manager'] },
+  { view: 'sales', label: 'Sales', icon: '🏆', roles: ['admin', 'manager', 'office'] },
   { view: 'jobs', label: 'Jobs', icon: '🔨', roles: ['admin', 'manager', 'office'] },
   { view: 'closeout', label: 'Close out', icon: '✅', roles: ['admin', 'manager', 'office'] },
   { view: 'wdis', label: 'WDIs', icon: '🐜', roles: ['admin', 'manager', 'office'] },
