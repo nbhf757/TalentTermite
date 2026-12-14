@@ -60,7 +60,7 @@ create policy crew_excuses_write on public.crew_day_excuses for all using (publi
 -- $2,000) at Dec 2026's $567K goal and 22 workdays; edit here to tune.
 insert into public.sched_settings(key, value) values ('crew_game', jsonb_build_object(
   'shares', jsonb_build_object('Sonic', 0.194, 'Will''s Crew', 0.194, 'Wood crew', 0.194, 'Burke (floater)', 0.078),
-  'met_pct', 90, 'day_points', 100, 'office_text', null,  -- office_text: number the Ask-for-work button texts (Lindsey/office)
+  'met_pct', 90, 'day_points', 100, 'office_text', '+17575304060',  -- number the Ask-for-work button texts (office, Nathan 2026-12-14)
   'callback_penalty', 25, 'gps_min_minutes', 45, 'checkoff_days_back', 3))
 on conflict (key) do nothing;
 -- Company revenue goal by month. 2027 ($7.5M plan) = same month of 2026 (QuickBooks income) x 1.19; Dec 2027 uses Dec 2026's
