@@ -31,6 +31,7 @@ import ScheduleScreen from './screens/ScheduleScreen';
 import BoardScreen from './screens/BoardScreen';
 import SalesScreen from './screens/SalesScreen';
 import MarginScreen from './screens/MarginScreen';
+import OwnersScreen from './screens/OwnersScreen';
 import MonthStrip from './components/MonthStrip';
 import SearchPanel from './components/SearchPanel';
 import HelpPanel from './components/HelpPanel';
@@ -66,6 +67,7 @@ export default function App() {
   const session = useSession();
   const [isAdmin, setIsAdmin] = useState(false);
   const [role, setRole] = useState('');
+  const [isOwner, setIsOwner] = useState(false); // Owners tab: the database decides (public.owners), not the role
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
   const [view, setViewRaw] = useState<View | null>(null);
   const [sub, setSub] = useState<'materials' | 'education' | null>(null); // pages under Prices
@@ -73,13 +75,16 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const setView = (v: View) => { setViewRaw(v); setSub(null); setMoreOpen(false); sessionStorage.setItem('talent_view', v); window.scrollTo(0, 0); };
   useEffect(() => {
-    if (!session || !supabase) { setIsAdmin(false); setRole(''); return; }
-    supabase.from('profiles').select('role, full_name').eq('id', session.user.id).maybeSingle()
-      .then(({ data }) => {
-        const r = data?.role ?? '';
-        setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin');
-        setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view')));
-      });
+    if (!session || !supabase) { setIsAdmin(false); setRole(''); setIsOwner(false); return; }
+    Promise.all([
+      supabase.from('profiles').select('role, full_name').eq('id', session.user.id).maybeSingle(),
+      supabase.rpc('is_owner'),
+    ]).then(([{ data }, own]) => {
+      const r = data?.role ?? '';
+      const o = own.data === true;
+      setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o);
+      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), o));
+    });
   }, [session]);
   // Search: Ctrl+K or Cmd+K, or / when not typing in a box.
   useEffect(() => {
@@ -244,11 +249,11 @@ export default function App() {
   // Which screen the rep is on and which proposal, sent with each feedback note.
   const v: View = view ?? 'proposal';
   const fbScreen = v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'closeout' ? 'Close-out' : v === 'jobs' ? 'Jobs' : v === 'open' ? 'Open proposals'
-    : v === 'schedule' ? 'Schedule' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
+    : v === 'schedule' ? 'Schedule' : v === 'owners' ? 'Owners' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const tabs = tabsFor(role);
+  const tabs = tabsFor(role, isOwner);
   const phone = splitForPhone(tabs);
   const back = () => setView(role === 'rep' ? 'schedule' : 'proposal');
   const si = steps.indexOf(shownStep);
@@ -290,6 +295,7 @@ export default function App() {
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
       : v === 'sales' ? <main><SalesScreen onClose={back} /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
+      : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
       : v === 'jobs' ? <main><JobsScreen onClose={back} /></main>
       : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onClose={back} /></main>
       : v === 'prices' && sub === 'materials' ? <main><MaterialsEditor onClose={() => setSub(null)} /></main>

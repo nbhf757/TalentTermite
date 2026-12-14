@@ -1,7 +1,7 @@
 // The app's main tabs and who sees each (Nathan 2026-12-10, layout borrowed from Heartwood Stringline).
 // On a phone the tabs are a bar at the bottom; past five, the rest go under More.
 
-export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'jobs' | 'closeout' | 'wdis' | 'margin' | 'prices';
+export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'jobs' | 'closeout' | 'wdis' | 'margin' | 'prices' | 'owners';
 export type Tab = { view: View; label: string; icon: string };
 
 const ALL: (Tab & { roles: string[] })[] = [
@@ -16,11 +16,15 @@ const ALL: (Tab & { roles: string[] })[] = [
   { view: 'margin', label: 'Margin', icon: '💰', roles: ['admin'] },
   { view: 'prices', label: 'Prices', icon: '💲', roles: ['admin'] },
 ];
+// Owners tab (Nathan 2026-12-14): profit, cash and distributions. Not tied to a role: John is an admin and must not see it.
+// Shown only when the database says this login is an owner (public.owners); the data itself is locked the same way.
+const OWNERS: Tab = { view: 'owners', label: 'Owners', icon: '🔒' };
 
 /** The tabs this role can use, in order. An unknown role gets the rep's tabs. */
-export function tabsFor(role: string): Tab[] {
+export function tabsFor(role: string, owner = false): Tab[] {
   const r = ALL.some(t => t.roles.includes(role)) ? role : 'rep';
-  return ALL.filter(t => t.roles.includes(r)).map(({ view, label, icon }) => ({ view, label, icon }));
+  const tabs = ALL.filter(t => t.roles.includes(r)).map(({ view, label, icon }) => ({ view, label, icon }));
+  return owner ? [...tabs, OWNERS] : tabs;
 }
 
 /** Phone bottom bar: up to 5 tabs; with more, the first 4 plus More (the rest). */
@@ -29,8 +33,8 @@ export function splitForPhone(tabs: Tab[]): { bar: Tab[]; more: Tab[] } {
 }
 
 /** Where the app opens: the tab you were on (this browser session), else Schedule for reps and Proposal for everyone else. */
-export function startView(role: string, saved: string | null): View {
-  const tabs = tabsFor(role);
+export function startView(role: string, saved: string | null, owner = false): View {
+  const tabs = tabsFor(role, owner);
   if (saved && tabs.some(t => t.view === saved)) return saved as View;
   return role === 'rep' ? 'schedule' : 'proposal';
 }

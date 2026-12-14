@@ -11,6 +11,12 @@ describe('nav', () => {
   it('keeps prices from the office', () => {
     expect(tabsFor('office').some(t => t.view === 'prices')).toBe(false);
   });
+  it('adds Owners last only for owners, never by role', () => {
+    expect(tabsFor('admin').some(t => t.view === 'owners')).toBe(false);
+    expect(tabsFor('admin', true).map(t => t.view).slice(-1)[0]).toBe('owners');
+    expect(startView('admin', 'owners')).toBe('proposal');
+    expect(startView('admin', 'owners', true)).toBe('owners');
+  });
   it('treats an unknown role as a rep', () => {
     expect(tabsFor('')).toEqual(tabsFor('rep'));
   });
