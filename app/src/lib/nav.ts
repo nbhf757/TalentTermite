@@ -1,7 +1,7 @@
 // The app's main tabs and who sees each (Nathan 2026-12-10, layout borrowed from Heartwood Stringline).
 // On a phone the tabs are a bar at the bottom; past five, the rest go under More.
 
-export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'jobs' | 'closeout' | 'wdis' | 'prices';
+export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'jobs' | 'closeout' | 'wdis' | 'margin' | 'prices';
 export type Tab = { view: View; label: string; icon: string };
 
 const ALL: (Tab & { roles: string[] })[] = [
@@ -13,6 +13,7 @@ const ALL: (Tab & { roles: string[] })[] = [
   { view: 'jobs', label: 'Jobs', icon: '🔨', roles: ['admin', 'manager', 'office'] },
   { view: 'closeout', label: 'Close out', icon: '✅', roles: ['admin', 'manager', 'office'] },
   { view: 'wdis', label: 'WDIs', icon: '🐜', roles: ['admin', 'manager', 'office'] },
+  { view: 'margin', label: 'Margin', icon: '💰', roles: ['admin'] },
   { view: 'prices', label: 'Prices', icon: '💲', roles: ['admin'] },
 ];
 
