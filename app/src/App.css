@@ -505,3 +505,6 @@ input.note.needs { border-color: #e67e22; }
 /* New-version banner (Nathan 2026-12-14) */
 .update-banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 16px; background: #eef7e3; border-bottom: 1px solid var(--green); font-size: 14px; }
 .update-banner button { padding: 6px 14px; }
+.standings .stand-head { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; font-size: 15px; }
+.standings .stand-place { font-size: 26px; font-weight: 800; white-space: nowrap; }
+.game-more > summary { cursor: pointer; }
