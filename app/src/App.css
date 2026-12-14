@@ -13,6 +13,9 @@
 }
 body { margin: 0; }
 .app { max-width: 900px; margin: 0 auto; }
+/* Wider on a computer so all the tabs fit without sideways scrolling (Nathan 2026-12-14). Phones are unchanged. */
+@media (min-width: 1000px) { .app { max-width: 1240px; } }
+@media (min-width: 701px) { .tabbar { flex-wrap: wrap; overflow-x: visible; } }
 .topbar { display: flex; gap: 12px; align-items: baseline; padding: 14px 16px; background: #2b2f33; color: #fff; }
 .brand { font-weight: 800; font-size: 20px; letter-spacing: 1px; }
 .sub { color: var(--green); font-size: 14px; }
