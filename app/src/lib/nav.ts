@@ -19,20 +19,23 @@ const ALL: (Tab & { roles: string[] })[] = [
 ];
 // Owners tab (Nathan 2026-12-14): profit, cash and distributions. Not tied to a role: John is an admin and must not see it.
 // Shown only when the database says this login is an owner (public.owners); the data itself is locked the same way.
+const PRICES: Tab = { view: 'prices', label: 'Prices', icon: '💲' };
 const OWNERS: Tab = { view: 'owners', label: 'Owners', icon: '🔒' };
 
 /** Who this login is beyond its role: a crew lead (crew_leads table, e.g. Kyle, who is also a rep) and/or an owner (public.owners). */
-export type Extra = { crewLead?: boolean; owner?: boolean };
+export type Extra = { crewLead?: boolean; owner?: boolean; priceEditor?: boolean };
 
 /** The tabs this role can use, in order. An unknown role gets the rep's tabs.
  *  A crew lead gets "My crew" first (crew game, Nathan 2026-12-14); an owner gets Owners last. */
 export function tabsFor(role: string, extra: Extra = {}): Tab[] {
-  const { crewLead = false, owner = false } = extra;
+  const { crewLead = false, owner = false, priceEditor = false } = extra;
   const r = ALL.some(t => t.roles.includes(role)) ? role : 'rep';
   let tabs = ALL.filter(t => t.roles.includes(r)).map(({ view, label, icon }) => ({ view, label, icon }));
   const crew = tabs.find(t => t.view === 'crew');
   if (crew && (r === 'crew' || crewLead) && !['admin', 'manager', 'office'].includes(r)) crew.label = 'My crew';
   if (crewLead && !crew) tabs = [{ view: 'crew', label: 'My crew', icon: '🎯' }, ...tabs];
+  // Price book editors beyond admins (public.price_editors, e.g. Lindsey; Nathan 2026-12-14).
+  if (priceEditor && !tabs.some(t => t.view === 'prices')) tabs = [...tabs, PRICES];
   return owner ? [...tabs, OWNERS] : tabs;
 }
 
