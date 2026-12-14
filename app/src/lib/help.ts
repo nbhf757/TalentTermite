@@ -49,9 +49,9 @@ export const HELP: HelpSection[] = [
     { title: 'Prices', roles: ['admin'], text: 'Prices edits the price book, material costs and the educational material attached to proposals. Changes reach phones the next time they sign in with signal.' },
   ]},
   { title: 'Crews and points', roles: ['admin', 'manager', 'office', 'crew'], topics: [
-    { title: 'Points, not dollars', text: 'Each job on a crew\'s schedule is worth points. 100 points is a full crew day, scaled to each crew, so leads see progress without seeing revenue. Multi-day jobs are split across their days. The office tab is called Crews and can show any crew.' },
+    { title: 'Points, not dollars', text: 'Each job on a crew\'s schedule is worth points, so leads see progress without seeing revenue. 100 points is the crew\'s daily goal: the company\'s monthly goal (2027: same month last year plus 19%) times the crew\'s share, spread over the month\'s workdays. Booked shows everything scheduled; points past 100 are bonus. Multi-day jobs are split across their days. The office tab is called Crews and can show any crew.' },
     { title: 'Checking off a job', text: 'Tap Done when a job is finished, Part done for half, or Couldn\'t and pick why. Customer, weather and missing-materials jobs come out of the day\'s goal. Forgot to tap? The job still counts once FieldRoutes shows it complete or GPS shows the truck there. You can check off today and the last 3 days.' },
-    { title: 'Streaks and callbacks', text: 'A day counts toward the streak when the crew earns 90% of that day\'s points. Days with no crew work, rain days and days a manager excuses don\'t break it. Workmanship callbacks (and Service Quality Assurance reservices the office has not tagged yet) cost 25 points on the day of the callback.' },
+    { title: 'Streaks and callbacks', text: 'A day counts toward the streak when the crew earns 90% of the 100-point goal (or of what was booked, on a light day). Days with no crew work, rain days and days a manager excuses don\'t break it. Workmanship callbacks (and Service Quality Assurance reservices the office has not tagged yet) cost 25 points on the day of the callback.' },
   ]},
   { title: 'Help and feedback', topics: [
     { title: 'Leave feedback', text: 'Press Feedback at the bottom right of any screen, type or say what should change, and send. A picture of the screen goes with it. My notes shows what happened to each one.' },
@@ -61,7 +61,7 @@ export const HELP: HelpSection[] = [
 
 export const UPDATES: Update[] = [
   { id: '2026-12-14-crew', date: 'Dec 14, 2026', title: 'Crew points and streaks', roles: ['admin', 'manager', 'office', 'crew'],
-    text: 'New crew screen: today\'s jobs as points toward the day\'s goal (100 points = a full crew day, no dollars), the next two weeks, a streak of days at goal, callbacks and what they cost, a weekly leaderboard and badges. Crew leads tap Done on each job; FieldRoutes and GPS fill in if they forget.' },
+    text: 'New crew screen: booked vs done as points toward the day\'s goal (100 points = the crew\'s daily goal, no dollars), the next two weeks, a streak of days at goal, callbacks and what they cost, a weekly leaderboard and badges. Crew leads tap Done on each job; FieldRoutes and GPS fill in if they forget.' },
   { id: '2026-12-13-sales', date: 'Dec 13, 2026', title: 'Sales rep scorecard', roles: ['admin', 'manager'],
     text: 'New Sales tab: one row per rep with inspections, sit-downs, won, close rate, days to win, sold $, average sale, cancellations and appointments booked ahead, for month to date, last month, 90 days, year to date or 12 months. Tap a rep to see what they sold and who they inspected that has not signed. Sold by month shows each rep\'s sold $ by month. Numbers come from FieldRoutes overnight.' },
   { id: '2026-12-11', date: 'Dec 11, 2026', title: 'Job board', roles: ['admin', 'manager', 'office'],

@@ -439,9 +439,11 @@ table.score tr.active td { background: #eef5ff; }
 .chip.big { font-size: 15px; padding: 9px 14px; font-weight: 600; }
 .chip.no { border-color: #d97706; color: #92400e; } .chip.no.on { background: #d97706; color: #fff; }
 .visit-more { margin-top: 8px; display: grid; gap: 6px; }
-.game-day summary { display: grid; grid-template-columns: 92px 1fr 64px auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #eef0f2; cursor: pointer; list-style: none; }
+.game-day summary { display: grid; grid-template-columns: 104px 1fr 64px 62px; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #eef0f2; cursor: pointer; list-style: none; }
 .game-day summary::-webkit-details-marker { display: none; }
-.gd-bar { height: 10px; background: #eceef1; border-radius: 5px; overflow: hidden; }
+.gd-bar { position: relative; height: 10px; background: #eceef1; border-radius: 5px; overflow: hidden; }
+.gd-bar i { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: #1f2328; opacity: .55; }
+.gd-wx { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .gd-bar span { display: block; height: 100%; background: #b7dc85; } .gd-bar span.full { background: var(--green); }
 .gd-pts { font-weight: 700; text-align: right; white-space: nowrap; }
 .gd-visit { display: flex; justify-content: space-between; padding: 4px 0 4px 8px; }
@@ -463,3 +465,5 @@ table.score tr.active td { background: #eef5ff; }
 .badge-ic { font-size: 28px; } .badge .small { color: var(--muted); font-size: 11px; }
 .game-how { margin-top: 16px; padding: 10px 12px; }
 .game-how ul { padding-left: 18px; }
+
+.gd-jobs { white-space: nowrap; text-align: right; }

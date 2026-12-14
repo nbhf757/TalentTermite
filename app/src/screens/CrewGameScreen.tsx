@@ -10,6 +10,13 @@ const fmtTime = (t?: string) => {
   const [h, m] = t.split(':').map(Number);
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}${h < 12 ? 'a' : 'p'}`;
 };
+/** Weather badge from the forecast: rain chance when it's 30%+, else sun. */
+const wx = (d: GameData, day: string) => {
+  const w = d.weather.find(x => x.day === day);
+  if (!w) return '';
+  const p = w.precip_prob ?? 0;
+  return (w.precip_in ?? 0) >= 0.25 || p >= 60 ? `🌧️ ${p}%` : p >= 30 ? `🌦️ ${p}%` : '☀️';
+};
 const STATE_LABEL: Record<Day['state'], string> = { met: 'Goal met', missed: 'Short', today: 'In progress', upcoming: 'Coming up', excused: 'Excused', off: 'No crew work' };
 
 /**
@@ -53,7 +60,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
   if (err && !data) return <div className="screen"><p className="warn-text">{err}</p></div>;
   if (!data || !view) return <div className="screen"><p className="muted">Loading your crew…</p></div>;
   const { today, streak, clean, rules } = { ...view, rules: data.rules };
-  const pct = today?.goal ? Math.min(1.5, today.net / today.goal) : 0;
+  const pct = today?.goal ? Math.max(0, today.net / today.goal) : 0;
 
   return (
     <div className="screen game">
@@ -71,11 +78,13 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
         <div className="game-today">
           <Ring pct={pct} met={today?.state === 'met'} />
           <div>
-            <div className="kpi-label">Today · {fmtDay(data.today)}</div>
+            <div className="kpi-label">Today · {fmtDay(data.today)} {wx(data, data.today)}</div>
             {today && today.goal > 0 ? <>
-              <div className="game-big">{today.net} <span className="muted">/ {today.goal} pts</span></div>
-              <div className="small">{today.state === 'met' ? '✅ Goal met. Nice work.' : `${Math.max(0, Math.ceil(today.goal * rules.met_pct / 100) - today.net)} pts to goal`}
+              <div className="game-big">{today.net} <span className="muted">/ {today.goal} pts goal</span></div>
+              <div className="small">{today.state === 'met' ? (today.net > today.goal ? `✅ Goal met. +${today.net - today.goal} bonus points.` : '✅ Goal met. Nice work.')
+                : `${Math.max(0, Math.ceil(today.goal * rules.met_pct / 100) - today.net)} pts to goal`}
                 {today.penalty > 0 && <span className="cb-text"> · callback −{today.penalty}</span>}</div>
+              <div className="small muted">Booked today: {today.booked} pts{today.booked > today.goal ? ` (${Math.round(today.booked / (rules.day_points ?? 100) * 10) / 10} days of work)` : ''}</div>
             </> : <div className="game-big muted">No crew work today</div>}
           </div>
         </div>
@@ -97,10 +106,10 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
         {view.upcoming.map(x => (
           <details key={x.day} className="game-day">
             <summary>
-              <span className="gd-date">{fmtDay(x.day)}{x.rain ? ' 🌧️' : ''}</span>
-              <span className="gd-bar"><span style={{ width: `${Math.min(100, x.goal)}%` }} className={x.goal >= 100 ? 'full' : ''} /></span>
-              <span className="gd-pts">{x.goal} pts</span>
-              <span className="small muted">{x.visits.filter(v => v.status === 0).length} jobs{x.visits.some(v => v.reservice && v.charged) ? ' · ⚠️ callback' : ''}</span>
+              <span className="gd-date">{fmtDay(x.day)} <span className="gd-wx">{wx(data, x.day)}</span></span>
+              <span className="gd-bar" title="Line = the day's goal"><span style={{ width: `${Math.min(100, x.booked / 2)}%` }} className={x.booked >= (rules.day_points ?? 100) ? 'full' : ''} /><i /></span>
+              <span className="gd-pts">{x.booked} pts</span>
+              <span className="small muted gd-jobs">{(n => `${n} job${n === 1 ? '' : 's'}`)(x.visits.filter(v => v.status === 0).length)}{x.visits.some(v => v.reservice && v.charged) ? <span title="Callback booked"> ⚠️</span> : ''}</span>
             </summary>
             {x.visits.filter(v => v.status === 0).map(v => (
               <div key={v.id} className="small gd-visit">
@@ -110,7 +119,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
             ))}
           </details>
         ))}
-        <p className="small muted">100 points is a full crew day. A light day is the schedule, not you: your goal is whatever is booked.</p>
+        <p className="small muted">Points booked each day. The line is the 100-point goal. On a light day your goal is whatever is booked: that's the schedule, not you.</p>
       </section>
 
       <h3>Last 3 weeks</h3>
@@ -124,7 +133,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
                 {x.callbacks > 0 && <span className="gs-cb">CB</span>}
               </summary>
               <div className="small gs-detail">
-                <b>{fmtDay(x.day)}</b>: {x.net} of {x.goal} pts · {STATE_LABEL[x.state]}{x.excuse ? ` (${x.excuse})` : ''}
+                <b>{fmtDay(x.day)}</b>: {x.net} pts done, goal {x.goal} (booked {x.booked}) · {STATE_LABEL[x.state]}{x.excuse ? ` (${x.excuse})` : ''}
                 {x.penalty > 0 && <span className="cb-text"> · callback −{x.penalty}</span>}
                 {canCheck(x.day, data.today, rules.checkoff_days_back) && x.visits.map(v => <VisitCard key={v.id} v={v} d={data} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
               </div>
@@ -169,10 +178,11 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
       <details className="card game-how">
         <summary><b>How points work</b></summary>
         <ul className="small">
-          <li>Every job on your schedule is worth points. 100 points is a full crew day. Multi-day jobs are split across their days.</li>
+          <li>Every job on your schedule is worth points. Your daily goal is 100 points. It grows with the company's goal each month, so 100 points takes a bit more work in a busy month. Multi-day jobs are split across their days.</li>
+          <li>Booked is everything on your schedule. Some days you're booked for more than 100: hit 100 to keep your streak, and the rest is bonus for the leaderboard.</li>
           <li>Tap <b>Done</b> when a job is finished. If you forget, it still counts once FieldRoutes shows it complete, or GPS shows the truck there {rules.gps_min_minutes}+ minutes.</li>
           <li><b>Part done</b> earns half. <b>Couldn't</b> earns nothing, but customer, weather and missing-materials jobs come out of your goal.</li>
-          <li>Hit {rules.met_pct}% of the day's points to keep your streak. Days with no crew work, rain days and days the office excuses don't break it.</li>
+          <li>Hit {rules.met_pct}% of the goal (or of what's booked, on a light day) to keep your streak. Days with no crew work, rain days and days the office excuses don't break it.</li>
           <li>Workmanship callbacks cost {rules.callback_penalty} points on the day you go back.</li>
           <li>You can check off today's jobs and the last {rules.checkoff_days_back} days.</li>
         </ul>

@@ -2,10 +2,13 @@
 -- the day's scheduled work, as POINTS, never dollars. Callbacks cost points, streaks count days the crew finished its day.
 -- READ-ONLY toward FieldRoutes. Data: sched_appt_value (schedule-sync copy), job_site_visits (GPS), callback_tags (office).
 --
--- Points: 100 points = one full crew day (crew_game.targets, a $ figure that only admins/managers/office can read).
---   A visit's points = its estimated $ (sched_appt_value.est_value, multi-day jobs already split by day) / target x 100.
+-- Points: 100 points = the crew's daily goal (Nathan 2026-12-14): company monthly goal x crew share / workdays in the month.
+--   Monthly goals live in sched_settings 'monthly_goals' (2027 = same month of 2026 x 1.19). Shares and goals are $ figures
+--   only admins/managers/office can read. A visit's points = its estimated $ (sched_appt_value.est_value, multi-day jobs
+--   already split by day) / that day's crew goal x 100.
+-- Streak goal = 100 points, or everything booked when less is booked (a light schedule isn't the crew's fault).
 -- Done (first that applies): the crew lead's check-off in this app > FieldRoutes completed > past day with >= 45 GPS minutes there.
--- Day goal = the day's visits that stayed on the day (cancelled, no-show, "couldn't: not our fault" check-offs drop out).
+-- Booked = the day's visits that stayed on the day (cancelled, no-show, "couldn't: not our fault" check-offs drop out).
 -- Callback penalty: a reservice visit on the crew's route costs callback_penalty points when the office tagged it
 --   Workmanship, or it is untagged and FieldRoutes calls it "Service Quality Assurance". Other causes cost nothing.
 
@@ -42,10 +45,34 @@ create policy crew_checkoffs_read on public.crew_checkoffs for select using (pub
 create policy crew_excuses_read on public.crew_day_excuses for select using (public.my_role() in ('admin','manager','office'));
 create policy crew_excuses_write on public.crew_day_excuses for all using (public.my_role() in ('admin','manager')) with check (public.my_role() in ('admin','manager'));
 
+-- Crew share of the company's monthly goal. Starting values put each three-person crew at about $5,000 a day (Burke about
+-- $2,000) at Dec 2026's $567K goal and 22 workdays; edit here to tune.
 insert into public.sched_settings(key, value) values ('crew_game', jsonb_build_object(
-  'targets', jsonb_build_object('Sonic', 5000, 'Will''s Crew', 5000, 'Wood crew', 5000, 'Burke (floater)', 2000),
-  'met_pct', 90, 'callback_penalty', 25, 'gps_min_minutes', 45, 'checkoff_days_back', 3))
+  'shares', jsonb_build_object('Sonic', 0.194, 'Will''s Crew', 0.194, 'Wood crew', 0.194, 'Burke (floater)', 0.078),
+  'met_pct', 90, 'day_points', 100, 'callback_penalty', 25, 'gps_min_minutes', 45, 'checkoff_days_back', 3))
 on conflict (key) do nothing;
+-- Company revenue goal by month. 2027 ($7.5M plan) = same month of 2026 (QuickBooks income) x 1.19; Dec 2027 uses Dec 2026's
+-- $567K goal until December closes. Sum = $7.77M.
+insert into public.sched_settings(key, value) values ('monthly_goals', jsonb_build_object(
+  '2026-11', 567000, '2026-12', 567000,
+  '2027-01', 639500, '2027-02', 554100, '2027-03', 657100, '2027-04', 677200, '2027-05', 579400, '2027-06', 754300,
+  '2027-07', 663300, '2027-08', 680900, '2027-09', 656200, '2027-10', 625200, '2027-11', 606000, '2027-12', 674700))
+on conflict (key) do nothing;
+
+-- Workdays in the month of d: Mon-Fri minus Christmas, New Year's Day, Thanksgiving and the Friday after (same as the Board).
+create or replace function public.crew_workdays(d date) returns int language sql immutable as $$
+  select count(*)::int from generate_series(date_trunc('month', d)::date, (date_trunc('month', d) + interval '1 month - 1 day')::date, '1 day') g(x)
+  where extract(isodow from x) < 6 and to_char(x, 'MM-DD') not in ('12-25', '01-01')
+    and not (extract(month from x) = 11 and extract(isodow from x) = 4 and extract(day from x) between 22 and 28)
+    and not (extract(month from x) = 11 and extract(isodow from x) = 5 and extract(day from x) between 23 and 29) $$;
+
+-- A crew's daily goal in $ on day d (never sent to crew leads). Uses the latest month goal on file if d's month has none.
+create or replace function public.crew_day_target(p_crew text, d date) returns numeric language sql stable security definer set search_path = public as $$
+  with g as (select value v from sched_settings where key = 'monthly_goals'),
+  m as (select (v->>k)::numeric goal from g, jsonb_object_keys(v) k where k <= to_char(d, 'YYYY-MM') order by k desc limit 1)
+  select coalesce((select goal from m), 567000) * (select (value->'shares'->>p_crew)::numeric from sched_settings where key = 'crew_game')
+         / nullif(public.crew_workdays(d), 0) $$;
+revoke execute on function public.crew_day_target(text, date) from public, anon, authenticated;
 
 -- Which crew the signed-in user may see: their own (crew_leads), or any crew for admin/manager/office.
 create or replace function public.crew_game_crew(p_crew text) returns text
@@ -70,13 +97,13 @@ begin
   with v as (
     select a.appointment_id, a.day, a.crew, a.status, a.type_name, a.is_reservice, a.job_days, a.job_anchor, a.start_time,
       a.customer_name, a.address, a.city,
-      greatest(round(coalesce(a.est_value, 0) / nullif((s->'targets'->>a.crew)::numeric, 0) * 100), 0)::int as points,
+      greatest(round(coalesce(a.est_value, 0) / nullif(public.crew_day_target(a.crew, a.day), 0) * 100), 0)::int as points,
       (select round(sum(g.minutes)) from job_site_visits g where g.fr_appointment_id = a.appointment_id) as gps_minutes,
       t.cause,
       (a.is_reservice and a.status in (0, 1) and (
          t.cause ilike 'Workmanship%' or (t.cause is null and a.type_name ilike '%Quality Assurance%'))) as charged_callback
     from sched_appt_value a left join callback_tags t on t.appointment_id = a.appointment_id
-    where a.day between d1 and d2 and a.crew in (select jsonb_object_keys(s->'targets')))
+    where a.day between d1 and d2 and a.crew in (select jsonb_object_keys(s->'shares')))
   select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
       'id', v.appointment_id, 'day', v.day, 'crew', v.crew, 'status', v.status, 'points', v.points,
       'reservice', v.is_reservice, 'charged', v.charged_callback, 'job_days', v.job_days,
@@ -95,8 +122,8 @@ begin
   from v left join crew_checkoffs c on c.appointment_id = v.appointment_id;
   return jsonb_build_object(
     'crew', me, 'from', d1, 'to', d2, 'today', (now() at time zone 'America/New_York')::date,
-    'crews', (select jsonb_agg(k order by k) from jsonb_object_keys(s->'targets') k),
-    'rules', jsonb_build_object('met_pct', s->'met_pct', 'callback_penalty', s->'callback_penalty', 'gps_min_minutes', s->'gps_min_minutes',
+    'crews', (select jsonb_agg(k order by k) from jsonb_object_keys(s->'shares') k),
+    'rules', jsonb_build_object('met_pct', s->'met_pct', 'day_points', coalesce(s->'day_points', '100'::jsonb), 'callback_penalty', s->'callback_penalty', 'gps_min_minutes', s->'gps_min_minutes',
                                 'checkoff_days_back', s->'checkoff_days_back'),
     'excuses', (select coalesce(jsonb_agg(jsonb_build_object('day', e.day, 'crew', e.crew, 'reason', e.reason)), '[]') from crew_day_excuses e where e.day between d1 and d2),
     'weather', (select coalesce(jsonb_agg(jsonb_build_object('day', w.day, 'precip_in', w.precip_in, 'precip_prob', w.precip_prob)), '[]') from sched_weather w where w.day between d1 and d2),

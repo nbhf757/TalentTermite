@@ -39,6 +39,11 @@ describe('days and streaks', () => {
     v({ day: '2026-12-14', points: 80, status: 0 }), // today in progress
     v({ day: '2026-12-15', points: 90, status: 0 }),
   ];
+  it('sets the day goal at 100 points even when more is booked, and at what is booked on a light day', () => {
+    const d = crewDays(game([v({ points: 103, day: '2026-12-11' }), v({ points: 100, day: '2026-12-11', status: 0 }), v({ points: 40, day: '2026-12-12' })]), 'Sonic');
+    expect(d[0]).toMatchObject({ booked: 203, goal: 100, net: 103, state: 'met' });
+    expect(d[1]).toMatchObject({ booked: 40, goal: 40, state: 'met' });
+  });
   it('scores each day and marks met, missed, today and upcoming', () => {
     const d = crewDays(game(visits), 'Sonic');
     expect(d.map(x => x.state)).toEqual(['met', 'missed', 'met', 'missed', 'met', 'today', 'upcoming']);

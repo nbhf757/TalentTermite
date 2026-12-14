@@ -1,6 +1,7 @@
-// Crew lead game (Nathan 2026-12-14). Each crew lead sees their upcoming days and how close they are to finishing the
-// day's scheduled work as POINTS, never dollars: 100 points = one full crew day. The server (crew_game RPC) turns each
-// visit's estimated $ into points and never sends $. Callbacks cost points; streaks count days the crew finished its day.
+// Crew lead game (Nathan 2026-12-14). Each crew lead sees their booked work and what they've finished as POINTS, never
+// dollars: 100 points = the crew's daily goal (company monthly goal x crew share / workdays; the goal moves each month).
+// The server (crew_game RPC) turns each visit's estimated $ into points and never sends $. Callbacks cost points.
+// Streak = days at goal: 100 points, or everything booked when less than that was booked (Nathan: goal, not 2x the goal).
 import { supabase } from './supabase';
 
 export type CheckResult = 'done' | 'partial' | 'blocked';
@@ -9,7 +10,7 @@ export type Visit = {
   id: string; day: string; crew: string; status: number; points: number; reservice: boolean; charged: boolean;
   job_days?: number; day_n?: number; gps?: number; type?: string; start?: string; customer?: string; address?: string; cause?: string; check?: Check;
 };
-export type Rules = { met_pct: number; callback_penalty: number; gps_min_minutes: number; checkoff_days_back: number };
+export type Rules = { met_pct: number; day_points?: number; callback_penalty: number; gps_min_minutes: number; checkoff_days_back: number };
 export type GameData = {
   crew: string; from: string; to: string; today: string; crews: string[]; rules: Rules;
   excuses: { day: string; crew: string; reason: string }[];
@@ -51,7 +52,8 @@ export function credit(v: Visit, today: string, rules: Rules): Credit {
 
 export type DayState = 'met' | 'missed' | 'today' | 'upcoming' | 'excused' | 'off';
 export type Day = {
-  day: string; goal: number; earned: number; penalty: number; net: number; pct: number; state: DayState;
+  /** booked = points on the schedule that day; goal = the day's goal (100, or booked when less is booked) */
+  day: string; booked: number; goal: number; earned: number; penalty: number; net: number; pct: number; state: DayState;
   visits: Visit[]; callbacks: number; excuse?: string; rain: boolean;
 };
 
@@ -63,14 +65,15 @@ export function crewDays(d: GameData, crew: string): Day[] {
   for (const v of d.visits) if (v.crew === crew) byDay.set(v.day, [...(byDay.get(v.day) ?? []), v]);
   return [...byDay.keys()].sort().map(day => {
     const visits = byDay.get(day)!;
-    let goal = 0, earned = 0, penalty = 0, callbacks = 0;
+    let booked = 0, earned = 0, penalty = 0, callbacks = 0;
     for (const v of visits) {
       const c = credit(v, d.today, d.rules);
-      if (c.inGoal) goal += v.points;
+      if (c.inGoal) booked += v.points;
       earned += c.points; penalty += c.penalty;
       if (c.penalty) callbacks++;
     }
     const net = earned - penalty;
+    const goal = Math.min(booked, d.rules.day_points ?? 100);
     const excuse = d.excuses.find(e => e.day === day && e.crew === crew)?.reason;
     const w = d.weather.find(x => x.day === day);
     const rain = (w?.precip_in ?? 0) >= RAIN_IN;
@@ -82,7 +85,7 @@ export function crewDays(d: GameData, crew: string): Day[] {
       : day === d.today ? 'today'
       : rain ? 'excused'
       : 'missed';
-    return { day, goal, earned, penalty, net, pct: goal ? net / goal : 0, state, visits, callbacks,
+    return { day, booked, goal, earned, penalty, net, pct: goal ? net / goal : 0, state, visits, callbacks,
       excuse: excuse ?? (state === 'excused' && rain ? 'Rain day' : undefined), rain };
   });
 }
