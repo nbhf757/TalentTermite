@@ -518,3 +518,23 @@ input.note.needs { border-color: #e67e22; }
 .cb-what summary { cursor: pointer; color: var(--muted, #666); }
 .stand-title { align-items: center; }
 .stand-title h3 { margin-bottom: 6px; }
+
+/* Truck time (GPS): where the day went */
+.tt-bar { display: flex; height: 18px; border-radius: 6px; overflow: hidden; background: #eef0f2; margin: 6px 0; }
+.tt-bar span { display: block; height: 100%; }
+.tt-job { background: #4c9a2a; } .tt-drive { background: #5b8def; } .tt-ok { background: #9bbf85; }
+.tt-break { background: #b8bec6; } .tt-other { background: #e5a11c; }
+.tt-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.tt-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+.tt-pct { font-size: 22px; }
+.tt-truck { margin-top: 6px; }
+.tt-truck summary { cursor: pointer; }
+.tt-stops { list-style: none; padding: 0; margin: 6px 0; }
+.tt-stop { padding: 4px 0 4px 8px; border-left: 4px solid #b8bec6; margin-bottom: 2px; }
+.tt-stop.tt-job { background: none; border-color: #4c9a2a; } .tt-stop.tt-approved { background: none; border-color: #9bbf85; }
+.tt-stop.tt-break { background: none; border-color: #b8bec6; } .tt-stop.tt-other { background: none; border-color: #e5a11c; }
+.tt-stop.flag { background: #fff6e0; }
+.tt-days { display: flex; gap: 4px; overflow-x: auto; margin-top: 10px; }
+.tt-day { flex: 0 0 64px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; text-align: center; }
+.tt-day.on { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
+.tt-day .tt-bar { height: 8px; margin: 3px 0; }

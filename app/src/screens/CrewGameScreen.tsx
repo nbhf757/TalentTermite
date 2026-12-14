@@ -3,7 +3,10 @@ import {
   BLOCK_REASONS, OTHER, didChoices, onTime, onTimeStreak, weekStart, smsLink, askForWork, needsDetail, badges, callbackCost, callbackList, monthBoard, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
   type CheckResult, type Day, type GameData, type Rules, type Visit,
 } from '../lib/crewGame';
+import { expectedHours, loadTime, onSiteByCrew, type TimeData } from '../lib/crewTime';
+import TruckTime from './TruckTime';
 
+const addDay = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
 const fmtTime = (t?: string) => {
   if (!t) return '';
@@ -24,7 +27,7 @@ const STATE_LABEL: Record<Day['state'], string> = { met: 'Goal met', missed: 'Sh
  * One tap per job to check it off; skipping is fine, FieldRoutes completion or GPS time on site fills in.
  * Office/admin can pick any crew to see what that lead sees.
  */
-export default function CrewGameScreen({ canPickCrew = false, preview }: { canPickCrew?: boolean; preview?: GameData }) {
+export default function CrewGameScreen({ canPickCrew = false, preview, previewTime }: { canPickCrew?: boolean; preview?: GameData; previewTime?: TimeData }) {
   const [data, setData] = useState<GameData | null>(preview ?? null);
   const [crew, setCrew] = useState<string | undefined>(preview?.crew);
   const [err, setErr] = useState('');
@@ -36,6 +39,10 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
     loadGame(c).then(d => { setData(d); setCrew(d.crew); }).catch(e => setErr((e as Error).message));
   }, [preview]);
   useEffect(() => { load(); }, [load]);
+  // Truck time (GPS, Nathan 2026-12-14): loaded beside the game; if it fails the rest of the page still works.
+  const [time, setTime] = useState<TimeData | null>(previewTime ?? null);
+  const loadT = useCallback((c?: string) => { if (!preview) loadTime(c).then(setTime).catch(() => setTime(null)); }, [preview]);
+  useEffect(() => { if (crew) loadT(crew); }, [crew, loadT]);
 
   const save = async (v: Visit, result: CheckResult | null, did: string[] = [], reason?: string, note?: string) => {
     if (!data) return;
@@ -76,6 +83,10 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
   if (!data || !view) return <div className="screen"><p className="muted">Loading your crew…</p></div>;
   const { today, streak, clean, rules } = { ...view, rules: data.rules };
   const pct = today?.goal ? Math.max(0, today.net / today.goal) : 0;
+  // On site % (GPS loads overnight, so "this week" is empty on Monday): week = the last 7 days; month = this month, or last
+  // month on the 1st.
+  const onSite = !time ? {} : period === 'week' ? onSiteByCrew(time, addDay(data.today, -7), data.today)
+    : (m => Object.keys(m).length ? m : onSiteByCrew(time, `${addDay(`${data.today.slice(0, 7)}-01`, -1).slice(0, 7)}-01`, data.today))(onSiteByCrew(time, `${data.today.slice(0, 7)}-01`, data.today));
 
   return (
     <div className="screen game">
@@ -153,19 +164,24 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
           </div>;
         })()}
         <table className="game-board">
-          <thead><tr><th></th><th>Crew</th><th>Points</th><th title="Days in a row at goal">🔥</th><th title={`On-time score this ${period}`}>⏰</th><th title="Callbacks this month">CB</th></tr></thead>
+          <thead><tr><th></th><th>Crew</th><th>Points</th><th title="Days in a row at goal">🔥</th><th title={`On-time score this ${period}`}>⏰</th><th title="Callbacks this month">CB</th><th title={period === 'week' ? 'Share of truck time on a job site, last 7 days (GPS)' : 'Share of truck time on a job site this month (GPS)'}>On site</th></tr></thead>
           <tbody>{(period === 'week' ? view.board : view.mboard).map((b, i) => (
             <tr key={b.crew} className={b.crew === crew ? 'me' : ''}>
-              <td>{i + 1}</td><td>{i === 0 && b.points > 0 ? '🏆 ' : ''}{b.crew}</td><td>{b.points}{b.goal ? <span className="small muted"> · {Math.round(b.pct * 100)}%</span> : ''}</td><td>{b.streak}</td><td>{signed(b.onTime)}</td><td>{b.callbacks}</td>
+              <td>{i + 1}</td><td>{i === 0 && b.points > 0 ? '🏆 ' : ''}{b.crew}</td><td>{b.points}{b.goal ? <span className="small muted"> · {Math.round(b.pct * 100)}%</span> : ''}</td><td>{b.streak}</td><td>{signed(b.onTime)}</td><td>{b.callbacks}</td><td>{(p => p == null ? '–' : `${Math.round(p * 100)}%`)(onSite[b.crew])}</td>
             </tr>))}
           </tbody>
         </table>
-        <p className="small muted">Points this {period}, net of callbacks; % is of the {period}'s goal so far. Every crew's points are scaled to its own daily goal, so it's a fair race. Last {period}'s winner: {(w => w && w.prev > 0 ? `${w.crew} (${w.prev} pts)` : 'none yet')([...(period === 'week' ? view.board : view.mboard)].sort((a, b) => b.prev - a.prev)[0])}.</p>
+        <p className="small muted">Points this {period}, net of callbacks; % is of the {period}'s goal so far. Every crew's points are scaled to its own daily goal, so it's a fair race.{time ? ` On site = share of truck time on a job site, ${period === 'week' ? 'last 7 days' : 'this month'} (GPS).` : ''} Last {period}'s winner: {(w => w && w.prev > 0 ? `${w.crew} (${w.prev} pts)` : 'none yet')([...(period === 'week' ? view.board : view.mboard)].sort((a, b) => b.prev - a.prev)[0])}.</p>
       </section>
+
+      {time && time.crew === crew && <>
+        <h3>🚚 Where the day went</h3>
+        <TruckTime t={time} canApprove={canPickCrew} onApproved={() => loadT(crew)} />
+      </>}
 
       {today && today.visits.length > 0 && <>
         <h3>Today's jobs</h3>
-        {today.visits.map(v => <VisitCard key={v.id} v={v} d={data} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
+        {today.visits.map(v => <VisitCard key={v.id} v={v} d={data} t={time} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
       </>}
 
       <h3>Coming up</h3>
@@ -207,7 +223,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
                 <b>{fmtDay(x.day)}</b>: {x.net} pts done, goal {x.goal} (booked {x.booked}){x.asked ? ` · 🙋 asked${x.onsiteHours != null ? `, ${x.onsiteHours} h on site` : ''}` : ''} · {STATE_LABEL[x.state]}{x.excuse ? ` (${x.excuse})` : ''}
                 {x.penalty > 0 && <span className="cb-text"> · callback −{x.penalty}</span>}
                 {(o => o && <div>⏰ First job {fmtClock(o.arrive)} <b className={o.score > 0 ? 'ok-text' : o.score < 0 ? 'cb-text' : 'muted'}>{signed(o.score)}</b></div>)(view.ontime.find(o => o.day === x.day))}
-                {x.visits.map(v => <VisitCard key={v.id} v={v} d={data} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
+                {x.visits.map(v => <VisitCard key={v.id} v={v} d={data} t={time} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
               </div>
             </details>
           ))}
@@ -244,7 +260,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
                 <b>{fmtDay(x.day)}</b>: {x.net} pts done, goal {x.goal} (booked {x.booked}){x.asked ? ` · 🙋 asked${x.onsiteHours != null ? `, ${x.onsiteHours} h on site` : ''}` : ''} · {STATE_LABEL[x.state]}{x.excuse ? ` (${x.excuse})` : ''}
                 {x.penalty > 0 && <span className="cb-text"> · callback −{x.penalty}</span>}
                 {(o => o && <div>⏰ First job {fmtClock(o.arrive)} <b className={o.score > 0 ? 'ok-text' : o.score < 0 ? 'cb-text' : 'muted'}>{signed(o.score)}</b></div>)(view.ontime.find(o => o.day === x.day))}
-                {x.visits.map(v => <VisitCard key={v.id} v={v} d={data} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
+                {x.visits.map(v => <VisitCard key={v.id} v={v} d={data} t={time} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
               </div>
             </details>
           ))}
@@ -347,8 +363,8 @@ function CallbacksCard({ cb, list, rules }: {
   );
 }
 
-function VisitCard({ v, d, open, onOpen, onSave }: {
-  v: Visit; d: GameData; open: boolean; onOpen: () => void;
+function VisitCard({ v, d, t, open, onOpen, onSave }: {
+  v: Visit; d: GameData; t?: TimeData | null; open: boolean; onOpen: () => void;
   onSave: (v: Visit, r: CheckResult | null, did?: string[], reason?: string, note?: string) => void;
 }) {
   const c = credit(v, d.today, d.rules);
@@ -380,7 +396,10 @@ function VisitCard({ v, d, open, onOpen, onSave }: {
       </div>
       <div className="small">{v.address}</div>
       <div className="small muted">{v.type}{v.job_days && v.job_days > 1 ? ` · day ${v.day_n} of ${v.job_days}` : ''}
-        {c.source && c.source !== 'you' ? ` · counted from ${c.source}` : ''}{v.gps ? ` · ${Math.round(v.gps / 6) / 10} h on site` : ''}</div>
+        {c.source && c.source !== 'you' ? ` · counted from ${c.source}` : ''}{!t && v.gps ? ` · ${Math.round(v.gps / 6) / 10} h on site` : ''}</div>
+      {t && v.points > 0 && v.day < d.today && (m => m != null && (e => (
+        <div className={`small${m / 60 > e * 1.25 ? ' warn-text' : ''}`}>⏱ On site {Math.round(m / 6) / 10} h · expected {e} h{m / 60 > e * 1.25 ? ' (over)' : m / 60 < e * 0.8 ? ' (quick)' : ''}</div>
+      ))(expectedHours(v.points, t.rules)))(t.onsite[v.id])}
       <div className={`small fr-status${v.status === 1 ? ' ok-text' : ''}`}>
         {v.status === 1 ? '✓ Completed in FieldRoutes' : v.day <= d.today ? 'Not completed in FieldRoutes yet' : 'Booked'}</div>
       {!(can && open) && !!v.lines?.length && !(v.lines.length === 1 && v.lines[0] === v.type) && (
