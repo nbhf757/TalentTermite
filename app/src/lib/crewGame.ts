@@ -2,7 +2,8 @@
 // dollars: 100 points = the crew's daily goal (company monthly goal x crew share / workdays; the goal moves each month).
 // The server (crew_game RPC) turns each visit's estimated $ into points and never sends $. Callbacks cost points.
 // Streak = days at goal (100 points; Nathan: the goal, not 2x the goal). A light day (under 100 booked) never breaks it,
-// but only adds to it when the crew finished what was booked AND asked the office for more work (Nathan 2026-12-14).
+// but only adds to it when the crew finished what was booked, asked the office for more work, and GPS shows a full day
+// on site (5+ hours, so nobody asks, finishes a small job by noon and goes home) (Nathan 2026-12-14).
 import { supabase } from './supabase';
 
 export type CheckResult = 'done' | 'partial' | 'blocked';
@@ -11,11 +12,13 @@ export type Visit = {
   id: string; day: string; crew: string; status: number; points: number; reservice: boolean; charged: boolean;
   job_days?: number; day_n?: number; gps?: number; type?: string; start?: string; customer?: string; address?: string; cause?: string; check?: Check;
 };
-export type Rules = { met_pct: number; day_points?: number; callback_penalty: number; gps_min_minutes: number; checkoff_days_back: number; office_text?: string | null };
+export type Rules = { met_pct: number; day_points?: number; callback_penalty: number; gps_min_minutes: number; checkoff_days_back: number; office_text?: string | null; ask_min_onsite_hours?: number };
 export type GameData = {
   crew: string; from: string; to: string; today: string; crews: string[]; rules: Rules;
   excuses: { day: string; crew: string; reason: string }[];
   asks?: { day: string; crew: string; at: string }[];
+  /** GPS minutes on site per crew-day (busiest truck) */
+  onsite?: { day: string; crew: string; minutes: number }[];
   weather: { day: string; precip_in: number | null; precip_prob: number | null }[];
   visits: Visit[];
 };
@@ -55,7 +58,7 @@ export function credit(v: Visit, today: string, rules: Rules): Credit {
 export type DayState = 'met' | 'missed' | 'today' | 'upcoming' | 'excused' | 'off' | 'light';
 export type Day = {
   /** booked = points on the schedule that day; goal = the day's goal (100 points); light = less than the goal booked */
-  day: string; booked: number; goal: number; light: boolean; asked: boolean; earned: number; penalty: number; net: number; pct: number; state: DayState;
+  day: string; booked: number; goal: number; light: boolean; asked: boolean; onsiteHours: number | null; earned: number; penalty: number; net: number; pct: number; state: DayState;
   visits: Visit[]; callbacks: number; excuse?: string; rain: boolean;
 };
 
@@ -80,6 +83,9 @@ export function crewDays(d: GameData, crew: string): Day[] {
     const w = d.weather.find(x => x.day === day);
     const rain = (w?.precip_in ?? 0) >= RAIN_IN;
     const asked = !!d.asks?.some(a => a.day === day && a.crew === crew);
+    const mins = d.onsite?.find(o => o.day === day && o.crew === crew)?.minutes;
+    const onsiteHours = mins == null ? null : Math.round(mins / 6) / 10;
+    const fullDay = (onsiteHours ?? 0) >= (d.rules.ask_min_onsite_hours ?? 5);
     const light = booked < goal;
     const met = net >= (goal * d.rules.met_pct) / 100;
     const finishedBooked = booked > 0 && net >= (booked * d.rules.met_pct) / 100;
@@ -87,11 +93,11 @@ export function crewDays(d: GameData, crew: string): Day[] {
       : excuse ? 'excused'
       : booked === 0 && penalty === 0 && net <= 0 ? 'off'
       : met ? 'met'
-      : light && finishedBooked ? (asked ? 'met' : day === d.today ? 'today' : 'light')
+      : light && finishedBooked ? (asked && fullDay ? 'met' : day === d.today ? 'today' : 'light')
       : day === d.today ? 'today'
       : rain ? 'excused'
       : 'missed';
-    return { day, booked, goal, light, asked, earned, penalty, net, pct: goal ? net / goal : 0, state, visits, callbacks,
+    return { day, booked, goal, light, asked, onsiteHours, earned, penalty, net, pct: goal ? net / goal : 0, state, visits, callbacks,
       excuse: excuse ?? (state === 'excused' && rain ? 'Rain day' : undefined), rain };
   });
 }

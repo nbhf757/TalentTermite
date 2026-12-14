@@ -110,7 +110,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
         </div>
         {today && today.light && today.state !== 'met' && today.goal > 0 && (
           <div className="light-banner">
-            {today.asked ? <span>✅ You asked for more work. Finish what's booked and today counts toward your streak.</span> : <>
+            {today.asked ? <span>✅ You asked for more work. Finish everything booked (new jobs too) and put in a full day ({rules.ask_min_onsite_hours ?? 5}+ hours on site by GPS) and today counts toward your streak.</span> : <>
               <span>Light day: {today.booked} of {today.goal} pts booked. Ask for more work and today counts toward your streak.</span>
               <button className="primary" onClick={() => ask(data.today)}>🙋 Ask for more work</button>
             </>}
@@ -164,7 +164,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
                 {x.callbacks > 0 && <span className="gs-cb">CB</span>}
               </summary>
               <div className="small gs-detail">
-                <b>{fmtDay(x.day)}</b>: {x.net} pts done, goal {x.goal} (booked {x.booked}) · {STATE_LABEL[x.state]}{x.excuse ? ` (${x.excuse})` : ''}
+                <b>{fmtDay(x.day)}</b>: {x.net} pts done, goal {x.goal} (booked {x.booked}){x.asked ? ` · 🙋 asked${x.onsiteHours != null ? `, ${x.onsiteHours} h on site` : ''}` : ''} · {STATE_LABEL[x.state]}{x.excuse ? ` (${x.excuse})` : ''}
                 {x.penalty > 0 && <span className="cb-text"> · callback −{x.penalty}</span>}
                 {canCheck(x.day, data.today, rules.checkoff_days_back) && x.visits.map(v => <VisitCard key={v.id} v={v} d={data} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
               </div>
@@ -211,7 +211,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
         <ul className="small">
           <li>Every job on your schedule is worth points. Your daily goal is 100 points. It grows with the company's goal each month, so 100 points takes a bit more work in a busy month. Multi-day jobs are split across their days.</li>
           <li>Booked is everything on your schedule. Some days you're booked for more than 100: hit 100 to keep your streak, and the rest is bonus for the leaderboard.</li>
-          <li>Light day (under 100 booked)? Tap 🙋 Ask for more work. It texts the office. If you asked and finish what's booked, the day counts. If you didn't ask, it doesn't break your streak, but it doesn't add to it either.</li>
+          <li>Light day (under 100 booked)? Tap 🙋 Ask for more work. It texts the office. If you asked, finish everything booked (including new work) and GPS shows {rules.ask_min_onsite_hours ?? 5}+ hours on site, the day counts. Asking and not finishing the new work is a miss. If you didn't ask, it doesn't break your streak, but it doesn't add to it either.</li>
           <li>Tap <b>Done</b> when a job is finished, then tap what you did (required). If you forget, it still counts once FieldRoutes shows it complete, or GPS shows the truck there {rules.gps_min_minutes}+ minutes.</li>
           <li><b>Part done</b> earns half. <b>Couldn't</b> earns nothing, but customer, weather and missing-materials jobs come out of your goal.</li>
           <li>Hit {rules.met_pct}% of the goal to keep your streak. Days with no crew work, rain days and days the office excuses don't break it.</li>

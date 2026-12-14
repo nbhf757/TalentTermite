@@ -47,10 +47,16 @@ describe('days and streaks', () => {
     const visits = [v({ day: '2026-12-10', points: 100 }), v({ day: '2026-12-11', points: 40 }), v({ day: '2026-12-12', points: 40, status: 0 })];
     const plain = crewDays(game(visits), 'Sonic');
     expect(plain.map(x => x.state)).toEqual(['met', 'light', 'missed']);
-    const asked = crewDays(game(visits, { asks: [{ day: '2026-12-11', crew: 'Sonic', at: '' }] }), 'Sonic');
-    expect(asked[1]).toMatchObject({ state: 'met', light: true, asked: true });
+    const ask = { asks: [{ day: '2026-12-11', crew: 'Sonic', at: '' }], onsite: [{ day: '2026-12-11', crew: 'Sonic', minutes: 330 }] };
+    const asked = crewDays(game(visits, ask), 'Sonic');
+    expect(asked[1]).toMatchObject({ state: 'met', light: true, asked: true, onsiteHours: 5.5 });
     expect(streaks(crewDays(game(visits.slice(0, 2)), 'Sonic'))).toEqual({ current: 1, best: 1 });
-    expect(streaks(crewDays(game(visits.slice(0, 2), { asks: [{ day: '2026-12-11', crew: 'Sonic', at: '' }] }), 'Sonic'))).toEqual({ current: 2, best: 2 });
+    expect(streaks(crewDays(game(visits.slice(0, 2), ask), 'Sonic'))).toEqual({ current: 2, best: 2 });
+  });
+  it('does not count an asked light day without a full day on site by GPS', () => {
+    const visits = [v({ day: '2026-12-11', points: 40 })];
+    expect(crewDays(game(visits, { asks: [{ day: '2026-12-11', crew: 'Sonic', at: '' }], onsite: [{ day: '2026-12-11', crew: 'Sonic', minutes: 200 }] }), 'Sonic')[0].state).toBe('light');
+    expect(crewDays(game(visits, { asks: [{ day: '2026-12-11', crew: 'Sonic', at: '' }] }), 'Sonic')[0].state).toBe('light');
   });
   it('scores each day and marks met, missed, today and upcoming', () => {
     const d = crewDays(game(visits), 'Sonic');

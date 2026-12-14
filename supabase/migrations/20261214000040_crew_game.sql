@@ -7,7 +7,8 @@
 --   only admins/managers/office can read. A visit's points = its estimated $ (sched_appt_value.est_value, multi-day jobs
 --   already split by day) / that day's crew goal x 100.
 -- Streak goal = 100 points. A light day (less than 100 booked) never breaks the streak (no sales isn't the crew's fault),
--- but it only adds to it when the crew finished what was booked AND asked the office for more work (Nathan 2026-12-14).
+-- but it only adds to it when the crew finished what was booked AND asked the office for more work AND GPS shows a full
+-- day on site (ask_min_onsite_hours, default 5) (Nathan 2026-12-14).
 -- Done (first that applies): the crew lead's check-off in this app > FieldRoutes completed > past day with >= 45 GPS minutes there.
 -- Booked = the day's visits that stayed on the day (cancelled, no-show, "couldn't: not our fault" check-offs drop out).
 -- Callback penalty: a reservice visit on the crew's route costs callback_penalty points when the office tagged it
@@ -60,7 +61,7 @@ create policy crew_excuses_write on public.crew_day_excuses for all using (publi
 -- $2,000) at Dec 2026's $567K goal and 22 workdays; edit here to tune.
 insert into public.sched_settings(key, value) values ('crew_game', jsonb_build_object(
   'shares', jsonb_build_object('Sonic', 0.194, 'Will''s Crew', 0.194, 'Wood crew', 0.194, 'Burke (floater)', 0.078),
-  'met_pct', 90, 'day_points', 100, 'office_text', '+17575304060',  -- number the Ask-for-work button texts (office, Nathan 2026-12-14)
+  'met_pct', 90, 'day_points', 100, 'office_text', '+17575304060', 'ask_min_onsite_hours', 5,  -- number the Ask-for-work button texts (office, Nathan 2026-12-14)
   'callback_penalty', 25, 'gps_min_minutes', 45, 'checkoff_days_back', 3))
 on conflict (key) do nothing;
 -- Company revenue goal by month. 2027 ($7.5M plan) = same month of 2026 (QuickBooks income) x 1.19; Dec 2027 uses Dec 2026's
@@ -136,8 +137,15 @@ begin
     'crew', me, 'from', d1, 'to', d2, 'today', (now() at time zone 'America/New_York')::date,
     'crews', (select jsonb_agg(k order by k) from jsonb_object_keys(s->'shares') k),
     'rules', jsonb_build_object('met_pct', s->'met_pct', 'day_points', coalesce(s->'day_points', '100'::jsonb), 'callback_penalty', s->'callback_penalty', 'gps_min_minutes', s->'gps_min_minutes',
-                                'checkoff_days_back', s->'checkoff_days_back', 'office_text', s->'office_text'),
+                                'checkoff_days_back', s->'checkoff_days_back', 'office_text', s->'office_text',
+                                'ask_min_onsite_hours', coalesce(s->'ask_min_onsite_hours', '5'::jsonb)),
     'excuses', (select coalesce(jsonb_agg(jsonb_build_object('day', e.day, 'crew', e.crew, 'reason', e.reason)), '[]') from crew_day_excuses e where e.day between d1 and d2),
+    -- GPS hours on site per crew-day (the crew's busiest truck), used to check an asked light day was a real full day.
+    'onsite', (select coalesce(jsonb_agg(jsonb_build_object('day', o.day, 'crew', o.crew, 'minutes', o.minutes)), '[]') from (
+       select t.day, g.crew, max(t.m)::int minutes
+       from (select day, crew, truck, sum(minutes) m from job_site_visits where day between d1 and d2 group by 1, 2, 3) t
+       join (select jsonb_object_keys(s->'shares') crew) g on t.crew = g.crew or t.crew like g.crew || ' (%'
+       group by 1, 2) o),
     'asks', (select coalesce(jsonb_agg(jsonb_build_object('day', k.day, 'crew', k.crew, 'at', k.at)), '[]') from crew_work_asks k where k.day between d1 and d2),
     'weather', (select coalesce(jsonb_agg(jsonb_build_object('day', w.day, 'precip_in', w.precip_in, 'precip_prob', w.precip_prob)), '[]') from sched_weather w where w.day between d1 and d2),
     'visits', rows);
