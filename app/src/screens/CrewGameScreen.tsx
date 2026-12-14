@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BLOCK_REASONS, DID_CHIPS, askForWork, needsDetail, badges, callbackCost, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
+  BLOCK_REASONS, OTHER, didChoices, askForWork, needsDetail, badges, callbackCost, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
   type CheckResult, type Day, type GameData, type Visit,
 } from '../lib/crewGame';
 
@@ -212,7 +212,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
           <li>Every job on your schedule is worth points. Your daily goal is 100 points. It grows with the company's goal each month, so 100 points takes a bit more work in a busy month. Multi-day jobs are split across their days.</li>
           <li>Booked is everything on your schedule. Some days you're booked for more than 100: hit 100 to keep your streak, and the rest is bonus for the leaderboard.</li>
           <li>Light day (under 100 booked)? Tap 🙋 Ask for more work. It texts the office. If you asked, finish everything booked (including new work) and GPS shows {rules.ask_min_onsite_hours ?? 5}+ hours on site, the day counts. Asking and not finishing the new work is a miss. If you didn't ask, it doesn't break your streak, but it doesn't add to it either.</li>
-          <li>Tap <b>Done</b> when a job is finished, then tap what you did (required). If you forget, it still counts once FieldRoutes shows it complete, or GPS shows the truck there {rules.gps_min_minutes}+ minutes.</li>
+          <li>Tap <b>Done</b> when a job is finished, then tap each item from the job you did (required). Did something that wasn't on the proposal? Tap + Other and say what. If you forget, it still counts once FieldRoutes shows it complete, or GPS shows the truck there {rules.gps_min_minutes}+ minutes.</li>
           <li><b>Part done</b> earns half. <b>Couldn't</b> earns nothing, but customer, weather and missing-materials jobs come out of your goal.</li>
           <li>Hit {rules.met_pct}% of the goal to keep your streak. Days with no crew work, rain days and days the office excuses don't break it.</li>
           <li>Workmanship callbacks cost {rules.callback_penalty} points on the day you go back.</li>
@@ -275,19 +275,22 @@ function VisitCard({ v, d, open, onOpen, onSave }: {
       {can && open && (
         <div className="visit-more">
           {res !== 'blocked' && <>
-            <div className={`small ${missing ? 'needs-text' : 'muted'}`}>What did you do? {res ? '(required)' : '(tap Done or Part done first)'}</div>
-            <div className="chips">
-              {DID_CHIPS.map(k => <button key={k} className={`chip${did.includes(k) ? ' on' : ''}`}
-                onClick={() => onSave(v, res ?? 'done', did.includes(k) ? did.filter(x => x !== k) : [...did, k], undefined, note)}>{k}</button>)}
+            <div className={`small ${missing ? 'needs-text' : 'muted'}`}>
+              {res === 'partial' ? 'Which items did you finish?' : 'What did you do?'} {res ? '(required, tap each item)' : '(tap Done or Part done first)'}</div>
+            <div className="chips did-lines">
+              {didChoices(v).map(k => <button key={k} className={`chip${k === OTHER ? ' other' : ''}${did.includes(k) ? ' on' : ''}`}
+                onClick={() => onSave(v, res ?? 'done', did.includes(k) ? did.filter(x => x !== k) : [...did, k], undefined, note)}>{k === OTHER ? '+ Other' : k}</button>)}
             </div>
+            {did.includes(OTHER) && <input className={`note${!note.trim() ? ' needs' : ''}`} autoFocus placeholder="What else did you do? (not on the proposal)" value={note}
+              onChange={e => setNote(e.target.value)} onBlur={() => { if (note !== (v.check?.note ?? '')) onSave(v, res ?? 'done', did, undefined, note); }} />}
           </>}
           <div className="small muted">{res === 'blocked' ? 'Why not?' : "Couldn't do it? Pick why:"}</div>
           <div className="chips">
             {BLOCK_REASONS.map(r => <button key={r.key} className={`chip${res === 'blocked' && v.check?.reason === r.key ? ' on' : ''}`}
               onClick={() => onSave(v, 'blocked', [], r.key, note)}>{r.label}</button>)}
           </div>
-          <input className="note" placeholder="Note for the office (optional)" value={note} onChange={e => setNote(e.target.value)}
-            onBlur={() => { if (res && note !== (v.check?.note ?? '')) onSave(v, res, did, v.check?.reason, note); }} />
+          {!did.includes(OTHER) && <input className="note" placeholder="Note for the office (optional)" value={note} onChange={e => setNote(e.target.value)}
+            onBlur={() => { if (res && note !== (v.check?.note ?? '')) onSave(v, res, did, v.check?.reason, note); }} />}
         </div>
       )}
     </section>

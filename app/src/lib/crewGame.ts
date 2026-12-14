@@ -10,7 +10,9 @@ export type CheckResult = 'done' | 'partial' | 'blocked';
 export type Check = { result: CheckResult; did?: string[]; reason?: string; note?: string; at?: string };
 export type Visit = {
   id: string; day: string; crew: string; status: number; points: number; reservice: boolean; charged: boolean;
-  job_days?: number; day_n?: number; gps?: number; type?: string; start?: string; customer?: string; address?: string; cause?: string; check?: Check;
+  job_days?: number; day_n?: number; gps?: number; type?: string;
+  /** The job's own work items (proposal / FieldRoutes add-ons), for "what did you do" */
+  lines?: string[]; start?: string; customer?: string; address?: string; cause?: string; check?: Check;
 };
 export type Rules = { met_pct: number; day_points?: number; callback_penalty: number; gps_min_minutes: number; checkoff_days_back: number; office_text?: string | null; ask_min_onsite_hours?: number };
 export type GameData = {
@@ -23,9 +25,12 @@ export type GameData = {
   visits: Visit[];
 };
 
-/** What the crew lead can say they did. One tap is enough; these are optional detail. */
+/** "What did you do?" = the job's own line items (Nathan 2026-12-14: tied to the proposal, not a standard list), plus Other
+ *  with a note for work that wasn't on it. DID_CHIPS is only the fallback when the server sends no lines. */
+export const OTHER = 'Other';
 export const DID_CHIPS = ['Encapsulation', 'Vapor barrier', 'Dehumidifier', 'Sump / drain', 'Beams / joists', 'Piers / posts',
-  'Insulation', 'Fungus treatment', 'Termite treatment', 'Debris / cleanup', 'Other'];
+  'Insulation', 'Fungus treatment', 'Termite treatment', 'Debris / cleanup'];
+export const didChoices = (v: Visit): string[] => [...(v.lines?.length ? v.lines : DID_CHIPS), OTHER];
 /** Why a visit couldn't be done. Reasons outside the crew's control take the visit out of the day's goal. */
 export const BLOCK_REASONS: { key: string; label: string; excused: boolean }[] = [
   { key: 'customer', label: 'Customer not home / cancelled', excused: true },
@@ -193,7 +198,12 @@ export function badges(d: GameData, crew: string): Badge[] {
 }
 
 /** A Done or Part-done check-off still needs "what did you do" (Nathan 2026-12-14: required, not optional). */
-export const needsDetail = (v: Visit) => (v.check?.result === 'done' || v.check?.result === 'partial') && !(v.check.did?.length) && !v.check.note?.trim();
+export const needsDetail = (v: Visit) => {
+  if (v.check?.result !== 'done' && v.check?.result !== 'partial') return false;
+  const did = v.check.did ?? [];
+  if (did.includes(OTHER)) return !v.check.note?.trim(); // Other needs a few words on what it was
+  return did.length === 0 && !v.check.note?.trim();
+};
 
 /** Can this crew lead still check off a visit on `day`? Today and the last few days only. */
 export const canCheck = (day: string, today: string, back: number) => day <= today && day >= addDays(today, -back);
