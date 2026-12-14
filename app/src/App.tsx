@@ -29,6 +29,7 @@ import FeedbackButton from './components/FeedbackButton';
 import { usePastWork } from './lib/pastWork';
 import ScheduleScreen from './screens/ScheduleScreen';
 import BoardScreen from './screens/BoardScreen';
+import MarginScreen from './screens/MarginScreen';
 import MonthStrip from './components/MonthStrip';
 import SearchPanel from './components/SearchPanel';
 import HelpPanel from './components/HelpPanel';
@@ -286,6 +287,7 @@ export default function App() {
       : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
       : v === 'closeout' ? <main><CloseoutScreen onClose={back} /></main>
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
+      : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'jobs' ? <main><JobsScreen onClose={back} /></main>
       : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onClose={back} /></main>
       : v === 'prices' && sub === 'materials' ? <main><MaterialsEditor onClose={() => setSub(null)} /></main>

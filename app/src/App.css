@@ -352,6 +352,18 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .job-mats table { width: 100%; border-collapse: collapse; margin-top: 4px; }
 .job-mats th, .job-mats td { text-align: left; padding: 3px 6px 3px 0; vertical-align: top; border-bottom: 1px solid var(--line, #e2e8f0); }
 
+/* Job margin (admin) */
+.margin-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.margin-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); padding: 4px 6px; }
+.margin-table td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.margin-table .num { text-align: right; white-space: nowrap; }
+.margin-table tr.strong td { font-weight: 700; }
+.margin-table .bar-cell { width: 30%; }
+.margin-table .bar { display: block; height: 10px; border-radius: 5px; background: var(--green); }
+.margin .chips { margin-bottom: 10px; }
+.margin .review-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.margin .review-form { margin-top: 8px; flex-wrap: wrap; }
+.margin .review-form input { flex: 1; min-width: 120px; }
 /* Board: pipeline + calendar (Nathan 2026-12-13, Heartwood-style) */
 .ok-text { color: #15803d; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
@@ -394,3 +406,4 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .cal .stops { font-size: 11px; color: var(--muted); }
 .show-all { width: 100%; background: #f9fafb; border: 0; border-top: 1px solid var(--line); padding: 8px; font-size: 13px; color: #2563eb; cursor: pointer; }
 .blk .split { font-weight: 400; font-size: 10px; color: var(--muted); }
+.margin .pct-input { width: 4.5em; text-align: right; }
