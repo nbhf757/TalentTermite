@@ -4,7 +4,7 @@ import { money as $ } from '../lib/proposalDoc';
 import { deleteProposalDraft, loadProposalDrafts, type DraftRow } from '../lib/proposalDrafts';
 
 /** Saved, unsigned proposals, oldest first. Reopen one to get it signed, or mark it lost. */
-export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen: (r: OpenRow) => void; onOpenDraft: (r: DraftRow) => void; onClose: () => void }) {
+export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen: (r: OpenRow) => void; onOpenDraft: (r: DraftRow) => void; onClose?: () => void }) {
   const [rows, setRows] = useState<OpenRow[] | null>(null);
   const [drafts, setDrafts] = useState<DraftRow[]>([]);
   const [err, setErr] = useState('');
@@ -29,10 +29,12 @@ export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen
   const s = rows ? summarize(rows) : null;
   return (
     <div className="screen">
-      <div className="row-between">
-        <h2>Open proposals</h2>
-        <button onClick={onClose}>Back</button>
-      </div>
+      {onClose && ( // no header when shown inside Sales, which has its own
+        <div className="row-between">
+          <h2>Open proposals</h2>
+          <button onClick={onClose}>Back</button>
+        </div>
+      )}
       {err && <p className="warn small">{navigator.onLine ? err : "You're offline. Open proposals load when you have signal."}</p>}
       {!rows && !err && <p className="muted">Loading…</p>}
       {s && (

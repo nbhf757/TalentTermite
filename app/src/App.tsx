@@ -18,8 +18,6 @@ import PriceEditor from './screens/PriceEditor';
 import OpenProposals from './screens/OpenProposals';
 import MaterialsEditor from './screens/MaterialsEditor';
 import EducationEditor from './screens/EducationEditor';
-import JobsScreen from './screens/JobsScreen';
-import CloseoutScreen from './screens/CloseoutScreen';
 import type { OpenRow } from './lib/openProposals';
 import { emptyWdi, wdiSteps, type Wdi } from './lib/wdi';
 import { buildWdiSubmission, reviseDraft, submitWdi, type SavedWdi } from './lib/wdiSubmit';
@@ -291,7 +289,7 @@ export default function App() {
 
   // Which screen the rep is on and which proposal, sent with each feedback note.
   const v: View = view ?? 'proposal';
-  const fbScreen = v === 'crew' ? 'Crews' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'closeout' ? 'Close-out' : v === 'jobs' ? 'Jobs' : v === 'open' ? 'Open proposals'
+  const fbScreen = v === 'crew' ? 'Crews' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
     : v === 'schedule' ? 'Schedule' : v === 'owners' ? 'Owners' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
@@ -335,13 +333,12 @@ export default function App() {
       )}
       {v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
       : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
-      : v === 'closeout' ? <main><CloseoutScreen onClose={back} /></main>
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
       : v === 'crew' ? <main><CrewGameScreen canPickCrew={['admin', 'manager', 'office'].includes(role)} /></main>
-      : v === 'sales' ? <main><SalesScreen onClose={back} /></main>
+      : v === 'sales' ? <main><SalesScreen onClose={back}
+          openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} /></>} /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
-      : v === 'jobs' ? <main><JobsScreen onClose={back} /></main>
       : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} onClose={back} /></main>
       : v === 'prices' && sub === 'materials' ? <main><MaterialsEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' && sub === 'education' ? <main><EducationEditor onClose={() => setSub(null)} /></main>

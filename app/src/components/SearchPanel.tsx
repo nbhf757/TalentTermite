@@ -60,9 +60,9 @@ export default function SearchPanel({ role, onClose, onTab, onHelp, onReopen, on
         {ps.map(r => {
           const canOpen = r.status !== 'signed' && r.status !== 'lost' && !!r.app_draft;
           return (
-            <button key={r.id} className="result" onClick={() => { if (canOpen) onReopen(r); else if (office) onTab('jobs'); onClose(); }}>
+            <button key={r.id} className="result" onClick={() => { if (canOpen) onReopen(r); else if (office) onTab('board'); onClose(); }}>
               <strong>#{r.number} {r.customer} · {$(r.total)}</strong>
-              <span className="small muted">{r.address}{r.rep ? ` · ${r.rep}` : ''} · {proposalState(r)}{canOpen ? ' · tap to open and sign' : office ? ' · tap for Jobs' : ''}</span>
+              <span className="small muted">{r.address}{r.rep ? ` · ${r.rep}` : ''} · {proposalState(r)}{canOpen ? ' · tap to open and sign' : office ? ' · tap for Board' : ''}</span>
             </button>
           );
         })}
