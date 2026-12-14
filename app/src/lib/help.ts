@@ -55,6 +55,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-13-sales', date: 'Dec 13, 2026', title: 'Sales rep scorecard', roles: ['admin', 'manager'],
+    text: 'New Sales tab: one row per rep with inspections, sit-downs, won, close rate, days to win, sold $, average sale, cancellations and appointments booked ahead, for month to date, last month, 90 days, year to date or 12 months. Tap a rep to see what they sold and who they inspected that has not signed. Sold by month shows each rep\'s sold $ by month. Numbers come from FieldRoutes overnight.' },
   { id: '2026-12-11', date: 'Dec 11, 2026', title: 'Job board', roles: ['admin', 'manager', 'office'],
     text: 'Jobs now opens on a Board: every sold job sits in a stage (Sold, Ready to schedule, Scheduled, In progress, Closed out, Costed). Tap Materials on a job to see what to order for it. Tick financing, deposit and permit as they happen; the job moves to Ready by itself, then add the scheduled date. Jobs sitting too long in a stage turn orange. The crew close-out moves a job to Closed out.' },
   { id: '2026-12-10', date: 'Dec 10, 2026', title: 'Schedule, search, Help and a new layout',
