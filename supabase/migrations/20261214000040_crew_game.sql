@@ -173,6 +173,12 @@ declare me text := (select crew from crew_leads where user_id = auth.uid()); tod
 begin
   if me is null then raise exception 'You are not set up as a crew lead yet.'; end if;
   if p_day < today or p_day > today + 7 then raise exception 'You can ask for work for today or the next week.'; end if;
+  -- Only a light day can be asked for (under the 100-point goal booked), so an ask can't pad a full day.
+  if coalesce((select sum(est_value / nullif(public.crew_day_target(me, p_day), 0) * 100) from sched_appt_value
+               where crew = me and day = p_day and status in (0, 1) and not is_reservice), 0)
+     >= coalesce((select (value->>'day_points')::numeric from sched_settings where key = 'crew_game'), 100) then
+    raise exception 'That day is already full.';
+  end if;
   insert into crew_work_asks(day, crew) values (p_day, me) on conflict (day, crew) do nothing;
 end $$;
 revoke execute on function public.crew_ask_work(date) from public, anon;
