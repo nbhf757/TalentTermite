@@ -1,6 +1,8 @@
 // Job margin by month (Nathan 2026-12-13, modeled on Heartwood FieldView's Job Reporting). ADMIN ONLY.
 // Rows come from the pnl_job view: one per FieldRoutes crew job, with revenue (invoice subtotal), GPS labor and known materials.
 // A job counts only when labor AND materials are known; everything else is reported as left out, with the reason.
+// Materials (Nathan 2026-12-13, "Estimate by job type, flagged"): FieldRoutes invoices carry no usable cost, so a job without a
+// hand-added cost or app proposal gets revenue x its work family's % (pnl_material_rates) and is marked estimated everywhere.
 import { supabase } from './supabase';
 
 export type JobStatus = 'counted' | 'no_materials' | 'no_labor' | 'no_charge';
@@ -9,9 +11,13 @@ export type MarginJob = {
   job_type: string | null; lead: string | null; work: string | null; revenue: number; balance: number | null;
   first_day: string | null; last_day: string | null; month: string | null; visits_billed: number; reservices: number;
   crews: string | null; crew_days: number | null; crew_hours: number | null; person_hours: number | null; labor_cost: number | null;
-  materials_source: 'hand' | 'app' | 'none_needed' | null; material_cost: number | null; other_cost: number; unreviewed_costs: number;
+  materials_source: MaterialsSource | null; material_cost: number | null; other_cost: number; unreviewed_costs: number;
   status: JobStatus; labor_margin: number;
+  material_family: string | null; material_family_label: string | null; material_pct: number | null;
 };
+export type MaterialsSource = 'hand' | 'app' | 'none_needed' | 'estimate';
+export type MaterialRate = { family: string; label: string; sort: number; pct: number; updated_at: string | null };
+export type QboMonth = { month: string; supplies_materials: number; total_income: number | null };
 export type HandCost = { id: number; job_key: string; kind: 'materials' | 'other'; amount: number; note: string | null; added_at: string; reviewed_at: string | null };
 
 export type PeriodKey = 'this' | 'last' | '3m' | '6m' | '12m' | 'ytd';
@@ -49,6 +55,7 @@ export type Summary = {
   avgJob: number | null; avgMargin: number | null;
   leftOut: { reason: Exclude<JobStatus, 'counted'>; jobs: number; revenue: number; labor: number }[];
   leftOutJobs: number;
+  estimated: { jobs: number; materials: number };   // counted jobs whose materials are the family-% estimate
   laborOnly: { jobs: number; revenue: number; labor: number; pct: number | null };   // every billed job with GPS time, materials or not
 };
 
@@ -80,6 +87,10 @@ export function summarize(jobs: MarginJob[], months: string[]): Summary {
     pct: { margin: pctOf(margin, revenue), materials: pctOf(materials, revenue), labor: pctOf(labor, revenue), other: pctOf(other, revenue) },
     avgJob: c.length ? revenue / c.length : null, avgMargin: c.length ? margin / c.length : null,
     leftOut, leftOutJobs: leftOut.reduce((a, r) => a + r.jobs, 0),
+    estimated: {
+      jobs: c.filter(j => j.materials_source === 'estimate').length,
+      materials: c.filter(j => j.materials_source === 'estimate').reduce((a, j) => a + n(j.material_cost), 0),
+    },
     laborOnly: { jobs: lab.length, revenue: lRev, labor: lLab, pct: pctOf(lRev - lLab, lRev) },
   };
 }
@@ -100,9 +111,22 @@ export function rankJobs(jobs: MarginJob[], months: string[], basis: 'full' | 'l
   return { best: sorted.slice(0, count), worst: sorted.slice(-count).reverse(), pool: pool.length, score };
 }
 
-/** Jobs to fill in, biggest revenue first: billed, crew time known, materials missing. */
+/** Jobs to fill in, biggest revenue first: billed, crew time known, materials missing or only estimated. */
 export function needsMaterials(jobs: MarginJob[], months: string[]): MarginJob[] {
-  return jobs.filter(j => j.status === 'no_materials' && j.month && months.includes(j.month)).sort((a, b) => n(b.revenue) - n(a.revenue));
+  return jobs.filter(j => (j.status === 'no_materials' || j.materials_source === 'estimate') && j.month && months.includes(j.month))
+    .sort((a, b) => n(b.revenue) - n(a.revenue));
+}
+
+/** Monthly check of our materials (estimated + known, counted crew jobs) against QuickBooks Supplies and Materials.
+ *  QuickBooks is the whole company (pest chemicals too) and books purchases when bought, not when used, so months swing. */
+export function materialsCheck(jobs: MarginJob[], qbo: QboMonth[]) {
+  return [...qbo].sort((a, b) => b.month.localeCompare(a.month)).map(q => {
+    const c = jobs.filter(j => j.month === q.month && j.status === 'counted');
+    const est = c.filter(j => j.materials_source === 'estimate').reduce((a, j) => a + n(j.material_cost), 0);
+    const all = c.reduce((a, j) => a + n(j.material_cost), 0);
+    const qb = n(q.supplies_materials);
+    return { month: q.month, estimated: est, known: all - est, total: all, qbo: qb, share: qb > 0 ? Math.round((1000 * all) / qb) / 10 : null };
+  });
 }
 
 export async function loadJobs(): Promise<MarginJob[]> {
@@ -115,6 +139,27 @@ export async function loadJobs(): Promise<MarginJob[]> {
     if ((data ?? []).length < 1000) break;
   }
   return out.map(j => ({ ...j, revenue: n(j.revenue), labor_margin: n(j.labor_margin), other_cost: n(j.other_cost), unreviewed_costs: n(j.unreviewed_costs) }));
+}
+
+export async function loadMaterialRates(): Promise<MaterialRate[]> {
+  if (!supabase) throw new Error('Not connected');
+  const { data, error } = await supabase.from('pnl_material_rates').select('family,label,sort,pct,updated_at').order('sort');
+  if (error) throw new Error(error.message);
+  return (data ?? []).map(r => ({ ...(r as MaterialRate), pct: n((r as MaterialRate).pct) }));
+}
+
+export async function saveMaterialRate(family: string, pct: number) {
+  if (!supabase) throw new Error('Not connected');
+  if (!(pct >= 0 && pct <= 100)) throw new Error('Enter a % from 0 to 100');
+  const { error } = await supabase.from('pnl_material_rates').update({ pct, updated_at: new Date().toISOString() }).eq('family', family);
+  if (error) throw new Error(error.message);
+}
+
+export async function loadQboMaterials(): Promise<QboMonth[]> {
+  if (!supabase) throw new Error('Not connected');
+  const { data, error } = await supabase.from('pnl_qbo_materials').select('month,supplies_materials,total_income').order('month');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as QboMonth[];
 }
 
 export async function loadHandCosts(): Promise<HandCost[]> {

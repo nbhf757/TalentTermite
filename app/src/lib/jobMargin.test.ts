@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { byMonth, needsMaterials, periodMonths, rankJobs, summarize, type MarginJob } from './jobMargin';
+import { byMonth, materialsCheck, needsMaterials, periodMonths, rankJobs, summarize, type MarginJob } from './jobMargin';
 
 const job = (p: Partial<MarginJob>): MarginJob => ({
   job_key: Math.random().toString(36), customer_id: '1', customer_name: null, address: null, city: null, job_type: null, lead: null, work: null,
   revenue: 0, balance: 0, first_day: null, last_day: null, month: '2026-11-01', visits_billed: 1, reservices: 0, crews: null, crew_days: 1,
   crew_hours: 1, person_hours: 3, labor_cost: null, materials_source: null, material_cost: null, other_cost: 0, unreviewed_costs: 0,
-  status: 'counted', labor_margin: 0, ...p,
+  status: 'counted', labor_margin: 0, material_family: null, material_family_label: null, material_pct: null, ...p,
 });
 
 describe('periodMonths', () => {
@@ -66,5 +66,27 @@ describe('rankJobs', () => {
   });
   it('lists jobs needing materials, biggest first', () => {
     expect(needsMaterials(jobs, ['2026-11-01']).map(j => j.job_key)).toEqual(['c']);
+  });
+});
+
+describe('estimated materials', () => {
+  const jobs = [
+    job({ job_key: 'e', revenue: 10000, labor_cost: 1500, material_cost: 2200, materials_source: 'estimate', material_family: 'encap_dehu', material_pct: 22 }),
+    job({ job_key: 'h', revenue: 4000, labor_cost: 500, material_cost: 600, materials_source: 'hand' }),
+    job({ job_key: 'o', revenue: 5000, labor_cost: 500, material_cost: 999, materials_source: 'estimate', month: '2026-10-01' }),
+  ];
+  it('counts estimated jobs and their materials separately', () => {
+    const s = summarize(jobs, ['2026-11-01']);
+    expect(s.jobs).toBe(2);
+    expect(s.estimated).toEqual({ jobs: 1, materials: 2200 });
+    expect(s.materials).toBe(2800);
+  });
+  it('puts estimated jobs on the review list so real costs can replace them', () => {
+    expect(needsMaterials(jobs, ['2026-11-01']).map(j => j.job_key)).toEqual(['e']);
+  });
+  it('checks our materials against QuickBooks by month, newest first', () => {
+    const r = materialsCheck(jobs, [{ month: '2026-10-01', supplies_materials: 2000, total_income: null }, { month: '2026-11-01', supplies_materials: 5600, total_income: null }]);
+    expect(r.map(x => x.month)).toEqual(['2026-11-01', '2026-10-01']);
+    expect(r[0]).toMatchObject({ estimated: 2200, known: 600, total: 2800, qbo: 5600, share: 50 });
   });
 });

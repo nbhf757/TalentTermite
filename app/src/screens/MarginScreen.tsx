@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  LEFT_OUT_LABEL, PERIODS, addHandCost, byMonth, loadHandCosts, loadJobs, markReviewed, marginOf, marginPct, needsMaterials, periodMonths, rankJobs, summarize,
-  type HandCost, type MarginJob, type PeriodKey, type Summary,
+  LEFT_OUT_LABEL, PERIODS, addHandCost, byMonth, loadHandCosts, loadJobs, loadMaterialRates, loadQboMaterials, markReviewed, marginOf, marginPct,
+  materialsCheck, needsMaterials, periodMonths, rankJobs, saveMaterialRate, summarize,
+  type HandCost, type MarginJob, type MaterialRate, type PeriodKey, type QboMonth, type Summary,
 } from '../lib/jobMargin';
 import { todayET } from '../lib/board';
 
@@ -9,7 +10,7 @@ const $ = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleStrin
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(1)}%`);
 const monthLabel = (m: string) => new Date(`${m}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const dayLabel = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', timeZone: 'UTC' }) : '');
-const MAT_SRC: Record<string, string> = { hand: 'hand-added', app: 'app proposal', none_needed: 'no materials on this work' };
+const MAT_SRC: Record<string, string> = { hand: 'hand-added', app: 'app proposal', none_needed: 'no materials on this work', estimate: 'estimated' };
 
 /** Job margin (owner/admin only): share of revenue by period for counted jobs, what was left out and why,
  *  best and worst jobs, and a review list for hand-added costs. Read-only toward FieldRoutes. */
@@ -17,8 +18,11 @@ export default function MarginScreen({ onClose, userId }: { onClose: () => void;
   const [tab, setTab] = useState<'periods' | 'jobs' | 'review'>('periods');
   const [jobs, setJobs] = useState<MarginJob[] | null>(null);
   const [costs, setCosts] = useState<HandCost[]>([]);
+  const [rates, setRates] = useState<MaterialRate[]>([]);
+  const [qbo, setQbo] = useState<QboMonth[]>([]);
   const [err, setErr] = useState('');
-  const reload = () => Promise.all([loadJobs(), loadHandCosts()]).then(([j, c]) => { setJobs(j); setCosts(c); }).catch(e => setErr((e as Error).message));
+  const reload = () => Promise.all([loadJobs(), loadHandCosts(), loadMaterialRates(), loadQboMaterials()])
+    .then(([j, c, r, q]) => { setJobs(j); setCosts(c); setRates(r); setQbo(q); }).catch(e => setErr((e as Error).message));
   useEffect(() => { reload(); }, []);
   const unreviewed = costs.filter(c => !c.reviewed_at).length;
   return (
@@ -33,9 +37,9 @@ export default function MarginScreen({ onClose, userId }: { onClose: () => void;
         <button className={tab === 'review' ? 'primary' : ''} onClick={() => setTab('review')}>Review{unreviewed ? ` (${unreviewed})` : ''}</button>
       </div>
       {err ? <p className="warn small">{err}</p> : !jobs ? <p className="muted">Loading…</p>
-        : tab === 'periods' ? <Periods jobs={jobs} />
+        : tab === 'periods' ? <Periods jobs={jobs} qbo={qbo} />
         : tab === 'jobs' ? <Ranked jobs={jobs} />
-        : <Review jobs={jobs} costs={costs} userId={userId} onChange={reload} />}
+        : <Review jobs={jobs} costs={costs} rates={rates} userId={userId} onChange={reload} />}
     </div>
   );
 }
@@ -58,13 +62,19 @@ function SummaryCard({ s }: { s: Summary }) {
           <table className="margin-table">
             <tbody>
               <ShareRow label="Gross margin" amount={s.margin} share={s.pct.margin} strong />
-              <ShareRow label="Materials" amount={s.materials} share={s.pct.materials} />
+              <ShareRow label={s.estimated.jobs ? 'Materials (mostly estimated)' : 'Materials'} amount={s.materials} share={s.pct.materials} />
               <ShareRow label="Labor (crew + truck)" amount={s.labor} share={s.pct.labor} />
               <ShareRow label="Other (electrician, dumpster, commission…)" amount={s.other} share={s.pct.other} />
             </tbody>
           </table>
         )}
         {s.jobs > 0 && <div className="small">Average job {$(s.avgJob)} · average margin {$(s.avgMargin)}</div>}
+        {s.estimated.jobs > 0 && (
+          <p className="small warn-text">
+            Estimated: {s.estimated.jobs} of {s.jobs} jobs ({$(s.estimated.materials)} of {$(s.materials)} materials) use a % of revenue by type of work,
+            not real receipts. Real costs added on the Review tab replace the estimate.
+          </p>
+        )}
       </section>
       <section className="card">
         <h3>Left out: {s.leftOutJobs} job{s.leftOutJobs === 1 ? '' : 's'}</h3>
@@ -86,12 +96,13 @@ function SummaryCard({ s }: { s: Summary }) {
   );
 }
 
-function Periods({ jobs }: { jobs: MarginJob[] }) {
+function Periods({ jobs, qbo }: { jobs: MarginJob[]; qbo: QboMonth[] }) {
   const today = todayET();
   const [p, setP] = useState<PeriodKey>('last');
   const months = useMemo(() => periodMonths(p, today), [p, today]);
   const s = useMemo(() => summarize(jobs, months), [jobs, months]);
   const rows = useMemo(() => byMonth(jobs), [jobs]);
+  const check = useMemo(() => materialsCheck(jobs, qbo), [jobs, qbo]);
   return (
     <>
       <div className="chips">
@@ -116,6 +127,23 @@ function Periods({ jobs }: { jobs: MarginJob[] }) {
           (pay incl. bonus, payroll tax, workers' comp, health) plus truck cost. GPS starts mid-June 2026, so June is mostly left out.
         </p>
       </section>
+      {check.length > 0 && (
+        <section className="card">
+          <h3>Materials check against QuickBooks</h3>
+          <table className="margin-table">
+            <thead><tr><th>Month</th><th className="num">Crew jobs here</th><th className="num">QuickBooks Supplies and Materials</th><th className="num">Share</th></tr></thead>
+            <tbody>
+              {check.map(r => (
+                <tr key={r.month}><td>{monthLabel(r.month)}</td><td className="num">{$(r.total)}</td><td className="num">{$(r.qbo)}</td><td className="num">{pct(r.share)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="small muted">
+            QuickBooks is the whole company (pest and termite chemicals too, plus crew jobs GPS missed) and books materials when bought, not when used,
+            so single months swing. Over Aug–Nov the crew-job estimate should land near 75–80% of QuickBooks. If it drifts, change the % on the Review tab.
+          </p>
+        </section>
+      )}
     </>
   );
 }
@@ -130,6 +158,12 @@ function JobLine({ j, score }: { j: MarginJob; score: number }) {
         <strong>{j.customer_name || j.address || j.customer_id}</strong>
         <div className="small muted">{[j.address, j.city].filter(Boolean).join(', ')} · {dayLabel(j.first_day)}–{dayLabel(j.last_day)} · {j.crews ?? j.lead ?? ''}</div>
         <div className="small muted">{j.job_type}{j.work ? `: ${j.work}` : ''}</div>
+        {j.material_cost != null && (
+          <div className={`small${j.materials_source === 'estimate' ? ' warn-text' : ' muted'}`}>
+            Materials {$(j.material_cost)}
+            {j.materials_source === 'estimate' ? ` estimated (${j.material_pct ?? '?'}% for ${(j.material_family_label ?? 'this work').toLowerCase()})` : ` (${MAT_SRC[j.materials_source ?? ''] ?? 'known'})`}
+          </div>
+        )}
         {littleGps(j) && <div className="small warn-text">Little GPS time for the job size: crew may have ridden in a truck without GPS, or the visit wasn't matched. Check before trusting this one.</div>}
       </td>
       <td className="num">{$(j.revenue)}</td>
@@ -143,9 +177,13 @@ function Ranked({ jobs }: { jobs: MarginJob[] }) {
   const today = todayET();
   const [p, setP] = useState<PeriodKey>('3m');
   const months = useMemo(() => periodMonths(p, today), [p, today]);
-  const full = rankJobs(jobs, months, 'full');
+  // Jobs with almost no GPS time for their size are usually a missed truck, not a great job: keep them out of the ranking.
+  const [showThin, setShowThin] = useState(false);
+  const thin = useMemo(() => jobs.filter(j => j.month && months.includes(j.month) && littleGps(j)).length, [jobs, months]);
+  const pool = useMemo(() => (showThin ? jobs : jobs.filter(j => !littleGps(j))), [jobs, showThin]);
+  const full = rankJobs(pool, months, 'full');
   const [basis, setBasis] = useState<'full' | 'labor'>(full.pool >= 5 ? 'full' : 'labor');
-  const r = basis === 'full' ? full : rankJobs(jobs, months, 'labor');
+  const r = basis === 'full' ? full : rankJobs(pool, months, 'labor');
   return (
     <>
       <div className="chips">
@@ -155,6 +193,12 @@ function Ranked({ jobs }: { jobs: MarginJob[] }) {
         <button className={`chip${basis === 'full' ? ' on' : ''}`} onClick={() => setBasis('full')}>Full margin ({full.pool} jobs)</button>
         <button className={`chip${basis === 'labor' ? ' on' : ''}`} onClick={() => setBasis('labor')}>Labor-only margin</button>
       </div>
+      {thin > 0 && (
+        <p className="small muted">
+          {showThin ? 'Including' : 'Leaving out'} {thin} job{thin === 1 ? '' : 's'} with little GPS time for their size (crew likely in a truck without GPS).{' '}
+          <button className="link" onClick={() => setShowThin(!showThin)}>{showThin ? 'Leave them out' : 'Show them'}</button>
+        </p>
+      )}
       {basis === 'labor' && <p className="small warn-text">Labor-only: revenue minus crew labor. Materials are NOT taken off, so these percentages run high. Use it to spot jobs that ate crew time.</p>}
       {(['best', 'worst'] as const).map(k => (
         <section key={k} className="card">
@@ -171,7 +215,7 @@ function Ranked({ jobs }: { jobs: MarginJob[] }) {
   );
 }
 
-function Review({ jobs, costs, userId, onChange }: { jobs: MarginJob[]; costs: HandCost[]; userId: string; onChange: () => void }) {
+function Review({ jobs, costs, rates, userId, onChange }: { jobs: MarginJob[]; costs: HandCost[]; rates: MaterialRate[]; userId: string; onChange: () => void }) {
   const today = todayET();
   const months = useMemo(() => periodMonths('3m', today), [today]);
   const missing = useMemo(() => needsMaterials(jobs, months), [jobs, months]);
@@ -204,15 +248,16 @@ function Review({ jobs, costs, userId, onChange }: { jobs: MarginJob[]; costs: H
         })}
       </section>
       <section className="card">
-        <h3>Jobs missing materials, last 3 months ({missing.length})</h3>
-        <p className="small muted">Biggest first. Add the materials cost (supplier invoice, Home Depot receipt) and the job starts counting. Use "other" for an electrician, dumpster or commission.</p>
+        <h3>Jobs on estimated materials, last 3 months ({missing.length})</h3>
+        <p className="small muted">Biggest first. Add the real materials cost (supplier invoice, Home Depot receipt) and it replaces the estimate. Use "other" for an electrician, dumpster or commission.</p>
         {msg && <p className="warn small">{msg}</p>}
         {missing.slice(0, 60).map(j => (
           <div key={j.job_key} className="review-row">
             <div className="row-between" style={{ cursor: 'pointer' }} onClick={() => setOpen(open === j.job_key ? null : j.job_key)}>
               <div>
                 <strong>{j.customer_name || j.address || j.customer_id}</strong> · {$(j.revenue)}
-                <div className="small muted">{dayLabel(j.first_day)}–{dayLabel(j.last_day)} · {j.crews ?? ''} · labor {$(j.labor_cost)} · {j.work ?? j.job_type ?? ''}</div>
+                <div className="small muted">{dayLabel(j.first_day)}–{dayLabel(j.last_day)} · {j.crews ?? ''} · labor {$(j.labor_cost)}
+                  {j.materials_source === 'estimate' ? ` · materials est. ${$(j.material_cost)}` : ''} · {j.work ?? j.job_type ?? ''}</div>
               </div>
               <span>{open === j.job_key ? '▲' : 'Add cost'}</span>
             </div>
@@ -229,12 +274,47 @@ function Review({ jobs, costs, userId, onChange }: { jobs: MarginJob[]; costs: H
           </div>
         ))}
       </section>
+      <Rates rates={rates} onChange={onChange} />
       <section className="card">
         <h3>How materials are known</h3>
-        <p className="small">A job counts once its materials come from one of: an app proposal linked to the FieldRoutes job, a hand-added cost here, or work that uses no materials (removal, debris, discounts).
-          FieldRoutes invoices don't carry reliable quantities or line prices, so past jobs can't be costed from them. Counted jobs show which: {Object.values(MAT_SRC).join(', ')}.</p>
+        <p className="small">Best first: a hand-added cost here, an app proposal linked to the FieldRoutes job, work that uses no materials (removal, debris, discounts),
+          and otherwise an estimate: revenue × the % for the job's main work below. FieldRoutes invoices don't carry reliable quantities or line prices,
+          so past jobs can't be costed from them. Each job shows which: {Object.values(MAT_SRC).join(', ')}.</p>
         <p className="small muted">Margin: {$(jobs.filter(j => j.status === 'counted').reduce((a, j) => a + marginOf(j), 0))} across all counted jobs so far.</p>
       </section>
     </>
+  );
+}
+
+/** Admin-editable materials % by type of work. A change re-costs every estimated job at once. */
+function Rates({ rates, onChange }: { rates: MaterialRate[]; onChange: () => void }) {
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  const [msg, setMsg] = useState('');
+  const save = async (r: MaterialRate) => {
+    setMsg('');
+    try { await saveMaterialRate(r.family, Number(edit[r.family])); setEdit(e => { const x = { ...e }; delete x[r.family]; return x; }); onChange(); }
+    catch (e) { setMsg((e as Error).message); }
+  };
+  return (
+    <section className="card">
+      <h3>Estimated materials % by type of work</h3>
+      <p className="small muted">A job is costed by its main work (a crawl job with a few Sentricon stations counts as encapsulation). Set Dec 14 2026 from
+        Home Depot job history, supplier unit costs and QuickBooks Supplies and Materials, Aug–Nov 2026.</p>
+      {msg && <p className="warn small">{msg}</p>}
+      <table className="margin-table">
+        <tbody>
+          {rates.map(r => (
+            <tr key={r.family}>
+              <td>{r.label}</td>
+              <td className="num">
+                <input className="pct-input" inputMode="decimal" aria-label={`${r.label} %`} value={edit[r.family] ?? String(r.pct)}
+                  onChange={e => setEdit({ ...edit, [r.family]: e.target.value })} />%
+              </td>
+              <td>{edit[r.family] != null && edit[r.family] !== String(r.pct) && <button onClick={() => save(r)}>Save</button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
