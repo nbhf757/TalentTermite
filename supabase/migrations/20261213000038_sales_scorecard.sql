@@ -95,3 +95,9 @@ select cron.schedule('sales-nightly', '10 10 * * *', $$select public.sales_sync_
 -- Inspections with the customer's name, for the rep drill-down.
 create or replace view public.sales_inspection_list with (security_invoker = true) as
 select i.*, c.name as customer_name, c.city from public.sales_inspections i left join public.sched_customers c on c.customer_id = i.customer_id;
+
+-- Dec 14 2026 (Nathan): the office role (Lindsey) sees the Sales tab too. Applied live as migration sales_scorecard_office_read.
+alter policy sales_reps_read on public.sales_reps using (public.my_role() in ('admin','manager','office'));
+alter policy fr_employees_read on public.fr_employees using (public.my_role() in ('admin','manager','office'));
+alter policy sales_appts_read on public.sales_appts using (public.my_role() in ('admin','manager','office'));
+alter policy sales_subs_read on public.sales_subs using (public.my_role() in ('admin','manager','office'));
