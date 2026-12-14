@@ -482,3 +482,19 @@ table.score tr.active td { background: #eef5ff; }
 .did-lines .chip { text-align: left; }
 .chip.other { border-style: dashed; }
 input.note.needs { border-color: #e67e22; }
+/* Job detail sheet (Board, Nathan 2026-12-14) */
+.cal .blk, .job.click { cursor: pointer; } .cal .blk:hover { filter: brightness(.95); } .job.click:hover { background: #f9fafb; }
+.job-sheet { padding: 16px 18px 12px; }
+.job-sheet .js-title { margin: 0 0 4px; font-size: 20px; }
+.js-box { background: #f6f7f8; border-radius: 10px; padding: 10px 12px; margin: 12px 0; }
+.js-sec { margin: 12px 0; }
+.js-label { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+.js-notes { white-space: pre-wrap; font-size: 14px; line-height: 1.4; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 10px; }
+.js-lines { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+.js-lines td { border-bottom: 1px solid #eef0f2; padding: 5px 2px; } .js-lines .num { text-align: right; white-space: nowrap; width: 70px; }
+.js-total { border-top: 2px solid var(--line); margin-top: 4px; padding-top: 6px; }
+.js-visit { padding: 4px 0; border-bottom: 1px solid #eef0f2; } .js-visit.here { font-weight: 700; }
+.pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #dbeafe; color: #1e40af; } .pill.cb { background: #fce7f3; color: #9d174d; }
+/* New-version banner (Nathan 2026-12-14) */
+.update-banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 16px; background: #eef7e3; border-bottom: 1px solid var(--green); font-size: 14px; }
+.update-banner button { padding: 6px 14px; }
