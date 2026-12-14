@@ -59,8 +59,8 @@ export function monthPairs(g: Growth) {
 // Agent recruitment (Nathan 2026-12-14): agents brought in through a recruiter's first-time "special" WDI type
 // (TMR- Corry Special 1498, TMR- Artie Special 1496; public.wdi_recruiters maps type -> recruiter).
 export type RecruitAgent = { flag_id: string; agent: string; brokerage: string | null; first_special: string; specials: number;
-  wdis_since: number; regular_since: number; before_12: number; last_wdi: string };
-export type Recruiter = { recruiter: string; type_id: string; specials: number; agents: RecruitAgent[];
+  wdis_since: number; regular_since: number; before_12: number; last_wdi: string; revenue: number; jobs: number };
+export type Recruiter = { recruiter: string; type_id: string; specials: number; revenue: number; jobs: number; agents: RecruitAgent[];
   untagged: { day: string; customer_id: string; name: string | null; address: string | null; city: string | null }[] };
 export type Recruitment = { recruiters: Recruiter[]; flags_checked_through: string | null };
 
