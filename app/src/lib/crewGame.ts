@@ -19,6 +19,13 @@ export type Visit = {
   resched?: boolean;
   /** this is the job's last scheduled day (or a one-day job): items tick when FieldRoutes completes it */
   last_day?: boolean; start?: string; customer?: string; address?: string; cause?: string; check?: Check;
+  /** Callbacks are charged to the crew that did the original job (Nathan 2026-12-14). On that crew's board the callback
+   *  shows as its own row (id ends ':cb') with owed_from = the crew sent to fix it; read-only, never checked off. */
+  owed_from?: string;
+  /** callback this crew ran on another crew's work (costs this crew nothing) */
+  fix_for?: string;
+  /** the original job's date, and the office's note on the callback's cause */
+  orig_day?: string; cause_note?: string;
 };
 export type Rules = { met_pct: number; day_points?: number; callback_penalty: number; gps_min_minutes: number; checkoff_days_back: number; office_text?: string | null; ask_min_onsite_hours?: number;
   ontime_target?: string; ontime_grace?: number; ontime_points?: number };
@@ -105,7 +112,7 @@ export function crewDays(d: GameData, crew: string): Day[] {
     const finishedBooked = booked > 0 && net >= (booked * d.rules.met_pct) / 100;
     const state: DayState = day > d.today ? 'upcoming'
       : excuse ? 'excused'
-      : booked === 0 && penalty === 0 && net <= 0 ? 'off'
+      : booked === 0 && net <= 0 ? 'off' // a callback on old work landing on a day off doesn't break the streak
       : met ? 'met'
       : light && finishedBooked ? (asked && fullDay ? 'met' : day === d.today ? 'today' : 'light')
       : day === d.today ? 'today'
@@ -134,8 +141,9 @@ export function streaks(days: Day[]) {
 export function cleanStreak(days: Day[]) {
   let n = 0;
   for (const x of [...days].reverse()) {
-    if (x.state === 'upcoming' || x.state === 'off') continue;
-    if (x.penalty > 0) return { days: n, since: x.day };
+    if (x.state === 'upcoming') continue;
+    if (x.penalty > 0) return { days: n, since: x.day }; // also on a day off (a callback on old work run by another crew)
+    if (x.state === 'off') continue;
     n++;
   }
   return { days: n, since: null as string | null };
@@ -162,20 +170,33 @@ export function onTime(d: GameData, crew: string): OnTime[] {
 /** Days in a row at or before the target (most recent first). */
 export const onTimeStreak = (rows: OnTime[]) => { let n = 0; for (const r of [...rows].reverse()) { if (r.score > 0) n++; else break; } return n; };
 
-export type Board = { crew: string; points: number; goal: number; pct: number; lastWeek: number; streak: number; callbacks: number; onTime: number };
+/** prev = the same crew's points in the previous week (or month, for the month board). */
+export type Board = { crew: string; points: number; goal: number; pct: number; prev: number; streak: number; callbacks: number; onTime: number };
 
-/** Weekly leaderboard: points this week (net of callbacks), % of the week's goal so far, streak, callbacks this month. */
-export function leaderboard(d: GameData, week = weekStart(d.today)): Board[] {
-  const end = addDays(week, 6), prev = addDays(week, -7), month = d.today.slice(0, 7);
+/** Crews ranked by points so far in a period, net of callbacks (each crew's points scale to its own goal, so it's fair). */
+function board(d: GameData, from: string, to: string, prevFrom: string, prevTo: string): Board[] {
+  const month = d.today.slice(0, 7);
   return d.crews.map(crew => {
     const days = crewDays(d, crew);
-    const wk = days.filter(x => x.day >= week && x.day <= end && x.day <= d.today);
-    const points = wk.reduce((a, x) => a + x.net, 0), goal = wk.reduce((a, x) => a + x.goal, 0);
-    const lastWeek = days.filter(x => x.day >= prev && x.day < week && x.day <= d.today).reduce((a, x) => a + x.net, 0);
-    const onTimeWk = onTime(d, crew).filter(o => o.day >= week && o.day <= end).reduce((a, o) => a + o.score, 0);
-    return { crew, points, goal, pct: goal ? points / goal : 0, lastWeek, streak: streaks(days).current, onTime: onTimeWk,
+    const inP = days.filter(x => x.day >= from && x.day <= to && x.day <= d.today);
+    const points = inP.reduce((a, x) => a + x.net, 0), goal = inP.reduce((a, x) => a + x.goal, 0);
+    const prev = days.filter(x => x.day >= prevFrom && x.day <= prevTo && x.day <= d.today).reduce((a, x) => a + x.net, 0);
+    const onTimeP = onTime(d, crew).filter(o => o.day >= from && o.day <= to).reduce((a, o) => a + o.score, 0);
+    return { crew, points, goal, pct: goal ? points / goal : 0, prev, streak: streaks(days).current, onTime: onTimeP,
       callbacks: days.filter(x => x.day.startsWith(month)).reduce((a, x) => a + x.callbacks, 0) };
-  }).sort((a, b) => b.points - a.points || b.lastWeek - a.lastWeek);
+  }).sort((a, b) => b.points - a.points || b.prev - a.prev);
+}
+
+/** This week's leaderboard (Mon-Sun); prev = last week. */
+export function leaderboard(d: GameData, week = weekStart(d.today)): Board[] {
+  return board(d, week, addDays(week, 6), addDays(week, -7), addDays(week, -1));
+}
+
+/** This month's leaderboard (Nathan 2026-12-14: week and month); prev = last month. */
+export function monthBoard(d: GameData, month = d.today.slice(0, 7)): Board[] {
+  const first = `${month}-01`;
+  const lastFirst = addDays(first, -1).slice(0, 7) + '-01';
+  return board(d, first, addDays(addDays(first, 32).slice(0, 7) + '-01', -1), lastFirst, addDays(first, -1));
 }
 
 /** Callbacks this month: how many cost points, the points lost, and the crew hours they took (GPS). */
@@ -185,6 +206,14 @@ export function callbackCost(days: Day[], month: string) {
   const lost = days.filter(x => x.day.startsWith(month)).reduce((a, x) => a + x.penalty, 0);
   const minutes = cbs.reduce((a, v) => a + (v.gps ?? 0), 0);
   return { visits: cbs.length, charged, lost, hours: Math.round(minutes / 6) / 10 };
+}
+
+/** This month's callbacks for the crew page's tappable list: the crew's own callbacks (theirs or fixing another crew's
+ *  work) and callbacks on their earlier work that another crew ran. Newest first. */
+export function callbackList(days: Day[], month: string, today: string, rules: Rules) {
+  return days.filter(x => x.day.startsWith(month) && x.state !== 'upcoming')
+    .flatMap(x => x.visits.filter(v => v.reservice && (v.status === 1 || v.status === 0)).map(v => ({ v, lost: credit(v, today, rules).penalty })))
+    .sort((a, b) => b.v.day.localeCompare(a.v.day));
 }
 
 export type Badge = { key: string; icon: string; name: string; how: string; earned: boolean };
