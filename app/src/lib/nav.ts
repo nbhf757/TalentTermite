@@ -1,18 +1,18 @@
 // The app's main tabs and who sees each (Nathan 2026-12-10, layout borrowed from Heartwood Stringline).
+// Jobs and Close out tabs removed (Nathan 2026-12-14): Board covers sold jobs and close-out lives in FieldRoutes.
 // On a phone the tabs are a bar at the bottom; past five, the rest go under More.
 
-export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'jobs' | 'closeout' | 'wdis' | 'margin' | 'prices' | 'owners' | 'crew';
+export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'wdis' | 'margin' | 'prices' | 'owners' | 'crew';
 export type Tab = { view: View; label: string; icon: string };
 
 const ALL: (Tab & { roles: string[] })[] = [
   { view: 'schedule', label: 'Schedule', icon: '📅', roles: ['admin', 'manager', 'office', 'rep'] },
   { view: 'proposal', label: 'Proposal', icon: '📝', roles: ['admin', 'manager', 'office', 'rep'] },
-  { view: 'open', label: 'Open', icon: '📂', roles: ['admin', 'manager', 'office', 'rep'] },
+  // Office, managers and admins find open proposals under Sales (Nathan 2026-12-14); reps keep their own Open tab.
+  { view: 'open', label: 'Open', icon: '📂', roles: ['rep'] },
   { view: 'board', label: 'Board', icon: '📊', roles: ['admin', 'manager', 'office'] },
   { view: 'crew', label: 'Crews', icon: '🎯', roles: ['admin', 'manager', 'office', 'crew'] },
   { view: 'sales', label: 'Sales', icon: '🏆', roles: ['admin', 'manager', 'office'] },
-  { view: 'jobs', label: 'Jobs', icon: '🔨', roles: ['admin', 'manager', 'office'] },
-  { view: 'closeout', label: 'Close out', icon: '✅', roles: ['admin', 'manager', 'office'] },
   { view: 'wdis', label: 'WDIs', icon: '🐜', roles: ['admin', 'manager', 'office'] },
   { view: 'margin', label: 'Margin', icon: '💰', roles: ['admin'] },
   { view: 'prices', label: 'Prices', icon: '💲', roles: ['admin'] },
@@ -38,6 +38,9 @@ export function tabsFor(role: string, extra: Extra = {}): Tab[] {
   if (priceEditor && !tabs.some(t => t.view === 'prices')) tabs = [...tabs, PRICES];
   return owner ? [...tabs, OWNERS] : tabs;
 }
+
+/** Prices (the price book) and Educational material open from buttons in the top right, not the tab bar (Nathan 2026-12-14). */
+export const barTabs = (tabs: Tab[]) => tabs.filter(t => t.view !== 'prices');
 
 /** Phone bottom bar: up to 5 tabs; with more, the first 4 plus More (the rest). */
 export function splitForPhone(tabs: Tab[]): { bar: Tab[]; more: Tab[] } {

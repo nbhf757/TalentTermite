@@ -8,7 +8,7 @@ const $ = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency
 const short = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' }) : '');
 
 /** Production board (Heartwood-style): every sold job in a colored stage section with count and $ total. Read-only. */
-export default function PipelineView({ initial }: { initial?: { jobs: Job[]; appts: Appt[]; today: string } }) {
+export default function PipelineView({ initial, onMaterials }: { initial?: { jobs: Job[]; appts: Appt[]; today: string }; onMaterials?: () => void }) {
   const today = initial?.today ?? todayET();
   const [data, setData] = useState<{ jobs: Job[]; appts: Appt[] } | null>(initial ?? null);
   const [err, setErr] = useState('');
@@ -33,6 +33,7 @@ export default function PipelineView({ initial }: { initial?: { jobs: Job[]; app
         <Tile label="Done, not paid" value={$(k.unpaid.total)} sub={`${k.unpaid.count} jobs${k.unpaid.over30 ? ` · ${k.unpaid.over30} over 30 days` : ''}`} tone={k.unpaid.over30 ? 'amber' : ''} />
         <Tile label="Callbacks booked" value={String(k.callbacks.count)} sub="crew return visits" tone={k.callbacks.count ? 'pink' : ''} />
       </div>
+      {onMaterials && <button className="chip big" style={{ margin: '0 0 10px' }} onClick={onMaterials}>📦 Materials for scheduled work</button>}
 
       {groups.map(g => (
         <section key={g.stage} className="stage" style={{ borderLeftColor: STAGE_INFO[g.stage].color }}>

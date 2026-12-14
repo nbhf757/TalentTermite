@@ -12,7 +12,7 @@ const STAFF: Role[] = ['admin', 'manager', 'office', 'rep'];
 
 export const HELP: HelpSection[] = [
   { title: 'Getting started', roles: STAFF, topics: [
-    { title: 'The tabs', text: 'Schedule lists your FieldRoutes appointments. Proposal is the proposal you are working on (Customer, Drawing, Inspection, Work, Proposal). Open lists saved proposals that are not signed yet. The office also has Jobs, Close out and WDIs, and admins have Prices. On a phone the tabs are a bar at the bottom of the screen; on a computer they sit under the header.' },
+    { title: 'The tabs', text: 'Schedule lists your FieldRoutes appointments. Proposal is the proposal you are working on (Customer, Drawing, Inspection, Work, Proposal). Reps also have Open, their saved proposals that are not signed yet. The office has Board, Crews, Sales (with Open proposals inside it) and WDIs, and admins have Margin and Prices. On a phone the tabs are a bar at the bottom of the screen; on a computer they sit under the header.' },
     { title: 'Next and Back', text: 'On each step of a proposal, Next and Back stay at the bottom of the screen, so you never scroll to find them. You can also tap a step at the top to jump to it. You cannot go past the Drawing until every crawl space has its door marked.' },
     { title: 'Starting over', text: '+ New at the top clears the proposal on this device and starts a fresh one. If the current one was not saved to the office, the app asks first.' },
     { title: 'No signal', text: 'The app keeps working with no signal once you have signed in. Prices and your schedule are kept on the device. A signed proposal waits on the phone and sends itself when signal comes back. Searching FieldRoutes needs signal.' },
@@ -45,8 +45,8 @@ export const HELP: HelpSection[] = [
     { title: 'Correct and re-issue', roles: OFFICE, text: 'WDIs lists saved WDI reports. Correct and re-issue reopens one, and sending it again marks the PDFs Revised.' },
   ]},
   { title: 'Office', roles: OFFICE, topics: [
-    { title: 'Jobs', text: 'Sold and open proposals from the last 6 months. Enter the FieldRoutes ticket number on each sold job. Admins also see estimated cost and margin, and jobs that need a look.' },
-    { title: 'Close out', text: 'When a crew finishes a job, fill in days on site, hours, materials used and any extra work. Crew leads with their own login see only this screen.' },
+    { title: 'Materials', text: 'Board > Materials lists what scheduled jobs need, by the day each job starts, or added up for the week (Week totals). Tap a job, or any job on the Calendar or Pipeline, to see its own materials. Numbers come from the price book recipes. Vapor barrier, insulation and drain work that FieldRoutes books as quantity 1 shows under Measure first, and items with no recipe show under No materials set up (add them in Prices > Materials).' },
+    { title: 'Open proposals', text: 'Office, managers and admins find every open proposal under Sales > Open proposals: the app\'s own first, then SmarterLaunch and ArcSite (copied daily from the office computer, read-only). Reps keep their own Open tab.' },
     { title: 'Prices', roles: ['admin'], text: 'Prices edits the price book, material costs and the educational material attached to proposals. Changes reach phones the next time they sign in with signal.' },
   ]},
   { title: 'Crews and points', roles: ['admin', 'manager', 'office', 'crew'], topics: [
@@ -61,6 +61,10 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-14-tabs2', date: 'Dec 14, 2026', title: 'Materials on the Board', roles: ['admin', 'manager', 'office'],
+    text: 'New Board > Materials: what scheduled jobs need, by day or added up for the week, with a crew filter. Tapping a job on the Calendar or Pipeline now shows its materials too. Work FieldRoutes has no size for is listed under Measure first.' },
+  { id: '2026-12-14-tabs1', date: 'Dec 14, 2026', title: 'Fewer tabs', roles: ['admin', 'manager', 'office'],
+    text: 'Jobs and Close out are gone: sold jobs are on the Board, and close-out happens in FieldRoutes. Open proposals moved under Sales (Sales > Open proposals), including SmarterLaunch and ArcSite ones. Reps still have their own Open tab.' },
   { id: '2026-12-14-drafts', date: 'Dec 14, 2026', title: 'Save draft and damaged lumber', roles: STAFF,
     text: 'New Save draft button at the bottom of every proposal step: keep a proposal at any point (drawing done, no inspection yet) and finish it later from Open > Drafts. Nothing is sent to the customer. On the Drawing, tap ✏️ Marks for damaged lumber (a red dashed line along the bad joist, beam or sill), damage, rot, joists, beams, notes and text.' },
   { id: '2026-12-14-crew', date: 'Dec 14, 2026', title: 'Crew points and streaks', roles: ['admin', 'manager', 'office', 'crew'],

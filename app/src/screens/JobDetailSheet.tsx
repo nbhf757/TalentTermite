@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { loadJobDetail, type JobDetail } from '../lib/jobDetail';
+import { loadJobMaterials, type JobMats } from '../lib/boardMaterials';
+import JobMaterialsBlock from '../components/JobMaterialsBlock';
 
 const $ = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
@@ -31,6 +33,13 @@ export default function JobDetailSheet({ appointmentId, subscriptionId, onClose,
 
 function Body({ d }: { d: JobDetail }) {
   const c = d.customer;
+  // Materials for this job (Nathan 2026-12-14), same numbers as Board > Materials.
+  const [mats, setMats] = useState<JobMats | null | undefined>(undefined);
+  useEffect(() => {
+    const ids = [d.appointment_id, ...d.visits.map(v => v.appointment_id)];
+    const days = [d.day, ...d.visits.map(v => v.day)];
+    loadJobMaterials(ids, days).then(setMats).catch(() => setMats(null));
+  }, [d]);
   const map = [c.address, c.city, 'VA'].filter(Boolean).join(', ');
   return (
     <>
@@ -71,6 +80,8 @@ function Body({ d }: { d: JobDetail }) {
           {d.invoice && <div className="row-between small"><span>Invoiced {$(d.invoice.total)}</span><span className={d.invoice.balance > 0.5 ? 'warn-text' : 'ok-text'}>{d.invoice.balance > 0.5 ? `${$(d.invoice.balance)} still owed` : 'Paid'}</span></div>}
         </div>
       )}
+
+      <JobMaterialsBlock j={mats} />
 
       {d.visits.length > 1 && (
         <div className="js-sec">

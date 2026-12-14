@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   NOT_CONNECTED, PERIODS, isOpen, loadAllTimeSold, loadScorecard, periodRange, scoreReps, teamRow,
   type PeriodKey, type RepScore,
@@ -13,18 +13,29 @@ const monthLabel = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateStri
 const TEAM: Record<string, string> = { homeowner: 'Homeowner sales', foundation: 'Foundation', wdi: 'WDI inspectors' };
 
 /** Sales rep scorecard (Nathan 2026-12-13): one row per rep for John's weekly coaching. Read-only copy of FieldRoutes. */
-export default function SalesScreen({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<'period' | 'all'>('period');
+/** Open proposals sit here too for office, managers and admins (Nathan 2026-12-14); reps keep their own Open tab. */
+export default function SalesScreen({ onClose, openList }: { onClose: () => void; openList?: ReactNode }) {
+  const [tab, setTabRaw] = useState<'period' | 'all' | 'open'>(() => (sessionStorage.getItem('talent_sales_tab') as 'period' | 'all' | 'open' | null) ?? 'period');
+  const setTab = (t: 'period' | 'all' | 'open') => { setTabRaw(t); sessionStorage.setItem('talent_sales_tab', t); };
+  if (tab === 'open' && openList) return (
+    <>
+      <div className="screen" style={{ paddingBottom: 0 }}>
+        <div className="row-between">
+          <h2>Sales</h2>
+          <button onClick={onClose}>Back</button>
+        </div>
+        <SalesChips tab={tab} setTab={setTab} hasOpen />
+      </div>
+      {openList}
+    </>
+  );
   return (
     <div className="screen">
       <div className="row-between">
-        <h2>Sales reps</h2>
+        <h2>Sales</h2>
         <button onClick={onClose}>Back</button>
       </div>
-      <div className="chips">
-        <button className={tab === 'period' ? 'primary' : ''} onClick={() => setTab('period')}>Scorecard</button>
-        <button className={tab === 'all' ? 'primary' : ''} onClick={() => setTab('all')}>Sold by month</button>
-      </div>
+      <SalesChips tab={tab} setTab={setTab} hasOpen={!!openList} />
       {tab === 'period' ? <Scorecard /> : <AllTime />}
       <section className="card">
         <strong>Not on this page yet</strong>
@@ -32,6 +43,16 @@ export default function SalesScreen({ onClose }: { onClose: () => void }) {
           {NOT_CONNECTED.map(n => <li key={n.col}><strong>{n.col}:</strong> {n.why}</li>)}
         </ul>
       </section>
+    </div>
+  );
+}
+
+function SalesChips({ tab, setTab, hasOpen }: { tab: string; setTab: (t: 'period' | 'all' | 'open') => void; hasOpen: boolean }) {
+  return (
+    <div className="chips">
+      <button className={tab === 'period' ? 'primary' : ''} onClick={() => setTab('period')}>Scorecard</button>
+      <button className={tab === 'all' ? 'primary' : ''} onClick={() => setTab('all')}>Sold by month</button>
+      {hasOpen && <button className={tab === 'open' ? 'primary' : ''} onClick={() => setTab('open')}>Open proposals</button>}
     </div>
   );
 }

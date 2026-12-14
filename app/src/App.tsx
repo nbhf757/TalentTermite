@@ -15,11 +15,10 @@ import { supabase } from './lib/supabase';
 import SignIn, { ALLOWED_DOMAIN, isAllowedEmail, useSession } from './components/SignIn';
 import { buildSubmission, submitProposal } from './lib/submit';
 import PriceEditor from './screens/PriceEditor';
+import OutsideProposals from './components/OutsideProposals';
 import OpenProposals from './screens/OpenProposals';
 import MaterialsEditor from './screens/MaterialsEditor';
 import EducationEditor from './screens/EducationEditor';
-import JobsScreen from './screens/JobsScreen';
-import CloseoutScreen from './screens/CloseoutScreen';
 import type { OpenRow } from './lib/openProposals';
 import { emptyWdi, wdiSteps, type Wdi } from './lib/wdi';
 import { buildWdiSubmission, reviseDraft, submitWdi, type SavedWdi } from './lib/wdiSubmit';
@@ -39,7 +38,7 @@ import MonthStrip from './components/MonthStrip';
 import SearchPanel from './components/SearchPanel';
 import HelpPanel from './components/HelpPanel';
 import WhatsNew from './components/WhatsNew';
-import { splitForPhone, startView, tabsFor, type View } from './lib/nav';
+import { barTabs, splitForPhone, startView, tabsFor, type View } from './lib/nav';
 import type { Appointment } from './lib/schedule';
 import UpdateBanner from './components/UpdateBanner';
 import './App.css';
@@ -291,13 +290,16 @@ export default function App() {
 
   // Which screen the rep is on and which proposal, sent with each feedback note.
   const v: View = view ?? 'proposal';
-  const fbScreen = v === 'crew' ? 'Crews' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'closeout' ? 'Close-out' : v === 'jobs' ? 'Jobs' : v === 'open' ? 'Open proposals'
+  const fbScreen = v === 'crew' ? 'Crews' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
     : v === 'schedule' ? 'Schedule' : v === 'owners' ? 'Owners' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const tabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor });
+  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor });
+  const tabs = barTabs(allTabs);
   const phone = splitForPhone(tabs);
+  const canPrices = allTabs.some(t => t.view === 'prices');
+  const openEducation = () => { setView('prices'); setSub('education'); };
   const back = () => setView(role === 'rep' ? 'schedule' : 'proposal');
   const si = steps.indexOf(shownStep);
   const signOut = () => supabase!.auth.signOut();
@@ -309,6 +311,8 @@ export default function App() {
         <span className="top-actions">
           <button className="top-btn" onClick={() => setPanel({ kind: 'search' })} title="Search proposals, WDIs, customers and Help (Ctrl+K)" aria-label="Search">🔍<span className="wide-only"> Search</span></button>
           <button className="top-btn" onClick={() => setPanel({ kind: 'help' })} aria-label="Help">?<span className="wide-only"> Help</span></button>
+          {canPrices && <button className={`top-btn${v === 'prices' && sub !== 'education' ? ' on' : ''}`} onClick={() => setView('prices')} title="Price book" aria-label="Price book">💲<span className="wide-only"> Price book</span></button>}
+          {isAdmin && <button className={`top-btn${v === 'prices' && sub === 'education' ? ' on' : ''}`} onClick={openEducation} title="Educational material attached to proposals" aria-label="Educational material">📚<span className="wide-only"> Education</span></button>}
           <button className="top-btn" onClick={startNew}>+ New</button>
           <button className="top-btn wide-only" title={session.user.email} onClick={signOut}>Sign out</button>
         </span>
@@ -335,13 +339,12 @@ export default function App() {
       )}
       {v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
       : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
-      : v === 'closeout' ? <main><CloseoutScreen onClose={back} /></main>
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
       : v === 'crew' ? <main><CrewGameScreen canPickCrew={['admin', 'manager', 'office'].includes(role)} /></main>
-      : v === 'sales' ? <main><SalesScreen onClose={back} /></main>
+      : v === 'sales' ? <main><SalesScreen onClose={back}
+          openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} /><OutsideProposals /></>} /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
-      : v === 'jobs' ? <main><JobsScreen onClose={back} /></main>
       : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} onClose={back} /></main>
       : v === 'prices' && sub === 'materials' ? <main><MaterialsEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' && sub === 'education' ? <main><EducationEditor onClose={() => setSub(null)} /></main>
