@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BLOCK_REASONS, OTHER, didChoices, onTime, onTimeStreak, weekStart, smsLink, askForWork, needsDetail, badges, callbackCost, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
-  type CheckResult, type Day, type GameData, type Visit,
+  BLOCK_REASONS, OTHER, didChoices, onTime, onTimeStreak, weekStart, smsLink, askForWork, needsDetail, badges, callbackCost, callbackList, monthBoard, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
+  type CheckResult, type Day, type GameData, type Rules, type Visit,
 } from '../lib/crewGame';
 
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
@@ -29,6 +29,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
   const [crew, setCrew] = useState<string | undefined>(preview?.crew);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const [period, setPeriod] = useState<'week' | 'month'>('week'); // leaderboard (Nathan 2026-12-14: week and month)
   const load = useCallback((c?: string) => {
     if (preview) return;
     setErr('');
@@ -66,7 +67,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
       upcoming: days.filter(x => x.day > data.today).slice(0, 10),
       recent: days.filter(x => x.day < data.today).slice(-15),
       openAsks: (data.asks ?? []).filter(a => a.day >= data.today).sort((a, b) => a.day.localeCompare(b.day)),
-      board: leaderboard(data), badges: badges(data, crew), ontime: onTime(data, crew), cb: callbackCost(days, data.today.slice(0, 7)),
+      board: leaderboard(data), mboard: monthBoard(data), badges: badges(data, crew), ontime: onTime(data, crew), cb: callbackCost(days, data.today.slice(0, 7)), cbList: callbackList(days, data.today.slice(0, 7), data.today, data.rules),
       month: days.filter(x => x.day.startsWith(data.today.slice(0, 7)) && x.day <= data.today).reduce((a, x) => a + x.net, 0),
     };
   }, [data, crew]);
@@ -135,10 +136,14 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
         </div>
       </section>
 
-      <h3>Where you stand this week</h3>
+      <div className="row-between stand-title"><h3>Where you stand this {period}</h3>
+        <span className="row" style={{ gap: 6 }}>
+          {(['week', 'month'] as const).map(p => <button key={p} className={`chip${period === p ? ' on' : ''}`} onClick={() => setPeriod(p)}>{p === 'week' ? 'Week' : 'Month'}</button>)}
+        </span></div>
       <section className="card standings">
         {(() => {
-          const i = view.board.findIndex(b => b.crew === crew), me = view.board[i], ahead = view.board[i - 1], behind = view.board[i + 1];
+          const board = period === 'week' ? view.board : view.mboard;
+          const i = board.findIndex(b => b.crew === crew), me = board[i], ahead = board[i - 1], behind = board[i + 1];
           if (!me) return null;
           const place = ['1st', '2nd', '3rd', '4th', '5th'][i] ?? `#${i + 1}`;
           return <div className="stand-head">
@@ -148,14 +153,14 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
           </div>;
         })()}
         <table className="game-board">
-          <thead><tr><th></th><th>Crew</th><th>Points</th><th title="Days in a row at goal">🔥</th><th title="On-time score this week">⏰</th><th title="Callbacks this month">CB</th></tr></thead>
-          <tbody>{view.board.map((b, i) => (
+          <thead><tr><th></th><th>Crew</th><th>Points</th><th title="Days in a row at goal">🔥</th><th title={`On-time score this ${period}`}>⏰</th><th title="Callbacks this month">CB</th></tr></thead>
+          <tbody>{(period === 'week' ? view.board : view.mboard).map((b, i) => (
             <tr key={b.crew} className={b.crew === crew ? 'me' : ''}>
               <td>{i + 1}</td><td>{i === 0 && b.points > 0 ? '🏆 ' : ''}{b.crew}</td><td>{b.points}{b.goal ? <span className="small muted"> · {Math.round(b.pct * 100)}%</span> : ''}</td><td>{b.streak}</td><td>{signed(b.onTime)}</td><td>{b.callbacks}</td>
             </tr>))}
           </tbody>
         </table>
-        <p className="small muted">Points this week, net of callbacks; % is of the week's goal so far. Every crew's points are scaled to its own daily goal, so it's a fair race. Last week's winner: {(w => w && w.lastWeek > 0 ? `${w.crew} (${w.lastWeek} pts)` : 'none yet')([...view.board].sort((a, b) => b.lastWeek - a.lastWeek)[0])}.</p>
+        <p className="small muted">Points this {period}, net of callbacks; % is of the {period}'s goal so far. Every crew's points are scaled to its own daily goal, so it's a fair race. Last {period}'s winner: {(w => w && w.prev > 0 ? `${w.crew} (${w.prev} pts)` : 'none yet')([...(period === 'week' ? view.board : view.mboard)].sort((a, b) => b.prev - a.prev)[0])}.</p>
       </section>
 
       {today && today.visits.length > 0 && <>
@@ -211,14 +216,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
       </section>
 
       <h3>Callbacks this month</h3>
-      <section className={`card ${view.cb.charged ? 'cb-card' : ''}`}>
-        {view.cb.visits === 0 ? <p>🧹 No callbacks this month. Keep it that way.</p> : <>
-          <p><b>{view.cb.visits}</b> callback visit{view.cb.visits === 1 ? '' : 's'}{view.cb.hours ? `, ${view.cb.hours} crew hours on site` : ''}.
-            {view.cb.charged > 0 && <> <b className="cb-text">{view.cb.charged} counted against you: −{view.cb.lost} pts</b> (about {Math.round(view.cb.lost / 10) / 10} of a crew day).</>}</p>
-          <p className="small muted">A callback earns 0 points and takes a slot you could have filled with paid work. Workmanship callbacks cost {rules.callback_penalty} pts.
-            The office tags each callback's cause; weather, equipment and customer causes don't count against you.</p>
-        </>}
-      </section>
+      <CallbacksCard cb={view.cb} list={view.cbList} rules={rules} />
 
       <h3>Badges</h3>
       <section className="game-badges">
@@ -255,14 +253,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
       </section>
 
       <h3>Callbacks this month</h3>
-      <section className={`card ${view.cb.charged ? 'cb-card' : ''}`}>
-        {view.cb.visits === 0 ? <p>🧹 No callbacks this month. Keep it that way.</p> : <>
-          <p><b>{view.cb.visits}</b> callback visit{view.cb.visits === 1 ? '' : 's'}{view.cb.hours ? `, ${view.cb.hours} crew hours on site` : ''}.
-            {view.cb.charged > 0 && <> <b className="cb-text">{view.cb.charged} counted against you: −{view.cb.lost} pts</b> (about {Math.round(view.cb.lost / 10) / 10} of a crew day).</>}</p>
-          <p className="small muted">A callback earns 0 points and takes a slot you could have filled with paid work. Workmanship callbacks cost {rules.callback_penalty} pts.
-            The office tags each callback's cause; weather, equipment and customer causes don't count against you.</p>
-        </>}
-      </section>
+      <CallbacksCard cb={view.cb} list={view.cbList} rules={rules} />
 
       <h3>Badges</h3>
       <section className="game-badges">
@@ -278,7 +269,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
       <details className="card game-how">
         <summary><b>How points work</b></summary>
         <ul className="small">
-          <li>Every job on your schedule is worth points. Your daily goal is 100 points. It grows with the company's goal each month, so 100 points takes a bit more work in a busy month. Multi-day jobs are split across their days.</li>
+          <li>Every job on your schedule is worth points. Your daily goal is 100 points, set for your crew by the office. Multi-day jobs are split across their days.</li>
           <li>Booked is everything on your schedule. Some days you're booked for more than 100: hit 100 to keep your streak, and the rest is bonus for the leaderboard.</li>
           <li>Light day (under 100 booked)? Tap 🙋 Ask for more work. It texts the office. If you asked, finish everything booked (including new work) and GPS shows {rules.ask_min_onsite_hours ?? 5}+ hours on site, the day counts. Asking and not finishing the new work is a miss. If you didn't ask, it doesn't break your streak, but it doesn't add to it either.</li>
           <li>Complete the job in FieldRoutes like always and write what you did in the notes: the points, the job's items and your notes show up here on their own. If FieldRoutes isn't updated, GPS showing the truck there {rules.gps_min_minutes}+ minutes still counts it.</li>
@@ -286,7 +277,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview }: { canPi
           <li>A job rescheduled in FieldRoutes comes out of that day's goal.</li>
           <li>⏰ On time: be on site at your first job by {fmtClock(rules.ontime_target ?? '08:30')} for +{rules.ontime_points ?? 10}. Up to {rules.ontime_grace ?? 15} minutes late is 0; later is −{rules.ontime_points ?? 10}. It's scored by the truck's GPS and kept separate from points.</li>
           <li>Hit {rules.met_pct}% of the goal to keep your streak. Days with no crew work, rain days and days the office excuses don't break it.</li>
-          <li>Workmanship callbacks cost {rules.callback_penalty} points on the day you go back.</li>
+          <li>A workmanship callback costs the crew that did the original job {rules.callback_penalty} points, on the day someone goes back to fix it, however long ago the job was. Fixing another crew's work costs you nothing. Tap Callbacks to see each one and why.</li>
         </ul>
       </details>
     </div>
@@ -309,6 +300,53 @@ function Ring({ pct, met }: { pct: number; met: boolean }) {
   );
 }
 
+/** Whose callback this is, in plain words (callbacks are charged to the crew that did the original job, Nathan 2026-12-14). */
+function cbWho(v: Visit): string {
+  const orig = v.orig_day ? ` (original job ${fmtDay(v.orig_day)})` : '';
+  if (v.owed_from) return `On your earlier work${orig}. ${v.owed_from} was sent to fix it${v.charged ? '' : '; not counted against you'}.`;
+  if (v.fix_for) return `Fixing ${v.fix_for}'s earlier work${orig}. Not counted against you.`;
+  return v.charged ? `Your earlier work${orig}.` : `Not counted against you${orig}.`;
+}
+
+/** Callbacks this month, tappable (Nathan 2026-12-14): each one with where, when, the original job, why, and points lost. */
+function CallbacksCard({ cb, list, rules }: {
+  cb: { visits: number; charged: number; lost: number; hours: number };
+  list: { v: Visit; lost: number }[]; rules: Rules;
+}) {
+  return (
+    <section className={`card ${cb.charged ? 'cb-card' : ''}`}>
+      {list.length === 0 ? <p>🧹 No callbacks this month. Keep it that way.</p> : (
+        <details className="cb-list">
+          <summary>
+            <b>{list.length}</b> callback{list.length === 1 ? '' : 's'}{cb.hours ? `, ${cb.hours} crew hours on site` : ''}.
+            {cb.charged > 0 && <> <b className="cb-text">{cb.charged} counted against you: −{cb.lost} pts</b> (about {Math.round(cb.lost / 10) / 10} of a crew day).</>}
+            <span className="small muted"> Tap to see each one.</span>
+          </summary>
+          {list.map(({ v, lost }) => (
+            <div key={v.id} className={`cb-item${lost ? ' charged' : ''}`}>
+              <div className="row-between"><b>{fmtDay(v.day)} · {v.customer}</b>
+                <b className={lost ? 'cb-text' : 'muted'}>{lost ? `−${lost} pts` : 'not counted'}</b></div>
+              {v.address && <div className="small">{v.address}</div>}
+              <div className="small">{cbWho(v)}</div>
+              <div className="small"><b>Why:</b> {v.cause ?? v.type ?? 'Callback'}{v.cause_note ? ` · ${v.cause_note}` : ''}</div>
+              {v.notes && <div className="small fr-notes">{v.notes}</div>}
+            </div>
+          ))}
+        </details>
+      )}
+      <details className="small cb-what">
+        <summary>What counts as a callback?</summary>
+        <p>A callback is going back to a job your crew already finished, at no charge, because something wasn't right or wasn't finished.
+          For example: vapor barrier pulled loose, a dehumidifier not draining, a missed area, debris left behind, or a customer complaint about the work.</p>
+        <p>It's charged to the crew that did the original job, no matter how long ago, not the crew sent to fix it. Each one costs {rules.callback_penalty} pts
+          (FieldRoutes "Reservice - Service Quality Assurance", or the office tags it Workmanship).</p>
+        <p>Not yours: storm or ground water, damage by the customer or another trade, a planned follow-up or warranty check
+          ("Reservice - External Factors"). Those cost nothing.</p>
+      </details>
+    </section>
+  );
+}
+
 function VisitCard({ v, d, open, onOpen, onSave }: {
   v: Visit; d: GameData; open: boolean; onOpen: () => void;
   onSave: (v: Visit, r: CheckResult | null, did?: string[], reason?: string, note?: string) => void;
@@ -325,9 +363,10 @@ function VisitCard({ v, d, open, onOpen, onSave }: {
   );
   if (v.reservice) return (
     <section className={`card visit ${v.charged ? 'callback' : 'callback-free'}`}>
-      <div className="row-between"><b>{fmtTime(v.start)} {v.customer}</b><b className={v.charged ? 'cb-text' : 'muted'}>{c.penalty ? `−${c.penalty}` : v.charged ? `−${d.rules.callback_penalty} if it happens` : '0 pts'}</b></div>
+      <div className="row-between"><b>{v.owed_from ? '' : `${fmtTime(v.start)} `}{v.customer}</b><b className={v.charged ? 'cb-text' : 'muted'}>{c.penalty ? `−${c.penalty}` : v.charged ? `−${d.rules.callback_penalty} if it happens` : '0 pts'}</b></div>
       <div className="small">{v.address}</div>
-      <div className="small">🔁 Callback · {v.type}{v.cause ? ` · cause: ${v.cause}` : ''}{!v.charged ? ' · not counted against you' : ''}</div>
+      <div className="small">🔁 Callback · {v.type}{v.cause ? ` · cause: ${v.cause}` : ''}</div>
+      <div className="small">{cbWho(v)}</div>
     </section>
   );
   const did = v.check?.did ?? (fr && v.last_day ? v.lines ?? [] : []);

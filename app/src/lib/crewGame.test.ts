@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badges, callbackCost, didChoices, onTime, onTimeStreak, smsLink, needsDetail, canCheck, cleanStreak, credit, crewDays, leaderboard, streaks, weekStart, type GameData, type Visit } from './crewGame';
+import { badges, callbackCost, callbackList, monthBoard, didChoices, onTime, onTimeStreak, smsLink, needsDetail, canCheck, cleanStreak, credit, crewDays, leaderboard, streaks, weekStart, type GameData, type Visit } from './crewGame';
 
 const rules = { met_pct: 90, callback_penalty: 25, gps_min_minutes: 45, checkoff_days_back: 3 };
 const v = (p: Partial<Visit>): Visit => ({ id: Math.random().toString(36), day: '2026-12-14', crew: 'Sonic', status: 1, points: 50, reservice: false, charged: false, ...p });
@@ -87,10 +87,30 @@ describe('leaderboard, callbacks and badges', () => {
     v({ day: '2026-12-10', crew: 'Sonic', points: 0, reservice: true, charged: true, gps: 90 }),
     v({ day: '2026-12-10', crew: 'Sonic', points: 0, reservice: true, charged: false, gps: 30 }),
   ];
+  it('ranks crews by points this month too, with last month as prev', () => {
+    const m = monthBoard(game([...visits, v({ day: '2026-12-02', crew: 'Sonic', points: 300 }), v({ day: '2026-11-20', crew: "Will's Crew", points: 90 })]));
+    expect(m.map(x => [x.crew, x.points])).toEqual([['Sonic', 355], ["Will's Crew", 120]]);
+    expect(m[1].prev).toBe(90);
+  });
   it('ranks crews by points this week', () => {
     const b = leaderboard(game(visits));
     expect(b.map(x => x.crew)).toEqual(["Will's Crew", 'Sonic']);
     expect(b[1]).toMatchObject({ points: 80, callbacks: 1 });
+  });
+  it('lists this month\'s callbacks newest first with the points each cost', () => {
+    const list = callbackList(crewDays(game(visits), 'Sonic'), '2026-12', '2026-12-14', rules);
+    expect(list.map(x => x.lost)).toEqual([25, 0]);
+  });
+  it('charges a callback on old work to a day off without breaking the streak, and resets the clean count', () => {
+    const owed = [
+      v({ day: '2026-12-11', points: 100 }),
+      v({ id: 'a:cb', day: '2026-12-12', points: 0, reservice: true, charged: true, owed_from: "Will's Crew", orig_day: '2026-09-02' }),
+      v({ day: '2026-12-14', points: 100 }),
+    ];
+    const d = crewDays(game(owed), 'Sonic');
+    expect(d.find(x => x.day === '2026-12-12')).toMatchObject({ state: 'off', penalty: 25 });
+    expect(streaks(d).current).toBe(2);
+    expect(cleanStreak(d).since).toBe('2026-12-12');
   });
   it('totals the callbacks this month and the hours they took', () => {
     expect(callbackCost(crewDays(game(visits), 'Sonic'), '2026-12')).toEqual({ visits: 2, charged: 1, lost: 25, hours: 2 });
