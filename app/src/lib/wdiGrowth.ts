@@ -59,10 +59,12 @@ export function monthPairs(g: Growth) {
 // Agent recruitment (Nathan 2026-12-14): agents brought in through a recruiter's first-time "special" WDI type
 // (TMR- Corry Special 1498, TMR- Artie Special 1496; public.wdi_recruiters maps type -> recruiter).
 export type RecruitAgent = { flag_id: string; agent: string; brokerage: string | null; first_special: string; specials: number;
-  wdis_since: number; regular_since: number; before_12: number; last_wdi: string; revenue: number; jobs: number };
-export type Recruiter = { recruiter: string; type_id: string; specials: number; revenue: number; jobs: number; agents: RecruitAgent[];
+  wdis_since: number; regular_since: number; before_12: number; last_wdi: string; revenue: number; jobs: number;
+  sold_wdis: number; quoted: number; quotes: number; quoted_wdis: number };
+export type Recruiter = { recruiter: string; type_id: string; specials: number; revenue: number; jobs: number;
+  wdis: number; sold_wdis: number; quoted: number; quotes: number; quoted_wdis: number; returned: number; agents: RecruitAgent[];
   untagged: { day: string; customer_id: string; name: string | null; address: string | null; city: string | null }[] };
-export type Recruitment = { recruiters: Recruiter[]; flags_checked_through: string | null };
+export type Recruitment = { recruiters: Recruiter[]; flags_checked_through: string | null; quotes_synced_through: string | null };
 
 export async function loadRecruitment(): Promise<Recruitment> {
   if (!supabase) throw new Error('Not connected');
@@ -76,3 +78,6 @@ export const EXPECTED_RECRUITERS = ['Corry Scott', 'Jared Creech'];
 
 /** Agents who sent a regular (non-special) WDI after their first special = the ones who stuck. */
 export const converted = (r: Recruiter) => r.agents.filter(a => a.regular_since > 0).length;
+
+/** Whole-number percent, or null when there is nothing to divide by. */
+export const pctOf = (part: number, whole: number): number | null => (whole > 0 ? Math.round((Number(part) / Number(whole)) * 100) : null);
