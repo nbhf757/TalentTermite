@@ -10,6 +10,7 @@ import type { Answers } from './lib/inspection';
 import { emptyBook, loadPriceBook, type PriceBook } from './lib/priceBook';
 import { suggest } from './lib/suggestions';
 import { clearDraft, loadDraft, saveDraft } from './lib/draft';
+import { canSaveDraft, deleteProposalDraft, draftChanged, saveProposalDraft, type DraftRow } from './lib/proposalDrafts';
 import { supabase } from './lib/supabase';
 import SignIn, { ALLOWED_DOMAIN, isAllowedEmail, useSession } from './components/SignIn';
 import { buildSubmission, submitProposal } from './lib/submit';
@@ -48,7 +49,12 @@ type Step = (typeof STEPS)[number] | 'NPMA-33' | 'Moisture' | 'Report';
 type Draft = {
   step: Step; sections: Section[]; answers: Answers; comments: string; work: Work;
   brand: Brand; customer: Customer; signoff: Signoff; wdi: Wdi;
+  cloud?: Cloud; // saved as a draft in Open (Tyler 2026-12-14)
 };
+type Cloud = { id: string; status: 'saving' | 'saved' | 'error'; at?: string; snap?: string; note?: string };
+/** What a draft holds, as text, to tell whether anything changed since it was saved. */
+const snapOf = (d: Pick<Draft, 'sections' | 'answers' | 'comments' | 'work' | 'brand' | 'customer'>) =>
+  JSON.stringify([d.sections, d.answers, d.comments, d.work, d.brand, d.customer]);
 const freshDraft = (): Draft => ({
   step: 'Customer', sections: [newSection(1)], answers: {}, comments: '', work: emptyWork(),
   brand: 'talent_foundation', customer: emptyCustomer(), signoff: emptySignoff(), wdi: emptyWdi(),
@@ -65,6 +71,7 @@ export default function App() {
   const [customer, setCustomer] = useState<Customer>(init.customer);
   const [signoff, setSignoff] = useState<Signoff>(init.signoff);
   const [wdi, setWdi] = useState<Wdi>({ ...emptyWdi(), ...init.wdi });
+  const [cloud, setCloud] = useState<Cloud | undefined>(init.cloud);
   const [fullName, setFullName] = useState('');
   const session = useSession();
   const [isAdmin, setIsAdmin] = useState(false);
@@ -101,8 +108,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    saveDraft<Draft>({ step, sections, answers, comments, work, brand, customer, signoff, wdi });
-  }, [step, sections, answers, comments, work, brand, customer, signoff, wdi]);
+    saveDraft<Draft>({ step, sections, answers, comments, work, brand, customer, signoff, wdi, cloud });
+  }, [step, sections, answers, comments, work, brand, customer, signoff, wdi, cloud]);
 
   // WDI: always Talent Pest Control; the inspector's license fills in from the settings by name.
   useEffect(() => { if (wdi.on && brand !== 'talent_pest') setBrand('talent_pest'); }, [wdi.on, brand]);
@@ -124,23 +131,47 @@ export default function App() {
   };
   const shownStep: Step = steps.includes(step) ? step : 'Customer';
 
-  const unsent = (signoff.signedAt && signoff.save?.status !== 'saved') || (!signoff.signedAt && signoff.unsigned?.status !== 'saved' && work.lines.length > 0);
+  const snap = useMemo(() => snapOf({ sections, answers, comments, work, brand, customer }), [sections, answers, comments, work, brand, customer]);
+  const draftSafe = cloud?.status === 'saved' && !draftChanged(snap, cloud.snap);
+  const unsent = (signoff.signedAt && signoff.save?.status !== 'saved')
+    || (!signoff.signedAt && signoff.unsigned?.status !== 'saved' && !draftSafe && (work.lines.length > 0 || sections.some(x => x.walls.length > 0)));
   const load = (d: Draft) => {
     setStep(d.step); setSections(d.sections); setAnswers(d.answers); setComments(d.comments);
-    setWork(d.work); setBrand(d.brand); setCustomer(d.customer); setSignoff(d.signoff); setWdi({ ...emptyWdi(), ...d.wdi });
+    setWork(d.work); setBrand(d.brand); setCustomer(d.customer); setSignoff(d.signoff); setWdi({ ...emptyWdi(), ...d.wdi }); setCloud(d.cloud);
+  };
+  // Save draft (Tyler 2026-12-14): keep the proposal at any step, e.g. the drawing before the inspection. Nothing is sent anywhere.
+  const saveCloudDraft = async () => {
+    if (!canSaveDraft(customer)) { window.alert('Add the customer\'s name or address first, so you can find the draft later.'); return; }
+    const id = cloud?.id ?? crypto.randomUUID(), at = snap;
+    setCloud({ id, status: 'saving', at: cloud?.at, snap: cloud?.snap });
+    try {
+      await saveProposalDraft(id, customer, shownStep, { step: shownStep, sections, answers, comments, work, brand, customer });
+      setCloud({ id, status: 'saved', at: new Date().toISOString(), snap: at });
+    } catch (e) {
+      setCloud({ id, status: 'error', note: navigator.onLine ? (e as Error).message : 'No signal. It is still on this device; try again when you have signal.' });
+    }
+  };
+  // Once the real proposal is saved or signed, the draft is not needed.
+  const dropCloudDraft = () => { if (cloud?.id) { deleteProposalDraft(cloud.id).catch(() => { /* only clutter */ }); setCloud(undefined); } };
+  // Continue a saved draft.
+  const openDraft = (r: DraftRow) => {
+    if (unsent && !window.confirm('The proposal on this device has NOT been saved. Opening this draft replaces it. Continue?')) return;
+    const d = { ...freshDraft(), ...(r.app_draft as Partial<Draft>), signoff: emptySignoff(), wdi: emptyWdi() };
+    load({ ...d, cloud: { id: r.id, status: 'saved', at: r.updated_at, snap: snapOf(d) } });
+    setView('proposal');
   };
   const wdiUnsent = wdi.on && !!wdi.kind && wdi.send?.status !== 'sent';
   const startNew = () => {
     if (!window.confirm(wdiUnsent
       ? 'This WDI inspection has NOT been sent. Clearing it loses it. Start over anyway?'
       : unsent
-      ? 'This proposal has NOT been saved to the office. Clearing it loses it. Start a new proposal anyway? (Use "Save, not signed yet" on the Proposal step to keep it.)'
+      ? 'This proposal has NOT been saved to the office. Clearing it loses it. Start a new proposal anyway? (Use "Save draft" at the bottom of any step to keep it.)'
       : 'Start a new proposal? The current one will be cleared from this device.')) return;
     clearDraft(); load(freshDraft()); setView('proposal');
   };
   // Start a new proposal for a customer (from My schedule or a FieldRoutes search). Asks first if the current one is unsaved.
   const startFor = (c: Customer, note?: string) => {
-    if ((wdiUnsent || unsent) && !window.confirm(`The proposal on this device has NOT been saved to the office. Start a new one for ${[c.first_name, c.last_name].filter(Boolean).join(' ') || 'this customer'} anyway? (Use "Save, not signed yet" on the Proposal step to keep it.)`)) return;
+    if ((wdiUnsent || unsent) && !window.confirm(`The proposal on this device has NOT been saved to the office. Start a new one for ${[c.first_name, c.last_name].filter(Boolean).join(' ') || 'this customer'} anyway? (Use "Save draft" at the bottom of any step to keep it.)`)) return;
     clearDraft(); load({ ...freshDraft(), customer: { ...emptyCustomer(), ...c }, comments: note ?? '' }); setView('proposal');
   };
   const startFromAppointment = (a: Appointment) => startFor(a.customer);
@@ -185,10 +216,11 @@ export default function App() {
       });
       const r = await submitProposal(payload);
       setSignoff({ ...so, save: { status: 'saved', number: r.number, emailed: r.emailed, emailNote: r.email_note, frNote: r.fr?.note, frTasks: r.fr?.task_ids?.length, frDoc: !!r.fr?.document_id } });
+      dropCloudDraft();
     } catch (e) {
       setSignoff({ ...so, save: { status: 'waiting', note: (e as Error).message } });
     } finally { sending.current = false; }
-  }, [signoff, brand, customer, book, sum, work, suggestions, comments, sections, answers, photos]);
+  }, [signoff, brand, customer, book, sum, work, suggestions, comments, sections, answers, photos, cloud]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveUnsigned = useCallback(async (emailToSign = false) => {
     const so = { ...signoff, clientRef: signoff.clientRef ?? crypto.randomUUID() };
@@ -200,10 +232,11 @@ export default function App() {
       }), email_to_sign: emailToSign });
       setSignoff({ ...so, unsigned: { status: 'saved', number: r.number, at: new Date().toISOString(), frNote: r.fr?.note, frDoc: !!r.fr?.document_id,
         emailedTo: r.sign_emailed ? customer.email : undefined, emailNote: emailToSign ? r.sign_note : undefined } });
+      dropCloudDraft();
     } catch (e) {
       setSignoff({ ...so, unsigned: { status: 'error', note: (e as Error).message } });
     }
-  }, [signoff, brand, customer, book, sum, work, suggestions, comments, sections, answers, photos]);
+  }, [signoff, brand, customer, book, sum, work, suggestions, comments, sections, answers, photos, cloud]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sendWdi = useCallback(async () => {
     const w = { ...wdi, clientRef: wdi.clientRef ?? crypto.randomUUID() };
@@ -307,7 +340,7 @@ export default function App() {
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
       : v === 'jobs' ? <main><JobsScreen onClose={back} /></main>
-      : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onClose={back} /></main>
+      : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} onClose={back} /></main>
       : v === 'prices' && sub === 'materials' ? <main><MaterialsEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' && sub === 'education' ? <main><EducationEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' ? <main><PriceEditor onClose={() => { loadPriceBook().then(setBook); back(); }}
@@ -337,6 +370,14 @@ export default function App() {
         )}
         <div className={si < steps.length - 1 ? 'step-foot pinned' : 'step-foot'}>
           <button disabled={si <= 0} onClick={() => goStep(steps[si - 1])}>Back</button>
+          {!wdi.on && !signoff.signedAt && signoff.unsigned?.status !== 'saved' && (
+            <span className="draft-save">
+              <button disabled={cloud?.status === 'saving'} onClick={saveCloudDraft} title="Keep it in Open to finish later. Nothing goes to the customer or FieldRoutes.">
+                {cloud?.status === 'saving' ? 'Saving…' : draftSafe ? 'Draft saved ✓' : 'Save draft'}
+              </button>
+              {cloud?.status === 'error' && <span className="small warn"> {cloud.note}</span>}
+            </span>
+          )}
           {si < steps.length - 1 && <button className="primary" onClick={() => goStep(steps[si + 1])}>Next: {steps[si + 1]}</button>}
         </div>
       </main>

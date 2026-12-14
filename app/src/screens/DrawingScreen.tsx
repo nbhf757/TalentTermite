@@ -185,7 +185,8 @@ export default function DrawingScreen({ sections, setSections }: {
         <button className={mode === 'pad' ? 'opt active' : 'opt'} onClick={() => setMode('pad')}>Arrow pad</button>
         <button className={mode === 'drag' ? 'opt active' : 'opt'} onClick={() => setMode('drag')}>Drag to draw</button>
         <button className={mode === 'shape' ? 'opt active' : 'opt'} onClick={() => setMode('shape')} disabled={active.walls.length < 2}>Edit shape</button>
-        <button className={mode === 'mark' ? 'opt active' : 'opt'} onClick={() => setMode('mark')}>Products and marks{marks.length ? ` (${marks.length})` : ''}</button>
+        {/* Tyler 2026-12-14 couldn't find where to mark damaged lumber: the marks button now says what is in it and stands out. */}
+        <button className={mode === 'mark' ? 'opt active marks-btn' : 'opt marks-btn'} onClick={() => setMode('mark')}>✏️ Marks: damage, lumber, notes, text{marks.length ? ` (${marks.length})` : ''}</button>
         <button className={`door-btn${mode === 'mark' && markKind === 'door' ? ' active' : ''}${dragKind === 'door' ? ' dragging' : ''}`}
           onPointerDown={e => { if (mode === 'mark') paletteDown('door')(e); }}
           onPointerUp={e => { if (mode === 'mark') { if (markKind !== 'door') beforeDoor.current = markKind; paletteUp('door')(e); } else armDoor(); }}
@@ -194,6 +195,9 @@ export default function DrawingScreen({ sections, setSections }: {
           Crawl space door
         </button>
       </div>
+      {mode !== 'mark' && active.walls.length >= 3 && (
+        <p className="marks-hint small">Walls done? Tap <strong>✏️ Marks</strong> to show damaged lumber, damage, rot, beams, joists, piers, notes and your own text on the drawing.</p>
+      )}
       {mode === 'mark' && markKind === 'door' && <p className="door-hint">Tap the wall where the crawl space door is.</p>}
 
       {mode === 'shape' ? (<>
@@ -205,7 +209,7 @@ export default function DrawingScreen({ sections, setSections }: {
           <button disabled={selCorner == null} onClick={() => { if (selCorner != null) update(removeCorner(active, selCorner)); setSelCorner(null); }}>Remove selected corner</button>
         </div>
       </>) : mode === 'mark' ? (<>
-        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it; tap it to select it. Beams, joists, drain lines and fences: tap the start, then the end (tapping a pier or beam puts the end right on it). Inaccessible area, pool, deck, driveway, shed: press and drag from one corner to the opposite corner. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. Notes and text show on the customer's proposal and the crew map.</p>
+        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it; tap it to select it. Beams, joists, damaged lumber, drain lines and fences: tap the start, then the end (tapping a pier or beam puts the end right on it). Inaccessible area, pool, deck, driveway, shed: press and drag from one corner to the opposite corner. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. Notes and text show on the customer's proposal and the crew map.</p>
         <div className="palette">
           {GROUPS.map(g => (
             <div key={g} className="palette-group">

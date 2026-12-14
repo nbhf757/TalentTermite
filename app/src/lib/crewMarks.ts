@@ -22,7 +22,7 @@ export type MarkKind =
   | 'pier' | 'beam' | 'joist' | 'hanger'
   | 'dehu' | 'sump' | 'drain' | 'vapor'
   | 'termite' | 'termite_damage' | 'sentricon'
-  | 'exclusion' | 'damage' | 'rot' | 'water' | 'repair' | 'door' | 'access' | 'note'
+  | 'exclusion' | 'damage' | 'damaged_lumber' | 'rot' | 'water' | 'repair' | 'door' | 'access' | 'note'
   | 'area' | 'tree' | 'fence' | 'pool' | 'deck' | 'driveway' | 'shed'
   | 'text';
 /** count/size: joists and beams, e.g. 4 of 2x8x12, or 3 of 6x6x8.
@@ -53,6 +53,8 @@ export const JOIST_SIZES = ['2x6x8', '2x8x8', '2x8x10', '2x8x12', '2x8x16', '2x1
 /** Vapor barrier thickness (Nathan 2026-12-04); the rep can type another. */
 export const VAPOR_SIZES = ['10 mil', '45 mil'];
 /** Damage must say what kind (Nathan 2026-12-04). */
+/** What the damaged lumber is; the rep can type anything else. */
+export const DAMAGED_LUMBER = ['Joist', 'Beam / girder', 'Sill plate', 'Band board', 'Subfloor', 'Post'];
 export const DAMAGE_TYPES = ['Moisture damage', 'Other']; // termite damage has its own TD mark (Nathan 2026-12-11)
 export const BEAM_SIZES = ['6x6x8', '4x6x8', 'Triple 2x8x8', '6x6x10', '6x6x12', 'Triple 2x10', 'Triple 2x12', 'LVL'];
 
@@ -71,6 +73,8 @@ export const MARK_KINDS: KindInfo[] = [
   { kind: 'sentricon', label: 'Sentricon station', plural: 'Sentricon stations', color: '#15803d', shape: 'glyph', letter: 'S', group: 'Termite' },
   { kind: 'exclusion', label: 'Exclusion (rodent entry)', plural: 'exclusion points', color: '#dc2626', shape: 'x', group: 'Findings', numbered: true },
   { kind: 'damage', label: 'Damage', plural: 'damage', color: '#c0392b', shape: 'pin', group: 'Findings', numbered: true, sized: true, noCount: true, fixed: true, sizeLabel: 'Type', sizes: DAMAGE_TYPES },
+  // Damaged lumber (Tyler 2026-12-14): a red dashed line along the bad joist, beam or sill, numbered, with what it is.
+  { kind: 'damaged_lumber', label: 'Damaged lumber', plural: 'damaged lumber', color: '#b91c1c', shape: 'line', group: 'Findings', numbered: true, sized: true, noCount: true, sizeLabel: 'What', sizes: DAMAGED_LUMBER },
   { kind: 'rot', label: 'Wood rot / fungus', plural: 'wood rot', color: '#a16207', shape: 'pin', group: 'Findings', numbered: true },
   { kind: 'water', label: 'Standing water', plural: 'standing water', color: '#0891b2', shape: 'pin', letter: 'W', group: 'Findings', numbered: true },
   { kind: 'repair', label: 'Repair here', plural: 'repairs', color: '#d35400', shape: 'hammer', group: 'Findings', numbered: true },

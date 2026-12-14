@@ -400,11 +400,12 @@ function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: n
       page.drawCircle({ x: q.x, y: q.y, size: rr, color: col, borderColor: white, borderWidth: 1 });
       if (t) page.drawText(t, { x: q.x - bold.widthOfTextAtSize(t, size) / 2, y: q.y - size * 0.35, size, font: bold, color: white });
     };
-    for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: m.kind === 'beam' ? 4 : m.kind === 'joist' ? 2.2 : 2.5, color: col, ...(solid ? {} : { dashArray: [6, 3] }) });
+    for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: m.kind === 'beam' ? 4 : m.kind === 'joist' ? 2.2 : m.kind === 'damaged_lumber' ? 3.5 : 2.5, color: col, ...(solid ? {} : { dashArray: [6, 3] }) });
     if (m.shape === 'line') {
       // Joists: J in a circle at the middle of the line (Nathan 2026-12-11); older single-point joists: the J circle on the point.
       if (m.letter) inCircle(pts.length > 1 ? f.at(lineMid(m.pts)) : p, clean(m.letter), 7.5, 7);
       else page.drawCircle({ x: p.x, y: p.y, size: 3, color: col });
+      num(); // numbered lines (damaged lumber, Tyler 2026-12-14) show their number by the start
       continue;
     }
     if (m.shape === 'square') {

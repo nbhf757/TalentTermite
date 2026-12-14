@@ -256,14 +256,15 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
         return (
           <g key={m.id} className={selected === m.id ? 'mark-selected' : undefined}>
             {m.pts.length > 1 && <polyline points={m.pts.map(q => `${q.x},${q.y}`).join(' ')} fill="none" stroke={k.color}
-              strokeWidth={sw * (isBeam ? 3 : 1.6)} strokeDasharray={isBeam ? undefined : `${sw * 4} ${sw * 2}`} strokeLinecap="round"
+              strokeWidth={sw * (isBeam ? 3 : m.kind === 'damaged_lumber' ? 2.4 : 1.6)} strokeDasharray={isBeam ? undefined : `${sw * 4} ${sw * 2}`} strokeLinecap="round"
               onPointerDown={mode === 'mark' ? start({ type: 'mark', id: m.id, idx: 0 }) : undefined} />}
             {mode === 'mark' && m.pts.slice(1).map((q, i) => (
               <circle key={i} cx={q.x} cy={q.y} r={r * 0.55} fill="#fff" stroke={k.color} strokeWidth={sw} className="mark-handle" onPointerDown={start({ type: 'mark', id: m.id, idx: i + 1 })} />
             ))}
             <g className={mode === 'mark' ? 'mark-handle' : undefined} onPointerDown={start({ type: 'mark', id: m.id, idx: 0 })}>
               {k.shape === 'line' && m.pts.length > 1
-                ? <circle cx={p.x} cy={p.y} r={r * 0.6} fill={k.color} stroke="#fff" strokeWidth={sw / 2} />
+                ? <><circle cx={p.x} cy={p.y} r={r * 0.6} fill={k.color} stroke="#fff" strokeWidth={sw / 2} />
+                  {m.n ? <text x={p.x + r * 0.9} y={p.y - r * 0.8} fontSize={r * 1.1} fill={k.color} fontWeight={700} pointerEvents="none">{m.n}</text> : null}</>
                 : <MarkIcon kind={m.kind} x={p.x} y={p.y} r={r} n={m.n || undefined} sw={sw} />}
             </g>
             {k.shape === 'line' && k.letter && m.pts.length > 1 && (() => { const c = lineMid(m.pts); return (

@@ -475,3 +475,7 @@ table.score tr.active td { background: #eef5ff; }
 .visit.needs { border-left-color: #ea580c; } .needs-text { color: #c2410c; font-weight: 600; }
 .ask-chip { font-size: 12px; padding: 3px 8px; border-color: #3b82f6; color: #1d4ed8; justify-self: end; }
 .ask-list { border-left: 4px solid #3b82f6; } .ask-list h3 { margin-top: 10px; }
+
+/* Drawing: the marks button stands out from the draw modes, with a hint once walls are drawn (Tyler 2026-12-14). */
+.chips .opt.marks-btn { border-color: var(--green); border-width: 2px; font-weight: 700; }
+.marks-hint { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: #fef9c3; border: 1px solid #fde047; }

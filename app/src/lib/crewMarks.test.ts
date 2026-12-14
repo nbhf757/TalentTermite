@@ -117,3 +117,21 @@ describe('drawing marks, Nathan 2026-12-11', () => {
     expect(numberedMarks([{ label: 'Main', ...s }]).filter(m => m.n).map(m => m.kind)).toEqual(['termite']);
   });
 });
+
+describe('damaged lumber (Tyler 2026-12-14)', () => {
+  it('is a numbered line in Findings that is never counted as a product', async () => {
+    const { kindInfo, isLineKind, productCounts, proposalPlan } = await import('./crewMarks');
+    const k = kindInfo('damaged_lumber');
+    expect(k.group).toBe('Findings');
+    expect(k.numbered).toBe(true);
+    expect(isLineKind('damaged_lumber')).toBe(true);
+    const marks = [{ id: 'a', kind: 'damaged_lumber' as const, pts: [{ x: 1, y: 1 }, { x: 9, y: 1 }], size: 'Joist', note: 'rotted 8 ft' }];
+    expect(productCounts([{ marks }])).toEqual([]);
+    const s = { id: 's', label: 'Main', areaType: 'crawlspace', includeInTotals: true, walls: [{ lengthFt: 10, dirDeg: 0 }, { lengthFt: 10, dirDeg: 90 }, { lengthFt: 10, dirDeg: 180 }], marks } as Section;
+    const map = proposalPlan([s], () => false)!;
+    const m = map.marks.find(x => x.kind === 'damaged_lumber')!;
+    expect(m.n).toBe(1);
+    expect(m.shape).toBe('line');
+    expect(m.note).toBe('Joist - rotted 8 ft');
+  });
+});

@@ -1,15 +1,24 @@
 import { useEffect, useState } from 'react';
 import { ageDays, loadOpenProposals, viewText, markLost, STALE_DAYS, summarize, type OpenRow } from '../lib/openProposals';
 import { money as $ } from '../lib/proposalDoc';
+import { deleteProposalDraft, loadProposalDrafts, type DraftRow } from '../lib/proposalDrafts';
 
 /** Saved, unsigned proposals, oldest first. Reopen one to get it signed, or mark it lost. */
-export default function OpenProposals({ onOpen, onClose }: { onOpen: (r: OpenRow) => void; onClose: () => void }) {
+export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen: (r: OpenRow) => void; onOpenDraft: (r: DraftRow) => void; onClose: () => void }) {
   const [rows, setRows] = useState<OpenRow[] | null>(null);
+  const [drafts, setDrafts] = useState<DraftRow[]>([]);
   const [err, setErr] = useState('');
   const [losing, setLosing] = useState<string | null>(null);
   const [reason, setReason] = useState('');
 
-  const load = () => { setErr(''); loadOpenProposals().then(setRows).catch(e => setErr((e as Error).message)); };
+  const load = () => {
+    setErr(''); loadOpenProposals().then(setRows).catch(e => setErr((e as Error).message));
+    loadProposalDrafts().then(setDrafts).catch(() => setDrafts([]));
+  };
+  const dropDraft = async (d: DraftRow) => {
+    if (!window.confirm(`Delete the draft for ${d.customer}? This cannot be undone.`)) return;
+    try { await deleteProposalDraft(d.id); load(); } catch (e) { setErr((e as Error).message); }
+  };
   useEffect(load, []);
 
   const lose = async (id: string) => {
@@ -32,6 +41,22 @@ export default function OpenProposals({ onOpen, onClose }: { onOpen: (r: OpenRow
           {s.stale > 0 ? <strong className="warn-text">{s.stale} open more than {STALE_DAYS} days.</strong> : `None open more than ${STALE_DAYS} days.`}
         </p>
       )}
+      {drafts.length > 0 && (<>
+        <h3>Drafts ({drafts.length})</h3>
+        <p className="small muted" style={{ marginTop: 0 }}>Saved with "Save draft". Not sent to the customer, the office or FieldRoutes yet.</p>
+        {drafts.map(d => (
+          <section key={d.id} className="card open-row draft-row">
+            <div className="row-between"><strong>{d.customer}</strong><span className="draft-tag">DRAFT</span></div>
+            {d.address && <div className="small muted">{d.address}</div>}
+            <div className="small">{d.rep && <>{d.rep} · </>}Saved {new Date(d.updated_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} on {d.step}</div>
+            <div className="chips">
+              <button className="primary" onClick={() => onOpenDraft(d)}>Continue</button>
+              <button onClick={() => dropDraft(d)}>Delete</button>
+            </div>
+          </section>
+        ))}
+        <h3>Sent, not signed</h3>
+      </>)}
       {s && s.count === 0 && <p className="muted">No open proposals. Proposals saved with "Save, not signed yet" show up here.</p>}
       {s?.rows.map(r => {
         const age = ageDays(r.sent_at);

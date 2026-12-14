@@ -239,6 +239,7 @@ function UnsignedSave({ state, disabled, onSave, emailBlock, email }: { state: S
       <button className="wide" disabled={disabled || sending} onClick={() => onSave(false)}>
         {sending && !state.email ? 'Saving…' : state?.status === 'saved' ? 'Save changes (not signed yet)' : 'Save, not signed yet'}
       </button>
+      {state?.status !== 'saved' && <p className="small muted">Save, not signed yet does not email the customer. It gives the proposal a number, lists it in Open, and adds a copy marked NOT SIGNED to the customer's FieldRoutes documents (hidden from their portal). Still working on it? Use Save draft at the bottom instead.</p>}
       {state?.status === 'saved' && <p className="small ok">Saved as proposal #{state.number} ({new Date(state.at).toLocaleTimeString()}).
         {state.emailedTo && ` Emailed to ${state.emailedTo} with a link to sign online.`}
         {state.frDoc && ' Copy added to the customer in FieldRoutes.'} The customer can still sign here later.
