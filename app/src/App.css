@@ -115,6 +115,7 @@ button.wide { width: 100%; padding: 12px; }
 .center { text-align: center; }
 .top-actions { margin-left: auto; display: flex; gap: 6px; }
 .top-btn { background: transparent; color: #fff; border-color: #555b61; font-size: 14px; padding: 6px 10px; }
+.top-btn.on { background: var(--green); border-color: var(--green); }
 .pkg { border-top: 1px solid var(--line); padding: 10px 0; }
 .pkg-head { display: flex; justify-content: space-between; gap: 12px; }
 .pkg-title { font-weight: 700; color: #3f6d10; font-size: 17px; }
@@ -538,3 +539,11 @@ input.note.needs { border-color: #e67e22; }
 .tt-day { flex: 0 0 64px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; text-align: center; }
 .tt-day.on { border-color: var(--green); box-shadow: 0 0 0 1px var(--green); }
 .tt-day .tt-bar { height: 8px; margin: 3px 0; }
+
+/* Materials on the Board (2026-12-14) */
+.mats > .row-between { margin-bottom: 6px; }
+.mat-table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.mat-table th, .mat-table td { text-align: left; padding: 3px 6px; border-bottom: 1px solid rgba(127,127,127,.2); vertical-align: top; }
+.mat-table .num { text-align: right; }
+.mat-table .nowrap { white-space: nowrap; }
+.mat-job { padding: 6px 0; border-top: 1px dashed rgba(127,127,127,.3); cursor: pointer; }
