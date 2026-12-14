@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { badges, callbackCost, canCheck, cleanStreak, credit, crewDays, leaderboard, streaks, weekStart, type GameData, type Visit } from './crewGame';
+
+const rules = { met_pct: 90, callback_penalty: 25, gps_min_minutes: 45, checkoff_days_back: 3 };
+const v = (p: Partial<Visit>): Visit => ({ id: Math.random().toString(36), day: '2026-12-14', crew: 'Sonic', status: 1, points: 50, reservice: false, charged: false, ...p });
+const game = (visits: Visit[], extra: Partial<GameData> = {}): GameData => ({
+  crew: 'Sonic', from: '2026-11-01', to: '2026-12-31', today: '2026-12-14', crews: ['Sonic', "Will's Crew"], rules, excuses: [], weather: [], visits, ...extra,
+});
+
+describe('credit', () => {
+  it('takes the crew lead check-off first, then FieldRoutes, then GPS on a past day', () => {
+    expect(credit(v({ status: 0, check: { result: 'done' } }), '2026-12-14', rules)).toMatchObject({ points: 50, source: 'you' });
+    expect(credit(v({ status: 1 }), '2026-12-14', rules)).toMatchObject({ points: 50, source: 'FieldRoutes' });
+    expect(credit(v({ status: 0, day: '2026-12-12', gps: 60 }), '2026-12-14', rules)).toMatchObject({ points: 50, source: 'GPS' });
+    expect(credit(v({ status: 0, day: '2026-12-12', gps: 20 }), '2026-12-14', rules)).toMatchObject({ points: 0, inGoal: true });
+    expect(credit(v({ status: 0, gps: 90 }), '2026-12-14', rules).points).toBe(0); // GPS only counts once the day is over
+  });
+  it('gives half for part done and takes not-our-fault visits out of the goal', () => {
+    expect(credit(v({ check: { result: 'partial' } }), '2026-12-14', rules).points).toBe(25);
+    expect(credit(v({ check: { result: 'blocked', reason: 'weather' } }), '2026-12-14', rules).inGoal).toBe(false);
+    expect(credit(v({ check: { result: 'blocked', reason: 'time' } }), '2026-12-14', rules).inGoal).toBe(true);
+    expect(credit(v({ status: -2 }), '2026-12-14', rules).inGoal).toBe(false);
+  });
+  it('charges a quality callback once it happens, and never an excused one', () => {
+    expect(credit(v({ reservice: true, charged: true, points: 0 }), '2026-12-14', rules).penalty).toBe(25);
+    expect(credit(v({ reservice: true, charged: true, status: 0, day: '2026-12-20' }), '2026-12-14', rules).penalty).toBe(0);
+    expect(credit(v({ reservice: true, charged: false }), '2026-12-14', rules).penalty).toBe(0);
+    expect(credit(v({ reservice: true, charged: true, status: -2 }), '2026-12-14', rules).penalty).toBe(0);
+  });
+});
+
+describe('days and streaks', () => {
+  const visits = [
+    v({ day: '2026-12-08', points: 100 }),
+    v({ day: '2026-12-09', points: 100, status: 0 }), // missed
+    v({ day: '2026-12-10', points: 100 }),
+    v({ day: '2026-12-11', points: 100 }), v({ day: '2026-12-11', reservice: true, charged: true, points: 0 }), // 100 - 25 = 75% -> missed
+    v({ day: '2026-12-12', points: 60 }),
+    v({ day: '2026-12-14', points: 80, status: 0 }), // today in progress
+    v({ day: '2026-12-15', points: 90, status: 0 }),
+  ];
+  it('scores each day and marks met, missed, today and upcoming', () => {
+    const d = crewDays(game(visits), 'Sonic');
+    expect(d.map(x => x.state)).toEqual(['met', 'missed', 'met', 'missed', 'met', 'today', 'upcoming']);
+    expect(d[3]).toMatchObject({ goal: 100, earned: 100, penalty: 25, net: 75, callbacks: 1 });
+  });
+  it('counts the current streak back from the last finished day and keeps the best', () => {
+    expect(streaks(crewDays(game(visits), 'Sonic'))).toEqual({ current: 1, best: 1 });
+    const good = visits.map(x => ({ ...x, status: x.day < '2026-12-14' ? 1 : x.status, reservice: false, charged: false }));
+    expect(streaks(crewDays(game(good), 'Sonic'))).toEqual({ current: 5, best: 5 });
+  });
+  it('freezes the streak on an excused day or a rain day instead of breaking it', () => {
+    const ex = game(visits, { excuses: [{ day: '2026-12-11', crew: 'Sonic', reason: 'Truck broke down' }], weather: [{ day: '2026-12-09', precip_in: 0.6, precip_prob: 90 }] });
+    const d = crewDays(ex, 'Sonic');
+    expect(d[1].state).toBe('excused');
+    expect(d[3]).toMatchObject({ state: 'excused', excuse: 'Truck broke down' });
+    expect(streaks(d).current).toBe(3);
+  });
+  it('counts workdays since the last callback that cost points', () => {
+    expect(cleanStreak(crewDays(game(visits), 'Sonic'))).toEqual({ days: 2, since: '2026-12-11' });
+  });
+});
+
+describe('leaderboard, callbacks and badges', () => {
+  const visits = [
+    v({ day: '2026-12-14', points: 80 }),
+    v({ day: '2026-12-14', crew: "Will's Crew", points: 120 }),
+    v({ day: '2026-12-10', crew: 'Sonic', points: 0, reservice: true, charged: true, gps: 90 }),
+    v({ day: '2026-12-10', crew: 'Sonic', points: 0, reservice: true, charged: false, gps: 30 }),
+  ];
+  it('ranks crews by points this week', () => {
+    const b = leaderboard(game(visits));
+    expect(b.map(x => x.crew)).toEqual(["Will's Crew", 'Sonic']);
+    expect(b[1]).toMatchObject({ points: 80, callbacks: 1 });
+  });
+  it('totals the callbacks this month and the hours they took', () => {
+    expect(callbackCost(crewDays(game(visits), 'Sonic'), '2026-12')).toEqual({ visits: 2, charged: 1, lost: 25, hours: 2 });
+  });
+  it('awards Big day and Week winner', () => {
+    const big = game([v({ day: '2026-12-09', points: 160 }), v({ day: '2026-12-09', crew: "Will's Crew", points: 40 })]);
+    const b = badges(big, 'Sonic');
+    expect(b.find(x => x.key === 'big')?.earned).toBe(true);
+    expect(b.find(x => x.key === 'winner')?.earned).toBe(true);
+    expect(badges(big, "Will's Crew").find(x => x.key === 'winner')?.earned).toBe(false);
+  });
+});
+
+describe('dates', () => {
+  it('finds the Monday of a week and the check-off window', () => {
+    expect(weekStart('2026-12-14')).toBe('2026-12-14');
+    expect(weekStart('2026-12-20')).toBe('2026-12-14');
+    expect(canCheck('2026-12-11', '2026-12-14', 3)).toBe(true);
+    expect(canCheck('2026-12-10', '2026-12-14', 3)).toBe(false);
+    expect(canCheck('2026-12-15', '2026-12-14', 3)).toBe(false);
+  });
+});
