@@ -11,6 +11,12 @@ describe('nav', () => {
   it('keeps prices from the office', () => {
     expect(tabsFor('office').some(t => t.view === 'prices')).toBe(false);
   });
+  it('adds Owners last only for owners, never by role', () => {
+    expect(tabsFor('admin').some(t => t.view === 'owners')).toBe(false);
+    expect(tabsFor('admin', { owner: true }).map(t => t.view).slice(-1)[0]).toBe('owners');
+    expect(startView('admin', 'owners')).toBe('proposal');
+    expect(startView('admin', 'owners', { owner: true })).toBe('owners');
+  });
   it('treats an unknown role as a rep', () => {
     expect(tabsFor('')).toEqual(tabsFor('rep'));
   });
@@ -27,7 +33,7 @@ describe('nav', () => {
     expect(startView('rep', 'prices')).toBe('schedule');
   });
   it('gives crew leads My crew (first for a rep who also leads a crew) and crew logins My crew + Close out', () => {
-    expect(tabsFor('rep', true).map(t => `${t.view}:${t.label}`)).toEqual(['crew:My crew', 'schedule:Schedule', 'proposal:Proposal', 'open:Open']);
+    expect(tabsFor('rep', { crewLead: true }).map(t => `${t.view}:${t.label}`)).toEqual(['crew:My crew', 'schedule:Schedule', 'proposal:Proposal', 'open:Open']);
     expect(tabsFor('crew').map(t => `${t.view}:${t.label}`)).toEqual(['crew:My crew']);
     expect(tabsFor('admin').find(t => t.view === 'crew')?.label).toBe('Crews');
     expect(startView('crew', null)).toBe('crew');
