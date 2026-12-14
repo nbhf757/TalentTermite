@@ -39,3 +39,12 @@ describe('nav', () => {
     expect(startView('crew', null)).toBe('crew');
   });
 });
+
+describe('price editors', () => {
+  it('gives an office price editor the Prices tab, and only admins get it by role', () => {
+    expect(tabsFor('office').some(t => t.view === 'prices')).toBe(false);
+    expect(tabsFor('office', { priceEditor: true }).some(t => t.view === 'prices')).toBe(true);
+    expect(tabsFor('admin', { priceEditor: true }).filter(t => t.view === 'prices')).toHaveLength(1);
+    expect(tabsFor('crew').some(t => t.view === 'prices')).toBe(false);
+  });
+});

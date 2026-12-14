@@ -79,6 +79,7 @@ export default function App() {
   const [role, setRole] = useState('');
   const [crewLead, setCrewLead] = useState<string | null>(null); // crew game: the crew this user leads, if any
   const [isOwner, setIsOwner] = useState(false); // Owners tab: the database decides (public.owners), not the role
+  const [priceEditor, setPriceEditor] = useState(false); // Prices tab beyond admins (public.price_editors, e.g. Lindsey)
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
   const [view, setViewRaw] = useState<View | null>(null);
   const [sub, setSub] = useState<'materials' | 'education' | null>(null); // pages under Prices
@@ -86,16 +87,18 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const setView = (v: View) => { setViewRaw(v); setSub(null); setMoreOpen(false); sessionStorage.setItem('talent_view', v); window.scrollTo(0, 0); };
   useEffect(() => {
-    if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); return; }
+    if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); return; }
     Promise.all([
       supabase.from('profiles').select('role, full_name').eq('id', session.user.id).maybeSingle(),
       supabase.rpc('is_owner'),
       myCrew(),
-    ]).then(([{ data }, own, lead]) => {
+      supabase.rpc('can_edit_prices'),
+    ]).then(([{ data }, own, lead, pe]) => {
       const r = data?.role ?? '';
       const o = own.data === true;
-      setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o); setCrewLead(lead);
-      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o }));
+      const p = pe.data === true;
+      setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o); setCrewLead(lead); setPriceEditor(p);
+      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p }));
     });
   }, [session]);
   // Search: Ctrl+K or Cmd+K, or / when not typing in a box.
@@ -293,7 +296,7 @@ export default function App() {
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const tabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner });
+  const tabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor });
   const phone = splitForPhone(tabs);
   const back = () => setView(role === 'rep' ? 'schedule' : 'proposal');
   const si = steps.indexOf(shownStep);
@@ -343,7 +346,7 @@ export default function App() {
       : v === 'prices' && sub === 'materials' ? <main><MaterialsEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' && sub === 'education' ? <main><EducationEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' ? <main><PriceEditor onClose={() => { loadPriceBook().then(setBook); back(); }}
-          onMaterials={() => setSub('materials')} onEducation={() => setSub('education')} /></main> : <>
+          onMaterials={isAdmin ? () => setSub('materials') : undefined} onEducation={isAdmin ? () => setSub('education') : undefined} /></main> : <>
       <nav className="steps">
         {steps.map((s, i) => (
           <button key={s} className={s === shownStep ? 'step active' : 'step'} onClick={() => goStep(s)}>{i + 1}. {s}</button>
