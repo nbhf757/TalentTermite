@@ -1,12 +1,15 @@
 // Sales rep scorecard sync (Nathan 2026-12-13). READ-ONLY against FieldRoutes: only search/get calls, nothing is written to FieldRoutes.
 // Called only by pg_cron / sales_call() with header x-sync-key = app_secrets.sales_sync. Deployed with verify_jwt = false.
-// POST {mode:'range', from, to}  sales appointments (31/75/57/1481) in the range + subscriptions added in the range + employee names + customer names.
+// POST {mode:'range', from, to}  sales appointments (31/75/57/1481 + WDI types) in the range + subscriptions added in the range + employee names + customer names.
 // FieldRoutes echoes the API key in every reply's `params`; it is deleted on receipt and never stored or logged.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const s = (v: unknown) => (v == null ? '' : String(v)).trim();
 const ts = (v: unknown) => { const x = s(v); return !x || x.startsWith('0000') ? null : x; };
-const SALES_TYPES = new Set(['31', '75', '57', '1481']);
+// 31 Service Inspection, 75 Foundation Inspection, 57 Second Opinion, 1481 Proposal Sit Down, plus WDI (TMR) inspections
+// (every TMR type except 14 TMR Services, which is a follow-up treatment) so WDI inspectors' rows count their inspections.
+const WDI_TYPES = ['4', '5', '21', '34', '35', '49', '62', '1496', '1498'];
+const SALES_TYPES = new Set(['31', '75', '57', '1481', ...WDI_TYPES]);
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
 function frCall() {

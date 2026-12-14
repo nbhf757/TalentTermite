@@ -7,7 +7,7 @@ create table if not exists public.sales_reps (employee_id text primary key, name
 insert into public.sales_reps(employee_id, name, team, sort) values
  ('10382','Ricky Schmitt','homeowner',1),('10045','Tyler Jackson','homeowner',2),('10663','Jared Creech','homeowner',3),
  ('10691','Bishop Pearce','homeowner',4),('10046','Kyle Wagoner','foundation',5),
- ('10701','William Rodriguez','wdi',10),('10708','Cody Weagly','wdi',11)
+ ('10701','William Rodriguez','wdi',10),('10708','Cody Weagly','wdi',11),('10006','Chuck Roach','wdi',12)
 on conflict (employee_id) do nothing;
 
 create table if not exists public.fr_employees (employee_id text primary key, name text, active boolean, synced_at timestamptz default now());
@@ -61,7 +61,7 @@ sold as (select sold_by employee_id, date_trunc('month', date_added)::date m, co
            count(*) filter (where initial_status = 'Cancelled' or (not active and last_completed is null and date_cancelled is not null)) cxl,
            sum(value) filter (where initial_status = 'Cancelled' or (not active and last_completed is null and date_cancelled is not null)) cxl_v
          from public.sales_subs where coalesce(value,0) > 0 group by 1,2),
-upcoming as (select employee_id, count(*) n from public.sales_appts where status = 0 and day >= current_date and type_id in ('31','75','57','1481') group by 1)
+upcoming as (select employee_id, count(*) n from public.sales_appts where status = 0 and day >= current_date group by 1)
 select r.employee_id, r.name, r.team, r.sort, mo.m as month,
   coalesce(i.n,0) as inspections, coalesce(i.foundation,0) as foundation_inspections, coalesce(st.n,0) as sit_downs,
   coalesce(i.won,0) as inspections_won, coalesce(i.won_value,0) as inspections_won_value, i.med_days as median_days_to_win,

@@ -3,6 +3,7 @@
 //  - inspections = completed Service Inspection / Foundation Inspection / Second Opinion visits on the rep's own route
 //    (a repeat visit to the same customer within 90 days counts once);
 //  - won = that customer signed anything with a value within 90 days of the visit (FieldRoutes subscription added); close rate = won / inspections;
+//  - WDIs = completed WDI (TMR) inspections on the rep's route;
 //  - sold $ = subscriptions where FieldRoutes "Sold by" is the rep, by the date they were added (contract value).
 // Quoted $, calls, texts and emails are not in FieldRoutes' API, so they are listed as not connected.
 import { supabase } from './supabase';
@@ -12,9 +13,11 @@ export type Inspection = { appointment_id: string; day: string; employee_id: str
   won_sub: string | null; won_on: string | null; won_value: number | null; days_to_win: number | null; customer_name: string | null; city: string | null };
 export type Sold = { subscription_id: string; employee_id: string; sold_on: string; service_type: string | null; value: number;
   initial_status: string | null; last_completed: string | null; customer_name: string | null; city: string | null; customer_id?: string; frequency?: number };
-export type SitDown = { employee_id: string; day: string };
+export type SitDown = { employee_id: string; day: string; type_id?: string };
+/** WDI (TMR) inspection types: every TMR type except 14 TMR Services, which is a follow-up treatment. */
+export const WDI_TYPES = ['4', '5', '21', '34', '35', '49', '62', '1496', '1498'];
 export type RepScore = {
-  rep: Rep; inspections: number; foundation: number; sitDowns: number; won: number; open: number; closeRate: number | null;
+  rep: Rep; inspections: number; foundation: number; sitDowns: number; wdis: number; won: number; open: number; closeRate: number | null;
   medianDays: number | null; soldCount: number; soldValue: number; avgSale: number | null; cancelledCount: number; cancelledValue: number; upcoming: number;
 };
 
@@ -67,7 +70,8 @@ export function scoreReps(reps: Rep[], ins: Inspection[], sold: Sold[], sits: Si
     const soldCount = deals(s);
     return {
       rep, inspections: mine.length, foundation: mine.filter(i => i.type_id === '75').length,
-      sitDowns: sits.filter(x => x.employee_id === rep.employee_id).length,
+      sitDowns: sits.filter(x => x.employee_id === rep.employee_id && (x.type_id ?? '1481') === '1481').length,
+      wdis: sits.filter(x => x.employee_id === rep.employee_id && WDI_TYPES.includes(x.type_id ?? '')).length,
       won: won.length, open, closeRate: mine.length ? Math.round((100 * won.length) / mine.length) : null,
       medianDays: median(won.map(i => Number(i.days_to_win ?? 0))),
       soldCount, soldValue, avgSale: soldCount ? Math.round(soldValue / soldCount) : null,
@@ -85,7 +89,7 @@ export function teamRow(rows: RepScore[], ins: Inspection[], today: string): Omi
   const sum = (k: keyof Omit<RepScore, 'rep'>) => rows.reduce((t, r) => t + Number(r[k] ?? 0), 0);
   const soldCount = sum('soldCount'); const soldValue = sum('soldValue');
   return {
-    inspections: sum('inspections'), foundation: sum('foundation'), sitDowns: sum('sitDowns'), won: won.length, open,
+    inspections: sum('inspections'), foundation: sum('foundation'), sitDowns: sum('sitDowns'), wdis: sum('wdis'), won: won.length, open,
     closeRate: mine.length ? Math.round((100 * won.length) / mine.length) : null,
     medianDays: median(won.map(i => Number(i.days_to_win ?? 0))), soldCount, soldValue,
     avgSale: soldCount ? Math.round(soldValue / soldCount) : null, cancelledCount: sum('cancelledCount'), cancelledValue: sum('cancelledValue'), upcoming: sum('upcoming'),
@@ -132,8 +136,8 @@ export async function loadScorecard(from: string, to: string, today: string) {
   const [ins, sold, sits, up, synced] = await Promise.all([
     all<Inspection>((a, b) => sb.from('sales_inspection_list').select('*').in('employee_id', ids).gte('day', from).lte('day', to).order('day', { ascending: false }).range(a, b)),
     all<Sold>((a, b) => sb.from('sales_rep_sold').select('*').in('employee_id', ids).gte('sold_on', from).lte('sold_on', to).order('sold_on', { ascending: false }).range(a, b)),
-    all<SitDown>((a, b) => sb.from('sales_appts').select('employee_id,day').in('employee_id', ids).eq('status', 1).eq('type_id', '1481').gte('day', from).lte('day', to).range(a, b)),
-    all<{ employee_id: string }>((a, b) => sb.from('sales_appts').select('employee_id').in('employee_id', ids).eq('status', 0).gte('day', today).in('type_id', ['31', '75', '57', '1481']).range(a, b)),
+    all<SitDown>((a, b) => sb.from('sales_appts').select('employee_id,day,type_id').in('employee_id', ids).eq('status', 1).in('type_id', ['1481', ...WDI_TYPES]).gte('day', from).lte('day', to).range(a, b)),
+    all<{ employee_id: string }>((a, b) => sb.from('sales_appts').select('employee_id').in('employee_id', ids).eq('status', 0).gte('day', today).in('type_id', ['31', '75', '57', '1481', ...WDI_TYPES]).range(a, b)),
     sb.from('sales_appts').select('synced_at').order('synced_at', { ascending: false }).limit(1),
   ]);
   const upcoming: Record<string, number> = {};
