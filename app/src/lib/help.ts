@@ -29,10 +29,11 @@ export const HELP: HelpSection[] = [
   ]},
   { title: 'Building a proposal', roles: STAFF, topics: [
     { title: 'Customer', text: 'Search FieldRoutes by last name, phone or street address and tap the customer, or type a new one. Pick Talent Foundation Solutions or Talent Pest Control for the branding. Last name, address and a phone or email are needed.' },
-    { title: 'Drawing', text: 'Draw each crawl space or foundation section. The app works out linear feet of wall and interior square feet, and you can override them. Mark each crawl space door. You can add notes and text to the drawing; the customer sees it on the proposal.' },
+    { title: 'Drawing', text: 'Draw each crawl space or foundation section. The app works out linear feet of wall and interior square feet, and you can override them. Mark each crawl space door. Tap ✏️ Marks to add damaged lumber (a red dashed line along the bad joist, beam or sill), damage, rot, beams, joists, piers, notes and your own text; the customer sees the drawing on the proposal.' },
+    { title: 'Save a draft', text: 'Save draft, at the bottom of every step, keeps the proposal in Open under Drafts so you can finish it later, even with no inspection points or work items yet (for example, draw before the inspection). Nothing goes to the customer, the office or FieldRoutes. Tap Continue in Open to pick it up. The draft goes away once you save or sign the real proposal.' },
     { title: 'Inspection', text: 'Answer the 27-point inspection. Findings suggest work on the Work step. Add a note under each finding marked in orange.' },
     { title: 'Work', text: 'Pick the work and quantities. Suggested items come from the inspection. Prices come from the price book.' },
-    { title: 'Proposal and signing', text: 'The customer sees packages with one total, not a price on every line. Pick the payment method and down payment (jobs over $4,000 need at least 25% down). Discounts over 5% flag your manager; 10% is the most. Then sign in person on the screen, Email to customer to sign later, or Save, not signed yet to finish later from Open.' },
+    { title: 'Proposal and signing', text: 'The customer sees packages with one total, not a price on every line. Pick the payment method and down payment (jobs over $4,000 need at least 25% down). Discounts over 5% flag your manager; 10% is the most. Then sign in person on the screen, Email to customer to sign later, or Save, not signed yet to finish later from Open. Save, not signed yet does not email the customer: it numbers the proposal and adds a NOT SIGNED copy to FieldRoutes, hidden from the customer portal.' },
     { title: 'When the customer opens it', text: 'When you email a proposal to sign, you get an alert the first time the customer opens it. Open shows how many times it was opened.' },
   ]},
   { title: 'Open proposals', roles: STAFF, topics: [
@@ -60,6 +61,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-14-drafts', date: 'Dec 14, 2026', title: 'Save draft and damaged lumber', roles: STAFF,
+    text: 'New Save draft button at the bottom of every proposal step: keep a proposal at any point (drawing done, no inspection yet) and finish it later from Open > Drafts. Nothing is sent to the customer. On the Drawing, tap ✏️ Marks for damaged lumber (a red dashed line along the bad joist, beam or sill), damage, rot, joists, beams, notes and text.' },
   { id: '2026-12-14-crew', date: 'Dec 14, 2026', title: 'Crew points and streaks', roles: ['admin', 'manager', 'office', 'crew'],
     text: 'New crew screen: booked vs done as points toward the day\'s goal (100 points = the crew\'s daily goal, no dollars), the next two weeks, a streak of days at goal, callbacks and what they cost, a weekly leaderboard and badges. Crew leads tap Done on each job; FieldRoutes and GPS fill in if they forget.' },
   { id: '2026-12-13-sales', date: 'Dec 13, 2026', title: 'Sales rep scorecard', roles: ['admin', 'manager'],
