@@ -78,7 +78,6 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [role, setRole] = useState('');
   const [crewLead, setCrewLead] = useState<string | null>(null); // crew game: the crew this user leads, if any
-  const [crewTab, setCrewTab] = useState<'game' | 'closeout'>('game');
   const [isOwner, setIsOwner] = useState(false); // Owners tab: the database decides (public.owners), not the role
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
   const [view, setViewRaw] = useState<View | null>(null);
@@ -270,23 +269,20 @@ export default function App() {
     </div>
   );
 
-  // Crew leads see their crew's game (points, never dollars) and close out jobs: never proposals, prices or costs.
+  // Crew leads see one page: their crew's game (points, never dollars) and where they stand against the other crews.
+  // No tabs, no proposals, prices or costs (Nathan 2026-12-14: "as simple as absolutely possible"; close-out lives in FieldRoutes).
   if (role === 'crew') return (
     <div className="app">
       <header className="topbar">
         <span className="brand">Talent</span>
-        <span className="sub">{crewTab === 'game' ? 'My crew' : 'Job close-out'}</span>
+        <span className="sub">My crew</span>
         <span className="top-actions">
           <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
         </span>
       </header>
       <UpdateBanner />
-      <nav className="tabbar" aria-label="Main">
-        <button className={`tabbar-btn${crewTab === 'game' ? ' active' : ''}`} onClick={() => setCrewTab('game')}><span className="tb-ic" aria-hidden="true">🎯</span><span>My crew</span></button>
-        <button className={`tabbar-btn${crewTab === 'closeout' ? ' active' : ''}`} onClick={() => setCrewTab('closeout')}><span className="tb-ic" aria-hidden="true">✅</span><span>Close out</span></button>
-      </nav>
-      <main>{crewTab === 'game' ? <CrewGameScreen /> : <CloseoutScreen />}</main>
-      <FeedbackButton screen={crewTab === 'game' ? 'My crew' : 'Close-out'} proposalRef={null} />
+      <main><CrewGameScreen /></main>
+      <FeedbackButton screen="My crew" proposalRef={null} />
     </div>
   );
 
