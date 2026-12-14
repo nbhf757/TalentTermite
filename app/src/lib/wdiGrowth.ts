@@ -55,3 +55,24 @@ export function monthPairs(g: Growth) {
     return { mm, started: i + 1 <= m, partial: i + 1 === m, cur: byMonth.get(`${y}-${mm}`) ?? empty(`${y}-${mm}`), ly: byMonth.get(`${y - 1}-${mm}`) ?? empty(`${y - 1}-${mm}`) };
   });
 }
+
+// Agent recruitment (Nathan 2026-12-14): agents brought in through a recruiter's first-time "special" WDI type
+// (TMR- Corry Special 1498, TMR- Artie Special 1496; public.wdi_recruiters maps type -> recruiter).
+export type RecruitAgent = { flag_id: string; agent: string; brokerage: string | null; first_special: string; specials: number;
+  wdis_since: number; regular_since: number; before_12: number; last_wdi: string };
+export type Recruiter = { recruiter: string; type_id: string; specials: number; agents: RecruitAgent[];
+  untagged: { day: string; customer_id: string; name: string | null; address: string | null; city: string | null }[] };
+export type Recruitment = { recruiters: Recruiter[]; flags_checked_through: string | null };
+
+export async function loadRecruitment(): Promise<Recruitment> {
+  if (!supabase) throw new Error('Not connected');
+  const { data, error } = await supabase.rpc('wdi_recruitment');
+  if (error) throw new Error(error.message);
+  return data as Recruitment;
+}
+
+/** Recruiters Nathan asked to see even before FieldRoutes has a special type for them. */
+export const EXPECTED_RECRUITERS = ['Corry Scott', 'Jared Creech'];
+
+/** Agents who sent a regular (non-special) WDI after their first special = the ones who stuck. */
+export const converted = (r: Recruiter) => r.agents.filter(a => a.regular_since > 0).length;

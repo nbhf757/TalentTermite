@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { WDI_KIND_LABEL } from '../lib/wdi';
 import { loadSavedWdis, matchesWdi, type SavedWdi } from '../lib/wdiSubmit';
 import WdiGrowth from './WdiGrowth';
+import WdiRecruitment from './WdiRecruitment';
 
 /** WDIs tab: real estate growth (WDIs and agents vs last year) and the saved WDI reports. */
 export default function WdiList({ onRevise, onClose }: { onRevise: (r: SavedWdi) => void; onClose: () => void }) {
-  const [tab, setTab] = useState<'growth' | 'reports'>('growth');
+  const [tab, setTab] = useState<'growth' | 'recruit' | 'reports'>('growth');
   return (
     <div className="screen">
       <div className="row-between">
@@ -14,9 +15,10 @@ export default function WdiList({ onRevise, onClose }: { onRevise: (r: SavedWdi)
       </div>
       <div className="chips">
         <button className={tab === 'growth' ? 'primary' : ''} onClick={() => setTab('growth')}>Real estate growth</button>
+        <button className={tab === 'recruit' ? 'primary' : ''} onClick={() => setTab('recruit')}>Agent recruitment</button>
         <button className={tab === 'reports' ? 'primary' : ''} onClick={() => setTab('reports')}>WDI reports</button>
       </div>
-      {tab === 'growth' ? <WdiGrowth /> : <Reports onRevise={onRevise} />}
+      {tab === 'growth' ? <WdiGrowth /> : tab === 'recruit' ? <WdiRecruitment /> : <Reports onRevise={onRevise} />}
     </div>
   );
 }
