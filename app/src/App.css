@@ -742,3 +742,10 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .sb.game .game-hero { margin-top: 0; }
 .sb.game .game-feed > div { margin: 4px 0; font-size: 14px; }
 .game-badge-how { font-size: 10px; font-weight: 400; color: #9ca3af; }
+/* Ask for a Google review (Nathan 2026-12-15) */
+.review-ask-btn { width: 100%; margin-top: 10px; background: #fffbea; border: 1px solid #d4a514; color: #7a5a00; font-weight: 700; }
+.review-ask { margin-top: 10px; padding: 10px 12px; border: 1px solid #d4a514; background: #fffdf3; border-radius: 12px; text-align: center; }
+.review-ask .row-between { text-align: left; }
+.review-qr { width: 180px; height: 180px; display: block; margin: 6px auto; image-rendering: pixelated; }
+.review-text { display: block; margin: 6px 0; padding: 10px; border-radius: 10px; text-decoration: none; background: #6aa121; color: #fff !important; font-weight: 700; }
+.game-feed .review { color: #7a5a00; }

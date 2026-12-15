@@ -5,6 +5,7 @@ import { cleanWeek, clockToday, todayJobs, weekRace } from '../lib/crewToday';
 import CrewJobCard from './CrewJobCard';
 import { loadPhotos, photoState, type PhotoData } from '../lib/crewPhotos';
 import { CallbacksCard, VisitCard } from './CrewGameScreen';
+import { withReviews, type ReviewLink } from '../lib/reviews';
 
 const fmtTime = (t?: string) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -18,7 +19,7 @@ const short = (v: Visit) => (v.customer ?? '').replace(/^\d{5} /, ''); // FieldR
  * Tapping a job opens its card (layout A, Nathan 2026-12-15): address to navigate, the job's items, the clock, and an
  * optional Done.
  */
-export default function CrewScoreboard({ onFull, crew, preview, previewTime, previewPhotos }: { onFull: () => void; crew?: string; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData }) {
+export default function CrewScoreboard({ onFull, crew, preview, previewTime, previewPhotos, reviewPreview }: { onFull: () => void; crew?: string; reviewPreview?: ReviewLink; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData }) {
   const [data, setData] = useState<GameData | null>(preview ?? null);
   const [time, setTime] = useState<TimeData | null>(previewTime ?? null);
   const [photos, setPhotos] = useState<PhotoData | null>(previewPhotos ?? null); // CompanyCam check; the page works without it
@@ -28,7 +29,7 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   const [period, setPeriod] = useState<'week' | 'month'>('week');
   const load = useCallback(() => {
     if (preview) return;
-    loadGame(crew).then(d => { setData(d); loadTime(d.crew).then(setTime).catch(() => setTime(null)); loadPhotos(crew).then(setPhotos).catch(() => setPhotos(null)); }).catch(e => setErr((e as Error).message));
+    loadGame(crew).then(d => { setData(d); withReviews(d).then(x => setData(cur => (cur && cur.today === x.today && cur.crew === x.crew ? { ...cur, reviews: x.reviews, review_points: x.review_points } : cur))); loadTime(d.crew).then(setTime).catch(() => setTime(null)); loadPhotos(crew).then(setPhotos).catch(() => setPhotos(null)); }).catch(e => setErr((e as Error).message));
   }, [preview, crew]);
   useEffect(() => { load(); }, [load]);
 
@@ -85,7 +86,7 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
         <div className="small muted sb-of">Job {i + 1} of {view.all.length}</div>
         {more ? <><VisitCard v={job} d={data} t={time} open onOpen={() => setMore(false)} onSave={save} />
           <button className="link small" onClick={() => setMore(false)}>← Back to the job</button></>
-          : <CrewJobCard n={i + 1} v={job} d={data} t={time} onSave={save} onMore={() => setMore(true)} photos={job.reservice ? undefined : photos?.jobs[job.id]} />}
+          : <CrewJobCard n={i + 1} v={job} d={data} t={time} onSave={save} onMore={() => setMore(true)} photos={job.reservice ? undefined : photos?.jobs[job.id]} reviewPreview={reviewPreview} />}
         {rest.length > 0 && <div className="sb-then small"><b>Then:</b> {rest.map(v => (
           <button key={v.id} className="link" onClick={() => go(v.id)}>{fmtTime(v.start)} {short(v)}</button>))}</div>}
       </div>
@@ -206,7 +207,7 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
       {view.wins.length > 0 && <section className="card game-feed">
         <h3 className="game-h">Team wins</h3>
         <p className="game-sub">Shout-outs from the last week</p>
-        {view.wins.map((w, i) => <div key={i}>{w.icon} <b>{w.crew}</b> {w.text} <span className="small muted">· {new Date(`${w.day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}</span></div>)}
+        {view.wins.map((w, i) => <div key={i} className={w.review ? 'review' : ''}>{w.icon} <b>{w.crew}</b> {w.text} <span className="small muted">· {new Date(`${w.day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}</span></div>)}
       </section>}
 
       <section className="card">
@@ -251,7 +252,8 @@ function PointsCard({ b, rules }: { b: Board & { lost: number }; rules: Rules })
         {line(<>✅ Finished work <span className="small muted">(100 pts = a full day's goal, never multiplied)</span></>, b.base + b.lost)}
         {b.lost > 0 && line(<>🔁 Callbacks <span className="small muted">({rules.callback_penalty} each)</span></>, -b.lost)}
         {line(<>⏰ On site by {fmtTime(rules.ontime_target ?? '08:30')} <span className="small muted">(+{rules.ontime_points ?? 10} on time, −{rules.ontime_points ?? 10} late)</span></>, b.onTime)}
-        {line(<>🔥 Streak multiplier on on-time points <span className="small muted">(5+ days 1.2×, 10+ 1.35×, 20+ 1.5×)</span></>, b.streakPts)}
+        {(b.reviews ?? 0) > 0 && line(<>⭐ Google reviews × {b.reviews} <span className="small muted">(+{b.reviewPts! / b.reviews!} each, 4-5 stars)</span></>, b.reviewPts ?? 0)}
+        {line(<>🔥 Streak multiplier on on-time & review points <span className="small muted">(5+ days 1.2×, 10+ 1.35×, 20+ 1.5×)</span></>, b.streakPts)}
         {line(<>🎯 Weekly challenge</>, b.challengePts)}
         <span><b>Total</b></span><span className="p">{b.points}</span>
       </div>

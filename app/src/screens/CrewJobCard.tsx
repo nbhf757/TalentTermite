@@ -1,4 +1,6 @@
 import { type CheckResult, type GameData, type Visit } from '../lib/crewGame';
+import ReviewAsk from '../components/ReviewAsk';
+import type { ReviewLink } from '../lib/reviews';
 import { expectedHours, type TimeData } from '../lib/crewTime';
 import { clockLine, navLink } from '../lib/crewToday';
 import { fmtClock, photoState, type JobPhotos } from '../lib/crewPhotos';
@@ -13,8 +15,8 @@ const fmtTime = (t?: string) => {
 // Crew lead job view (Nathan 2026-12-15: tap a job on the scoreboard to see it like layout A): when, who, where (tap to
 // navigate), the job's items, the clock, and one big Done. FieldRoutes completion shows as done without a tap.
 /** One big job card: when, who, where (tap to navigate), what we're doing, and one big Done. */
-export default function CrewJobCard({ n, v, d, t, onSave, onMore, photos }: {
-  n: number; v: Visit; d: GameData; t: TimeData | null; onSave: (v: Visit, r: CheckResult | null, did?: string[]) => void; onMore: () => void;
+export default function CrewJobCard({ n, v, d, t, onSave, onMore, photos, reviewPreview }: {
+  reviewPreview?: ReviewLink; n: number; v: Visit; d: GameData; t: TimeData | null; onSave: (v: Visit, r: CheckResult | null, did?: string[]) => void; onMore: () => void;
   photos?: JobPhotos;
 }) {
   const [ask, setAsk] = useState(false); // "take your after photos first?" before an app Done
@@ -63,6 +65,7 @@ export default function CrewJobCard({ n, v, d, t, onSave, onMore, photos }: {
         </button>
         {<button className="link small" onClick={onMore}>{res === 'partial' ? '½ Part done (change)' : res === 'blocked' ? "Couldn't (change)" : 'Not all done?'}</button>}
       </div>
+      {!v.reservice && v.day === d.today && <ReviewAsk appointmentId={v.id} from={`the ${d.crew} crew at Talent`} preview={reviewPreview} />}
     </section>
   );
 }

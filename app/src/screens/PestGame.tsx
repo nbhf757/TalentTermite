@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { loadShoutouts, shoutText, type Shoutouts } from '../lib/reviews';
 import { BADGES, boardRange, feedText, gapText, loadGame, medal, money, multFor, nextMultText, ordinal, type Game, type GameRow } from '../lib/pest';
 
 const RANGES = [{ key: 'week', label: 'This week' }, { key: 'month', label: 'This month' }, { key: 'last_month', label: 'Last month' }] as const;
@@ -11,9 +12,10 @@ const DOW = ['M', 'T', 'W', 'T', 'F'];
  * a leaderboard everyone sees, team wins and badges. Points are bragging rights only; pay is the referral card.
  * leaderboardOnly: the office/lead view under the full table.
  */
-export default function PestGame({ today, asTech, leaderboardOnly = false, preview }: {
-  today: string; asTech?: string; leaderboardOnly?: boolean; preview?: Game;
+export default function PestGame({ today, asTech, leaderboardOnly = false, preview, previewReviews }: {
+  today: string; asTech?: string; leaderboardOnly?: boolean; preview?: Game; previewReviews?: Shoutouts;
 }) {
+  const [rv, setRv] = useState<Shoutouts | null>(previewReviews ?? null);
   const [range, setRange] = useState<RangeKey>('week');
   const [g, setG] = useState<Game | null>(preview ?? null);
   const [err, setErr] = useState('');
@@ -22,6 +24,11 @@ export default function PestGame({ today, asTech, leaderboardOnly = false, previ
     const r = boardRange(range, today);
     setG(null); setErr('');
     loadGame(r.from, r.to, asTech).then(setG).catch(e => setErr((e as Error).message));
+    // Google reviews credited to techs (Nathan 2026-12-15): the points are already in the server's totals; this is for
+    // the shout-outs and the points breakdown. Last 14 days for the feed, the period for the count.
+    const f = new Date(`${today}T12:00:00Z`); f.setUTCDate(f.getUTCDate() - 14);
+    const from = [r.from, f.toISOString().slice(0, 10)].sort()[0];
+    loadShoutouts(from, r.to).then(setRv).catch(() => setRv(null));
   }, [range, today, asTech, preview]);
 
   const chips = (
@@ -44,6 +51,8 @@ export default function PestGame({ today, asTech, leaderboardOnly = false, previ
   if (err) return <section className="card"><p className="warn-text small">{err}</p></section>;
   if (!g) return <section className="card"><p className="muted small">Loading your scoreboard…</p></section>;
   const me = g.rows.find(r => r.me);
+  const fortnight = (() => { const f = new Date(`${g.today}T12:00:00Z`); f.setUTCDate(f.getUTCDate() - 14); return f.toISOString().slice(0, 10); })();
+  const pestReviews = (rv?.rows ?? []).filter(x => x.kind === 'pest' && x.day >= fortnight).slice(0, 5);
 
   return (
     <div className="game">
@@ -54,7 +63,7 @@ export default function PestGame({ today, asTech, leaderboardOnly = false, previ
         {me ? <Hero g={g} me={me} /> : <p className="muted small">No scored stops yet in this period.</p>}
       </section>
 
-      {g.mine && <PointsCard g={g} period={period} />}
+      {g.mine && <PointsCard g={g} period={period} reviews={(rv?.rows ?? []).filter(x => x.kind === 'pest' && x.who === g.me && x.day >= g.from && x.day <= g.to).length} reviewPts={rv?.points ?? 25} />}
       {g.challenge && <Challenge g={g} />}
 
       <section className="card">
@@ -63,10 +72,11 @@ export default function PestGame({ today, asTech, leaderboardOnly = false, previ
         <Leaderboard g={g} period={period} />
       </section>
 
-      {g.feed.length > 0 && (
+      {(g.feed.length > 0 || pestReviews.length > 0) && (
         <section className="card game-feed">
           <h3 className="game-h">Team wins</h3>
           <p className="game-sub">Shout-outs from the last two weeks</p>
+          {pestReviews.map((x, i) => <div key={`r${i}`} className="review">⭐ <b>{x.who.split(' ')[0]}</b> got a {shoutText(x)}</div>)}
           {g.feed.map((e, i) => { const t = feedText(e); return <div key={i}>{t.icon} <b>{t.who}</b>{t.rest}</div>; })}
         </section>
       )}
@@ -144,7 +154,7 @@ function Hero({ g, me }: { g: Game; me: GameRow }) {
   );
 }
 
-function PointsCard({ g, period }: { g: Game; period: string }) {
+function PointsCard({ g, period, reviews, reviewPts }: { g: Game; period: string; reviews: number; reviewPts: number }) {
   const m = g.mine!, r = g.rules;
   const me = g.rows.find(x => x.me);
   const bonus = (me?.challenge_wins ?? 0) * r.challenge_bonus;
@@ -159,6 +169,7 @@ function PointsCard({ g, period }: { g: Game; period: string }) {
         {line(<>✅ Stops on target × {m.on_target} <span className="small muted">({r.on_target} each)</span></>, m.on_target_pts)}
         {line(<>👀 Counted leads × {m.leads} <span className="small muted">({r.lead} each)</span></>, m.leads_pts)}
         {line(<>📅 Leads that booked an inspection × {m.booked} <span className="small muted">({r.booked} each)</span></>, m.booked_pts)}
+        {reviews > 0 && line(<>⭐ Google reviews × {reviews} <span className="small muted">({reviewPts} each, 4-5 stars)</span></>, reviews * reviewPts)}
         {line(<>🔥 Streak multiplier <span className="small muted">(5+ days 1.2×, 10+ 1.35×, 20+ 1.5×)</span></>, m.streak_pts)}
         {bonus > 0 && line(<>🎯 Weekly challenge won × {me?.challenge_wins}</>, bonus)}
         {line(<>⏱️ Rushed stops × {m.rushed} <span className="small muted">(under half the time)</span></>, m.rushed_pts)}

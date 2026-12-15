@@ -39,6 +39,9 @@ export type GameData = {
   /** first GPS arrival at a job per crew-day, HH:MM Eastern */
   ontime?: { day: string; crew: string; arrive: string }[];
   visits: Visit[];
+  /** Google reviews credited to crews (client-attached from review_shoutouts, Nathan 2026-12-15) */
+  reviews?: { day: string; who: string; stars: number; first?: string | null; comment?: string | null; kind?: string }[];
+  review_points?: number;
 };
 
 /** "What did you do?" = the job's own line items (Nathan 2026-12-14: tied to the proposal, not a standard list), plus Other
@@ -186,15 +189,22 @@ export function nextMultText(n: number): string | null {
 /** Extra points the streak adds to a day's BEHAVIOR points (Nathan 2026-12-15: never multiply the 100-point revenue
  *  points). Behavior points per day = the on-time score when it's positive (on site by the target). The streak counted
  *  through that day sets the multiplier; off, excused, light and in-progress days are skipped and a miss resets it. */
-export function streakBonus(days: Day[], ot: OnTime[] = []): Map<string, number> {
+export function streakBonus(days: Day[], ot: OnTime[] = [], reviewPts: Map<string, number> = new Map()): Map<string, number> {
   const out = new Map<string, number>();
   const early = new Map(ot.filter(o => o.score > 0).map(o => [o.day, o.score]));
   let run = 0;
   for (const x of days) {
     if (x.state === 'met') run++; else if (x.state === 'missed') run = 0;
-    const m = streakMult(run), pts = early.get(x.day) ?? 0;
-    if (m > 1 && pts > 0 && x.day) out.set(x.day, Math.round(pts * (m - 1)));
+    const m = streakMult(run), pts = (early.get(x.day) ?? 0) + (reviewPts.get(x.day) ?? 0);
+    if (m > 1 && pts > 0) out.set(x.day, Math.round(pts * (m - 1)));
   }
+  return out;
+}
+
+/** Review points per day for one crew (+points per credited 4-5 star Google review, Nathan 2026-12-15). */
+export function reviewDays(d: GameData, crew: string): Map<string, number> {
+  const out = new Map<string, number>(), p = d.review_points ?? 25;
+  for (const r of d.reviews ?? []) if (r.who === crew && (r.kind ?? 'crew') === 'crew') out.set(r.day, (out.get(r.day) ?? 0) + p);
   return out;
 }
 
@@ -213,28 +223,29 @@ export function weekChallenge(d: GameData, crew: string, week = weekStart(d.toda
 /** prev = the same crew's points in the previous week (or month, for the month board). points = base (job points net
  *  of callbacks, never multiplied) + behavior points: on-time score, its streak multiplier, and the weekly challenge.
  *  pct stays base / goal. */
-export type Board = { crew: string; points: number; base: number; streakPts: number; challengePts: number; goal: number; pct: number; prev: number; streak: number; callbacks: number; onTime: number };
+export type Board = { crew: string; points: number; base: number; reviewPts?: number; reviews?: number; streakPts: number; challengePts: number; goal: number; pct: number; prev: number; streak: number; callbacks: number; onTime: number };
 
 /** Crews ranked by points so far in a period, net of callbacks (each crew's points scale to its own goal, so it's fair). */
 function board(d: GameData, from: string, to: string, prevFrom: string, prevTo: string): Board[] {
   const month = d.today.slice(0, 7);
   return d.crews.map(crew => {
     const days = crewDays(d, crew);
-    const ot = onTime(d, crew);
-    const bonus = streakBonus(days, ot);
+    const ot = onTime(d, crew), rv = reviewDays(d, crew);
+    const bonus = streakBonus(days, ot, rv);
     const total = (a: string, b: string) => {
       const xs = days.filter(x => x.day >= a && x.day <= b && x.day <= d.today);
       const base = xs.reduce((s, x) => s + x.net, 0), streakPts = xs.reduce((s, x) => s + (bonus.get(x.day) ?? 0), 0);
       const onTimePts = ot.filter(o => o.day >= a && o.day <= b && o.day <= d.today).reduce((s, o) => s + o.score, 0);
+      const reviewPts = [...rv].filter(([k]) => k >= a && k <= b && k <= d.today).reduce((s, [, v]) => s + v, 0);
       let challengePts = 0; // each week whose Monday falls in the period
       for (let wk = weekStart(a) < a ? addDays(weekStart(a), 7) : a; wk <= b && wk <= d.today; wk = addDays(wk, 7))
         if (weekChallenge(d, crew, wk, days).won) challengePts += CHALLENGE.bonus;
-      return { base, onTimePts, streakPts, challengePts, goal: xs.reduce((s, x) => s + x.goal, 0) };
+      return { base, onTimePts, reviewPts, streakPts, challengePts, goal: xs.reduce((s, x) => s + x.goal, 0) };
     };
-    const cur = total(from, to), points = cur.base + cur.onTimePts + cur.streakPts + cur.challengePts;
-    const p = total(prevFrom, prevTo), prev = p.base + p.onTimePts + p.streakPts + p.challengePts;
+    const cur = total(from, to), points = cur.base + cur.onTimePts + cur.reviewPts + cur.streakPts + cur.challengePts;
+    const p = total(prevFrom, prevTo), prev = p.base + p.onTimePts + p.reviewPts + p.streakPts + p.challengePts;
     const onTimeP = cur.onTimePts;
-    return { crew, points, base: cur.base, streakPts: cur.streakPts, challengePts: cur.challengePts, goal: cur.goal, pct: cur.goal ? cur.base / cur.goal : 0, prev, streak: streaks(days).current, onTime: onTimeP,
+    return { crew, points, base: cur.base, reviewPts: cur.reviewPts, reviews: cur.reviewPts / (d.review_points ?? 25), streakPts: cur.streakPts, challengePts: cur.challengePts, goal: cur.goal, pct: cur.goal ? cur.base / cur.goal : 0, prev, streak: streaks(days).current, onTime: onTimeP,
       callbacks: days.filter(x => x.day.startsWith(month)).reduce((a, x) => a + x.callbacks, 0) };
   }).sort((a, b) => b.points - a.points || b.prev - a.prev);
 }
@@ -342,7 +353,7 @@ export const smsLink = (num: string, body: string) => `sms:${num}?&body=${encode
 
 /** Team wins (the pest game's shout-outs, Nathan 2026-12-15): goal hits, big days, streak milestones and challenges won
  *  across every crew in the last 7 days, newest first. */
-export type Win = { day: string; crew: string; icon: string; text: string };
+export type Win = { day: string; crew: string; icon: string; text: string; review?: boolean };
 export function teamWins(d: GameData, limit = 8): Win[] {
   const from = addDays(d.today, -7), out: Win[] = [];
   for (const crew of d.crews) {
@@ -358,5 +369,10 @@ export function teamWins(d: GameData, limit = 8): Win[] {
     const last = addDays(weekStart(d.today), -7);
     if (last >= addDays(from, -7) && weekChallenge(d, crew, last, days).won) out.push({ day: addDays(last, 4), crew, icon: '🎯', text: "won last week's challenge" });
   }
-  return out.sort((a, b) => b.day.localeCompare(a.day)).slice(0, limit);
+  for (const r of d.reviews ?? []) if (r.day >= from && (r.kind ?? 'crew') === 'crew') {
+    const c = (r.comment ?? '').replace(/\s+/g, ' ').trim();
+    out.push({ day: r.day, crew: r.who, icon: '⭐', review: true,
+      text: `got a ${r.stars}★ Google review${r.first ? ` from ${r.first}` : ''}${c ? `: “${c.length > 80 ? `${c.slice(0, 80).replace(/\s\S*$/, '')}…` : c}”` : ''}` });
+  }
+  return out.sort((a, b) => Number(!!b.review) - Number(!!a.review) || b.day.localeCompare(a.day)).slice(0, limit);
 }

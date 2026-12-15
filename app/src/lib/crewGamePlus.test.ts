@@ -51,3 +51,16 @@ describe('team wins', () => {
     expect(w.map(x => `${x.crew} ${x.icon}`)).toEqual(['Sonic 💪', 'Sonic 🔥', 'Sonic ✅', 'Sonic ✅']);
   });
 });
+
+describe('google reviews', () => {
+  const rv = [{ day: '2026-12-15', who: 'Sonic', stars: 5, first: 'Fred', comment: 'cleaned up like they were not even there', kind: 'crew' },
+    { day: '2026-12-15', who: 'Dakota Rench', stars: 5, kind: 'pest' }];
+  it('adds review points to the crew board (pest reviews ignored) and shouts them out first', () => {
+    const d = game(days(['2026-12-14', '2026-12-15']), { reviews: rv, review_points: 25 });
+    const b = leaderboard(d).find(x => x.crew === 'Sonic')!;
+    expect(b).toMatchObject({ base: 200, reviewPts: 25, reviews: 1 });
+    expect(b.points).toBe(225);
+    expect(teamWins(d)[0]).toMatchObject({ crew: 'Sonic', icon: '⭐', review: true });
+    expect(teamWins(d)[0].text).toContain('from Fred');
+  });
+});
