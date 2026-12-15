@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { askForWork, checkOff, crewDays, leaderboard, loadGame, onTime, smsLink, streaks, weekStart, type CheckResult, type GameData, type Visit } from '../lib/crewGame';
-import { driving, fmtMin, loadTime, onSiteByCrew, pctOnSite, sum, workdays, type TimeData } from '../lib/crewTime';
+import { busiestTruck, fmtMin, jobByHour, loadTime, siteBar, weekSite, type TimeData } from '../lib/crewTime';
 import { cleanWeek, clockToday, todayJobs, weekRace } from '../lib/crewToday';
 import CrewJobCard from './CrewJobCard';
 import { VisitCard } from './CrewGameScreen';
@@ -108,7 +108,7 @@ export default function CrewScoreboard({ onFull, preview, previewTime }: { onFul
       {view.race && <div className="sb-race"><b>{view.race.medal} {view.race.place} this week.</b> {view.race.text}<br />
         <span className={`small ${view.week.clean ? 'ok-text' : 'cb-text'}`}>{view.week.clean ? '🧹 Clean week: no callbacks' : `⚠️ ${view.week.callbacks} callback${view.week.callbacks === 1 ? '' : 's'} this week: −${view.week.lost} pts`}</span></div>}
 
-      {time && <OnSiteDial t={time} crew={data.crew} today={data.today} />}
+      {time && <OnSiteBar t={time} today={data.today} />}
 
       <div className="sb-stats">
         <div className="sb-stat"><b>🔥 {view.streak}</b><span className="small">day streak</span></div>
@@ -130,32 +130,50 @@ export default function CrewScoreboard({ onFull, preview, previewTime }: { onFul
   );
 }
 
-/** Truck time on a job site (Nathan 2026-12-15: "displayed clearly, perhaps in a dial % chart"). Today's GPS (pulled
- *  hourly), else the last workday, with the last 7 days for context. */
-function OnSiteDial({ t, crew, today }: { t: TimeData; crew: string; today: string }) {
-  const days = workdays(t, crew);
-  const d = days.find(x => x.day === today) ?? days[0];
-  if (!d) return null;
-  const tot = sum([d]), pct = pctOnSite(tot);
-  const from = new Date(`${today}T12:00:00Z`); from.setUTCDate(from.getUTCDate() - 7);
-  const wk = onSiteByCrew(t, from.toISOString().slice(0, 10), today)[crew];
-  // Blue, not green: points are green, truck time is blue, so the two dials never read as the same thing (Nathan 2026-12-15).
-  const r = 34, c = 2 * Math.PI * r, col = '#2563eb';
-  const stopped = tot.other + tot.approved + tot.break;
+/** Time on job sites (Nathan 2026-12-15, picked "big number + bar vs goal"): hours on site in big type, a bar filling
+ *  toward the daily goal (the same hours-per-100-points behind the job clock), and a mark at the crew's 7-day average. */
+function OnSiteBar({ t, today }: { t: TimeData; today: string }) {
+  const [open, setOpen] = useState(false);
+  const b = siteBar(t, today);
+  if (!b) return null;
+  const max = Math.max(b.goal, b.job, b.avg ?? 0), at = (m: number) => `${Math.min(100, (m / max) * 100)}%`;
+  const left = b.goal - b.job;
   return (
-    <section className="card sb-site">
-      <svg viewBox="0 0 84 84" className="sb-site-dial" aria-label={`${Math.round(pct * 100)}% of truck time on a job site`}>
-        <circle cx="42" cy="42" r={r} fill="none" stroke="#e3ebfb" strokeWidth="10" />
-        <circle cx="42" cy="42" r={r} fill="none" stroke={col} strokeWidth="10" strokeLinecap="round" strokeDasharray={`${c * pct} ${c}`} transform="rotate(-90 42 42)" />
-        <text x="42" y="44" textAnchor="middle" fontSize="18" fontWeight="800" fill="#1e3a8a">{Math.round(pct * 100)}%</text>
-        <text x="42" y="55" textAnchor="middle" fontSize="7" fill="#5b6470">on site</text>
-      </svg>
-      <div className="sb-site-text">
-        <div className="sb-label time">🚚 Truck time on site {d.day === today ? 'today' : 'last workday'}</div>
-        <div><b>{fmtMin(tot.job)}</b> on job sites of {fmtMin(tot.span)} {d.trucks > 1 ? `truck time (${d.trucks} trucks)` : 'out'}</div>
-        <div className="small muted">Driving {fmtMin(driving(tot))}{stopped > 0 ? ` · stops ${fmtMin(stopped)}` : ''}</div>
-        {wk != null && <div className="small muted">Last 7 days: {Math.round(wk * 100)}%</div>}
+    <section className="card sb-site" role="button" onClick={() => setOpen(!open)}>
+      <div className="row-between"><span className="sb-label time">🚚 Time on job sites {b.isToday ? 'today' : 'last workday'}</span>
+        <span className="small muted">{open ? 'Less ▴' : 'Hour by hour ▾'}</span></div>
+      <div className="sb-site-num"><b>{fmtMin(b.job)}</b> <span className="small muted">of {fmtMin(b.goal)} goal</span></div>
+      <div className="sb-site-bar" role="img" aria-label={`${fmtMin(b.job)} of a ${fmtMin(b.goal)} goal`}>
+        <i style={{ width: at(b.job) }} className={b.job >= b.goal ? 'met' : ''} />
+        <span className="sb-goal" style={{ left: at(b.goal) }}><em>goal</em></span>
+        {b.avg != null && <span className="sb-avg" style={{ left: at(b.avg) }}><em>your avg</em></span>}
       </div>
+      <div className="small muted">{left > 0 ? `${fmtMin(left)} to go` : `Goal hit, +${fmtMin(-left)}`} · driving {fmtMin(b.driving)}{b.isToday ? ' today' : ''}</div>
+      {open && <SiteDetail t={t} day={b.day} today={today} goal={b.goal} />}
     </section>
+  );
+}
+
+/** Tapped open (Nathan 2026-12-15): on a job hour by hour, and this week day by day. */
+function SiteDetail({ t, day, today, goal }: { t: TimeData; day: string; today: string; goal: number }) {
+  const hours = jobByHour(busiestTruck(t, day));
+  const nowH = day === today ? new Date().getHours() : 24;
+  const week = weekSite(t, weekStart(today));
+  const hr = (h: number) => `${((h + 11) % 12) + 1}`;
+  return (
+    <div className="sb-detail" onClick={e => e.stopPropagation()}>
+      <div className="small"><b>On a job, hour by hour</b></div>
+      <div className="sb-hours">{hours.map(h => (
+        <div key={h.hour} className={`sb-hour${h.hour > nowH ? ' later' : ''}`} title={`${hr(h.hour)}:00: ${Math.round(h.minutes)} min on a job`}>
+          <b style={{ height: `${Math.min(100, (h.minutes / 60) * 100)}%` }} /></div>))}</div>
+      <div className="sb-hour-labels">{hours.map(h => <span key={h.hour}>{hr(h.hour)}</span>)}</div>
+      <div className="small" style={{ marginTop: 14 }}><b>This week</b> <span className="muted">(green line = {fmtMin(goal)} goal)</span></div>
+      <div className="sb-week">{week.map(w => (
+        <div key={w.day} className={`sb-wday${w.day === day ? ' on' : ''}`}>
+          <div className="sb-wbar"><i className="sb-wgoal" />{w.minutes != null && <b style={{ height: `${Math.min(100, (w.minutes / (goal * 1.25)) * 100)}%` }} className={w.minutes >= goal ? 'met' : ''} />}</div>
+          <span>{new Date(`${w.day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}</span>
+          <b className="small">{w.minutes == null ? '–' : fmtMin(w.minutes)}</b>
+        </div>))}</div>
+    </div>
   );
 }

@@ -39,3 +39,29 @@ describe('truck time', () => {
     expect(fmtMin(120)).toBe('2h');
   });
 });
+
+import { siteBar } from './crewTime';
+describe('siteBar', () => {
+  const tr = (day: string, truck: string, job: number, span = 600) => ({ day, truck, start: '07:00', end: '17:00', span, job, approved: 0, break: 30, other: 0, stops: null });
+  const t = { crew: 'Vanguard', from: '', to: '', rules: { break_minutes: 30, flag_minutes: 20, day_onsite_hours: 6.5 }, days: [], onsite: {},
+    trucks: [tr('2026-12-10', 'A', 300), tr('2026-12-10', 'B', 100), tr('2026-12-11', 'A', 400), tr('2026-12-15', 'A', 219, 330), tr('2026-12-15', 'B', 50)] };
+  it('uses the busiest truck today, and averages earlier workdays', () =>
+    expect(siteBar(t, '2026-12-15')).toEqual({ day: '2026-12-15', isToday: true, job: 219, driving: 330 - 219 - 30, goal: 390, avg: 350 }));
+  it('falls back to the last workday before any GPS today', () => expect(siteBar(t, '2026-12-14')?.day).toBe('2026-12-11'));
+  it('null with no GPS', () => expect(siteBar({ ...t, trucks: [] }, '2026-12-15')).toBeNull());
+});
+
+import { jobByHour, weekSite } from './crewTime';
+describe('jobByHour / weekSite', () => {
+  const td = { day: '2026-12-15', truck: 'A', start: '07:30', end: '15:00', span: 450, job: 255, approved: 0, break: 0, other: 0,
+    stops: [{ start: '08:20', end: '11:25', minutes: 185, kind: 'job' as const }, { start: '11:40', end: '11:55', minutes: 15, kind: 'other' as const }, { start: '12:30', end: '13:40', minutes: 70, kind: 'job' as const }] };
+  it('splits job stops across hours', () => {
+    const h = jobByHour(td, 7, 14);
+    expect(h.map(x => x.minutes)).toEqual([0, 40, 60, 60, 25, 30, 40, 0]);
+  });
+  it('week: busiest truck per weekday, null without GPS', () => {
+    const t = { crew: 'V', from: '', to: '', rules: { break_minutes: 30, flag_minutes: 20, day_onsite_hours: 6.5 }, days: [], onsite: {},
+      trucks: [{ ...td, day: '2026-12-14', job: 300 }, { ...td, day: '2026-12-14', truck: 'B', job: 100 }, td] };
+    expect(weekSite(t, '2026-12-14').map(x => x.minutes)).toEqual([300, 255, null, null, null]);
+  });
+});
