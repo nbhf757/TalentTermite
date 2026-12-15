@@ -5,7 +5,9 @@
 //  - won = that customer signed anything with a value within 90 days of the visit (FieldRoutes subscription added); close rate = won / inspections;
 //  - WDIs = completed WDI (TMR) inspections on the rep's route;
 //  - sold $ = subscriptions where FieldRoutes "Sold by" is the rep, by the date they were added (contract value).
-// Quoted $, calls, texts and emails are not in FieldRoutes' API, so they are listed as not connected.
+//  - quoted = proposals sent in the period: app proposals plus SmarterLaunch/ArcSite ones the office PC copies daily (sales_quotes).
+//    That copy only sends open proposals and started 2026-12-15, so outside quotes before then are only the ones still open that day.
+// Calls, texts and emails are not reachable, so they are listed as not connected.
 import { supabase } from './supabase';
 
 export type Rep = { employee_id: string; name: string; team: string; sort: number };
@@ -13,11 +15,13 @@ export type Inspection = { appointment_id: string; day: string; employee_id: str
   won_sub: string | null; won_on: string | null; won_value: number | null; days_to_win: number | null; customer_name: string | null; city: string | null };
 export type Sold = { subscription_id: string; employee_id: string; sold_on: string; service_type: string | null; value: number;
   initial_status: string | null; last_completed: string | null; customer_name: string | null; city: string | null; customer_id?: string; frequency?: number };
+/** A proposal a rep sent: in the app, or in SmarterLaunch/ArcSite (copied daily from the office PC). */
+export type Quote = { quote_id: string; source: string; employee_id: string; day: string; amount: number | null; is_open: boolean };
 export type SitDown = { employee_id: string; day: string; type_id?: string };
 /** WDI (TMR) inspection types: every TMR type except 14 TMR Services, which is a follow-up treatment. */
 export const WDI_TYPES = ['4', '5', '21', '34', '35', '49', '62', '1496', '1498'];
 export type RepScore = {
-  rep: Rep; inspections: number; foundation: number; sitDowns: number; wdis: number; won: number; open: number; closeRate: number | null;
+  rep: Rep; quotedCount: number; quotedValue: number; openValue: number; inspections: number; foundation: number; sitDowns: number; wdis: number; won: number; open: number; closeRate: number | null;
   medianDays: number | null; soldCount: number; soldValue: number; avgSale: number | null; cancelledCount: number; cancelledValue: number; upcoming: number;
 };
 
@@ -59,8 +63,11 @@ export const cancelledBeforeWork = (s: Sold) => s.initial_status === 'Cancelled'
 export const deals = (s: Sold[]) => new Set(s.map(x => `${x.customer_id ?? x.subscription_id}|${x.sold_on}`)).size;
 
 /** One scorecard row per rep for a period. Close rate = inspections whose customer has signed so far / inspections. Recent ones can still close. */
-export function scoreReps(reps: Rep[], ins: Inspection[], sold: Sold[], sits: SitDown[], upcoming: Record<string, number>, today: string): RepScore[] {
+export function scoreReps(reps: Rep[], ins: Inspection[], sold: Sold[], sits: SitDown[], upcoming: Record<string, number>, today: string,
+  quotes: Quote[] = [], openQuotes: Quote[] = []): RepScore[] {
   return reps.map(rep => {
+    const q = quotes.filter(x => x.employee_id === rep.employee_id);
+    const oq = openQuotes.filter(x => x.employee_id === rep.employee_id && x.is_open);
     const mine = ins.filter(i => i.employee_id === rep.employee_id);
     const won = mine.filter(i => i.won_sub);
     const open = mine.filter(i => isOpen(i, today)).length;
@@ -69,7 +76,8 @@ export function scoreReps(reps: Rep[], ins: Inspection[], sold: Sold[], sits: Si
     const soldValue = s.reduce((t, x) => t + Number(x.value || 0), 0);
     const soldCount = deals(s);
     return {
-      rep, inspections: mine.length, foundation: mine.filter(i => i.type_id === '75').length,
+      rep, quotedCount: q.length, quotedValue: q.reduce((t, x) => t + Number(x.amount || 0), 0), openValue: oq.reduce((t, x) => t + Number(x.amount || 0), 0),
+      inspections: mine.length, foundation: mine.filter(i => i.type_id === '75').length,
       sitDowns: sits.filter(x => x.employee_id === rep.employee_id && (x.type_id ?? '1481') === '1481').length,
       wdis: sits.filter(x => x.employee_id === rep.employee_id && WDI_TYPES.includes(x.type_id ?? '')).length,
       won: won.length, open, closeRate: mine.length ? Math.round((100 * won.length) / mine.length) : null,
@@ -89,6 +97,7 @@ export function teamRow(rows: RepScore[], ins: Inspection[], today: string): Omi
   const sum = (k: keyof Omit<RepScore, 'rep'>) => rows.reduce((t, r) => t + Number(r[k] ?? 0), 0);
   const soldCount = sum('soldCount'); const soldValue = sum('soldValue');
   return {
+    quotedCount: sum('quotedCount'), quotedValue: sum('quotedValue'), openValue: sum('openValue'),
     inspections: sum('inspections'), foundation: sum('foundation'), sitDowns: sum('sitDowns'), wdis: sum('wdis'), won: won.length, open,
     closeRate: mine.length ? Math.round((100 * won.length) / mine.length) : null,
     medianDays: median(won.map(i => Number(i.days_to_win ?? 0))), soldCount, soldValue,
@@ -111,7 +120,6 @@ export function soldByMonth(reps: Rep[], sold: Sold[]): { month: string; byRep: 
 
 /** Columns from FieldView's page that Talent's systems can't fill yet, and why. Shown under the table so nobody reads a blank as zero. */
 export const NOT_CONNECTED = [
-  { col: 'Quoted $', why: 'Proposals are written in SmarterLaunch and ArcSite, which only the office PC can read. Coming once the weekly PC export feeds the app.' },
   { col: 'Calls in / out, talk hours, missed calls', why: 'Talent\'s phone system is not connected to anything Claude can read.' },
   { col: 'Texts', why: 'Not in FieldRoutes\' API. The Talent AI texting agent (Barnett) reports its own funnel by email.' },
   { col: 'Emails sent, days left unread', why: 'Each rep\'s mailbox would need to be connected; only Nathan\'s is.' },
@@ -133,16 +141,18 @@ export async function loadScorecard(from: string, to: string, today: string) {
   const { data: reps, error } = await sb.from('sales_reps').select('employee_id,name,team,sort').eq('active', true).order('sort');
   if (error) throw new Error(error.message);
   const ids = (reps ?? []).map(r => r.employee_id);
-  const [ins, sold, sits, up, synced] = await Promise.all([
+  const [ins, sold, sits, up, synced, quotes, openQuotes] = await Promise.all([
     all<Inspection>((a, b) => sb.from('sales_inspection_list').select('*').in('employee_id', ids).gte('day', from).lte('day', to).order('day', { ascending: false }).range(a, b)),
     all<Sold>((a, b) => sb.from('sales_rep_sold').select('*').in('employee_id', ids).gte('sold_on', from).lte('sold_on', to).order('sold_on', { ascending: false }).range(a, b)),
     all<SitDown>((a, b) => sb.from('sales_appts').select('employee_id,day,type_id').in('employee_id', ids).eq('status', 1).in('type_id', ['1481', ...WDI_TYPES]).gte('day', from).lte('day', to).range(a, b)),
     all<{ employee_id: string }>((a, b) => sb.from('sales_appts').select('employee_id').in('employee_id', ids).eq('status', 0).gte('day', today).in('type_id', ['31', '75', '57', '1481', ...WDI_TYPES]).range(a, b)),
     sb.from('sales_appts').select('synced_at').order('synced_at', { ascending: false }).limit(1),
+    all<Quote>((a, b) => sb.from('sales_quotes').select('*').in('employee_id', ids).gte('day', from).lte('day', to).range(a, b)),
+    all<Quote>((a, b) => sb.from('sales_quotes').select('*').in('employee_id', ids).eq('is_open', true).range(a, b)),
   ]);
   const upcoming: Record<string, number> = {};
   for (const u of up) upcoming[u.employee_id] = (upcoming[u.employee_id] ?? 0) + 1;
-  return { reps: (reps ?? []) as Rep[], ins, sold, sits, upcoming, syncedAt: synced.data?.[0]?.synced_at as string | undefined };
+  return { reps: (reps ?? []) as Rep[], ins, sold, sits, upcoming, quotes, openQuotes, syncedAt: synced.data?.[0]?.synced_at as string | undefined };
 }
 
 /** Every month back to the first synced one, for the all-time table. */

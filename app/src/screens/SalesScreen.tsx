@@ -81,7 +81,7 @@ function Scorecard() {
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => { setData(null); loadScorecard(range.from, range.to, today).then(setData).catch(e => setErr((e as Error).message)); }, [range, today]);
 
-  const rows = useMemo(() => (data ? scoreReps(data.reps, data.ins, data.sold, data.sits, data.upcoming, today) : []), [data, today]);
+  const rows = useMemo(() => (data ? scoreReps(data.reps, data.ins, data.sold, data.sits, data.upcoming, today, data.quotes, data.openQuotes) : []), [data, today]);
   if (err) return <p className="warn small">{err}</p>;
   if (!data) return <p className="muted">Loading…</p>;
   const groups = ['homeowner', 'foundation', 'wdi'].map(t => ({ team: t, rows: rows.filter(r => r.rep.team === t) })).filter(g => g.rows.length);
@@ -90,12 +90,12 @@ function Scorecard() {
       <div className="chips">
         {PERIODS.map(p => <button key={p.key} className={period === p.key ? 'primary' : ''} onClick={() => setPeriod(p.key)}>{p.label}</button>)}
       </div>
-      <p className="small muted">{shortDay(range.from)} to {shortDay(range.to)}. From FieldRoutes, updated {data.syncedAt ? new Date(data.syncedAt).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}. Tap a rep for their list.</p>
+      <p className="small muted">{shortDay(range.from)} to {shortDay(range.to)}. From FieldRoutes, updated {data.syncedAt ? new Date(data.syncedAt).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}. Tap a rep for their list. SmarterLaunch and ArcSite proposals are copied from the office PC each weekday from Dec 15, 2026; before that only the ones still open then are counted.</p>
       <div className="table-wrap">
         <table className="score">
           <thead>
             <tr>
-              <th>Rep</th><th title="Completed inspection visits on the rep's route (repeat visit within 90 days counts once)">Inspections</th>
+              <th>Rep</th><th title="Proposals sent in the period (app, SmarterLaunch, ArcSite)">Quoted</th><th>Quoted $</th><th title="Proposals still open today, any date">Open $</th><th title="Completed inspection visits on the rep's route (repeat visit within 90 days counts once)">Inspections</th>
               <th title="Proposal sit-down visits">Sit-downs</th><th title="Completed WDI (TMR) inspections on the rep's route">WDIs</th>
               <th title="Inspected customers who signed anything within 90 days">Won</th>
               <th title="Won ÷ inspections. Recent inspections can still close, so the current month rises over time.">Close rate</th>
@@ -108,7 +108,7 @@ function Scorecard() {
             const t = teamRow(g.rows, data.ins, today);
             return (
               <tbody key={g.team}>
-                <tr className="group-row"><td colSpan={12}>{TEAM[g.team] ?? g.team}</td></tr>
+                <tr className="group-row"><td colSpan={15}>{TEAM[g.team] ?? g.team}</td></tr>
                 {g.rows.map(r => <Row key={r.rep.employee_id} r={r} onClick={() => setOpen(open === r.rep.employee_id ? null : r.rep.employee_id)} active={open === r.rep.employee_id} />)}
                 {g.rows.length > 1 && <Row r={{ ...t, rep: { employee_id: g.team, name: 'Total', team: g.team, sort: 0 } }} total />}
               </tbody>
@@ -125,7 +125,7 @@ function Scorecard() {
 function Row({ r, onClick, active, total }: { r: RepScore; onClick?: () => void; active?: boolean; total?: boolean }) {
   return (
     <tr className={`${total ? 'total-row' : ''}${active ? ' active' : ''}`} onClick={onClick} style={onClick ? { cursor: 'pointer' } : undefined}>
-      <td>{r.rep.name}</td><td>{r.inspections}{r.foundation > 0 && <span className="muted small"> ({r.foundation} fdn)</span>}</td><td>{r.sitDowns}</td><td>{r.wdis}</td>
+      <td>{r.rep.name}</td><td>{r.quotedCount}</td><td>{$(r.quotedValue)}</td><td>{$(r.openValue)}</td><td>{r.inspections}{r.foundation > 0 && <span className="muted small"> ({r.foundation} fdn)</span>}</td><td>{r.sitDowns}</td><td>{r.wdis}</td>
       <td>{r.won}</td><td>{pct(r.closeRate)}</td><td>{days(r.medianDays)}</td>
       <td>{r.soldCount}</td><td>{$(r.soldValue)}</td><td>{$(r.avgSale)}</td>
       <td className={r.cancelledCount ? 'warn-text' : ''}>{r.cancelledCount ? `${r.cancelledCount} (${$(r.cancelledValue)})` : '0'}</td><td>{r.upcoming}</td>
