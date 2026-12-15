@@ -65,3 +65,14 @@ export async function markLost(id: string, reason: string) {
     .update({ status: 'lost', lost_at: new Date().toISOString(), lost_reason: reason.trim() || null }).eq('id', id);
   if (error) throw new Error(error.message);
 }
+
+/** Void (Nathan 2026-12-14): for tests and proposals being redone. Kept for history, gone from Open, stats and search;
+ *  the customer's signing link stops working. */
+export const VOID_REASONS = ['Test', 'Redoing it', 'Duplicate'];
+export async function voidProposal(id: string, reason: string) {
+  if (!supabase) throw new Error('The app is not connected to the server.');
+  const { error } = await supabase.from('proposals')
+    .update({ status: 'void', voided_at: new Date().toISOString(), void_reason: reason.trim() || null, sign_token_hash: null })
+    .eq('id', id).in('status', ['sent', 'viewed']);
+  if (error) throw new Error(error.message);
+}
