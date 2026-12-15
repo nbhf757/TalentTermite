@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { loadShoutouts, shoutText, type Shoutouts } from '../lib/reviews';
-import { BADGES, boardRange, feedText, gapText, loadGame, medal, money, multFor, nextMultText, ordinal, type Game, type GameRow } from '../lib/pest';
+import { BADGES, boardRange, feedText, firstPlaceTip, gapText, loadGame, medal, money, multFor, ordinal, streakTip, type Game, type GameRow } from '../lib/pest';
 
 const RANGES = [{ key: 'week', label: 'This week' }, { key: 'month', label: 'This month' }, { key: 'last_month', label: 'Last month' }] as const;
 type RangeKey = typeof RANGES[number]['key'];
@@ -121,7 +121,6 @@ function Hero({ g, me }: { g: Game; me: GameRow }) {
   const leadGoal = g.challenge?.goal_leads ?? g.rules.weekly_leads;
   const weekLeads = g.challenge?.leads ?? me.leads;
   const mult = multFor(me.streak, g.rules);
-  const next = nextMultText(me.streak, g.rules);
   return (
     <>
       <div className="game-hero">
@@ -137,9 +136,8 @@ function Hero({ g, me }: { g: Game; me: GameRow }) {
       <div className="game-streak">
         <span className="f">{me.streak > 0 ? '🔥' : '🧊'}</span>
         <div>
-          <b>{me.streak > 0 ? `${me.streak}-day streak` : "Start a streak today"}</b>
-          <div className="small muted">Days at {goal}%+ on target{mult > 1 ? <> · <b className="game-mult">{mult}× points</b></> : ''}</div>
-          {next && <div className="small muted">{next}</div>}
+          <b>{me.streak > 0 ? `${me.streak}-day streak` : 'Start your streak'}</b>{mult > 1 ? <> · <b className="game-mult">{mult}× points</b></> : ''}
+          <div className="small game-streak-tip">{streakTip(me.streak, g.week_days?.find(d => d.day === g.today)?.pct, g.rules).body}</div>
         </div>
         {g.week_days && (
           <div className="game-week" aria-label="This week">
@@ -150,7 +148,24 @@ function Hero({ g, me }: { g: Game; me: GameRow }) {
           </div>
         )}
       </div>
+      <HowToWin g={g} me={me} />
     </>
+  );
+}
+
+/** "To pull into first..." / "Start your streak by..." (Nathan 2026-12-15: make the goals obvious). */
+function HowToWin({ g, me }: { g: Game; me: GameRow }) {
+  const tips = [firstPlaceTip(g.rows, g.rules)].filter(t => t && me);
+  if (!tips.length) return null;
+  return (
+    <div className="game-tips">
+      {tips.map(t => (
+        <div key={t!.title} className="game-tip">
+          <span className="i">{t!.icon}</span>
+          <div><b>{t!.title}</b><div className="small">{t!.body}</div></div>
+        </div>
+      ))}
+    </div>
   );
 }
 

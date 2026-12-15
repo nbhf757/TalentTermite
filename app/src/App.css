@@ -986,3 +986,11 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .oh-tank-mark { stroke: #2b2f33; stroke-width: 2; }
 .oh-tank-cap { fill: #2b2f33; }
 .oh-tank-ef { font-size: 11px; font-weight: 800; fill: #2b2f33; }
+.game-tips { margin-top: 12px; display: grid; gap: 8px; }
+.game-tip { display: flex; gap: 10px; align-items: flex-start; background: #f7fbef; border: 1px solid #cfe5b0; border-radius: 12px; padding: 10px 12px; }
+.game-tip .i { font-size: 22px; line-height: 1.2; }
+.game-tip b { font-size: 15px; color: #3f6d10; }
+.game-tip .small { color: #374151; margin-top: 2px; }
+.game-streak-tip { color: #374151; margin-top: 2px; }
+.game-streak > div:not(.game-week) { flex: 1 1 calc(100% - 46px); }
+.game-streak .game-week { margin-left: 36px; }
