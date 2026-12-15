@@ -7,7 +7,7 @@ const RANGES = [{ key: 'week', label: 'This week' }, { key: 'month', label: 'Thi
 type RangeKey = typeof RANGES[number]['key'];
 
 /** The pest scoreboard. Lead/office: every tech in full. Tech: own numbers + rank only against the others. */
-export default function PestBoard({ today, preview }: { today: string; preview?: Board }) {
+export default function PestBoard({ today, preview, asTech }: { today: string; preview?: Board; asTech?: string }) {
   const [range, setRange] = useState<RangeKey>('month');
   const [data, setData] = useState<Board | null>(preview ?? null);
   const [err, setErr] = useState('');
@@ -15,8 +15,8 @@ export default function PestBoard({ today, preview }: { today: string; preview?:
     if (preview) return;
     const r = boardRange(range, today);
     setData(null);
-    loadBoard(r.from, r.to).then(setData).catch(e => setErr((e as Error).message));
-  }, [range, today, preview]);
+    loadBoard(r.from, r.to, asTech).then(setData).catch(e => setErr((e as Error).message));
+  }, [range, today, preview, asTech]);
 
   return (
     <section className="card">

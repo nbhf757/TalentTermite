@@ -138,8 +138,11 @@ export async function loadToday(tech?: string): Promise<Today> {
   return data as Today;
 }
 
-export async function loadBoard(from: string, to: string): Promise<Board> {
-  const { data, error } = await sb().rpc('pest_scoreboard', { p_from: from, p_to: to });
+/** asTech: office or the lead sees the board exactly as that tech does ("View as tech"). */
+export async function loadBoard(from: string, to: string, asTech?: string): Promise<Board> {
+  const { data, error } = asTech
+    ? await sb().rpc('pest_scoreboard_as', { p_from: from, p_to: to, p_as: asTech })
+    : await sb().rpc('pest_scoreboard', { p_from: from, p_to: to });
   if (error) throw new Error(error.message);
   return data as Board;
 }
