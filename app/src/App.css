@@ -638,3 +638,6 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .sb-cam { margin-right: 8px; font-size: 13px; opacity: .55; }
 .sb-cam.ok { opacity: 1; color: #15803d; }
 .sb-cam.miss { opacity: 1; color: var(--warn); }
+
+/* Total points on the schedule today (Nathan 2026-12-15: show what's possible, not just the 100 goal) */
+.sb-possible { text-align: center; font-size: 15px; color: #166534; margin: 2px 0 4px; }
