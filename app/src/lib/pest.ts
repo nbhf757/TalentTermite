@@ -40,16 +40,17 @@ export type Stop = { id: string; customer_id?: string; customer?: string; addres
   start?: string; done_at?: string; prompt?: boolean; leads?: number };
 export type LeadStatus = 'new' | 'booked' | 'sold' | 'no_sale';
 export type RecentLead = { id: string; at: string; customer?: string; findings: string[]; status: LeadStatus;
-  counts?: boolean; not_counted?: string; earned?: number };
-/** Referral pay (Nathan 2026-12-15): $50 for every 5 counted leads, $100 when a lead sells. */
-export type PayRules = { set_size: number; set_pay: number; sold_pay: number };
-export type Pay = { sets: number; set_pay: number; sold: number; sold_pay: number; total: number; toward_next: number; set_size: number };
+  counts?: boolean; not_counted?: string; earned?: number; sales_credit?: number };
+/** Referral pay (Nathan 2026-12-15): $50 for every 5 counted leads; when a lead sells the tech gets a 20% sales credit
+ *  of the sold amount and is paid 10% of that credit (a $10,000 sale = $2,000 credit = $200). */
+export type PayRules = { set_size: number; set_pay: number; credit_pct: number; commission_pct: number };
+export type Pay = { sets: number; set_pay: number; sold: number; sales_credit: number; sold_pay: number; total: number; toward_next: number; set_size: number };
 export type Earned = { month: Pay; year: Pay; sent: number; sold: number };
 export type Today = { tech: string; day: string; techs: string[]; stops: Stop[]; recent: RecentLead[]; pay?: PayRules; earned?: Earned };
 
 /** "$50 for every 5 new leads, $100 when one sells" */
 export const payRuleText = (p?: PayRules) =>
-  p ? `$${p.set_pay} for every ${p.set_size} new leads, $${p.sold_pay} when one sells` : '';
+  p ? `$${p.set_pay} for every ${p.set_size} new leads, plus ${p.commission_pct}% of your ${p.credit_pct}% sales credit when one sells` : '';
 /** "3 of 5 toward your next $50" */
 export const towardNextText = (pay: Pay, rules?: PayRules) =>
   `${pay.toward_next} of ${pay.set_size} toward your next $${rules?.set_pay ?? 50}`;
@@ -58,6 +59,8 @@ export const money = (n?: number | null) => `$${Math.round(Number(n ?? 0)).toLoc
 export type Row = {
   tech: string; me?: boolean; of: number;
   rank_per_hour: number; rank_stops: number; rank_followups: number; rank_leads: number;
+  /** Time on site accuracy (visible for every tech): GPS minutes vs FieldRoutes allotted, % of GPS-scored visits on target */
+  time_pct?: number | null; time_scored?: number | null; time_on?: number | null; time_rushed?: number | null; rank_time?: number;
   // Only on your own row, or every row for the lead and the office:
   routed?: number; done?: number; days?: number; stops_per_day?: number; followups?: number; followup_pct?: number;
   sen_routed?: number; sen_done?: number; leads?: number; leads_sold?: number; hours?: number; gps_days?: number;
@@ -65,8 +68,21 @@ export type Row = {
   revenue?: number; per_hour?: number; leads_sold_amount?: number;
   /** Referral pay earned in the range ($50 sets + $100 sales); own row, or all rows for the lead and the office */
   bonus?: number;
+  /** 20% of what their leads sold for in the range; shown for every tech (leaderboard) */
+  sales_credit?: number;
 };
-export type Board = { from: string; to: string; today: string; full: boolean; dollars: boolean; me: string | null; rows: Row[] };
+/** Tolerance (%) in force today, the next tightening step, the goal (% of visits on target) and the rushed line (% of allotted). */
+export type TimeRule = { tol: number; next_tol?: number | null; next_from?: string | null; goal: number; rushed_pct: number };
+export type Board = { from: string; to: string; today: string; full: boolean; dollars: boolean; me: string | null; rows: Row[]; time_rule?: TimeRule };
+
+/** "Within 50% of the FieldRoutes time (35% from Jan 15). Goal: 80% of visits." */
+export function timeRuleText(r?: TimeRule) {
+  if (!r) return '';
+  const next = r.next_tol && r.next_from
+    ? ` (${r.next_tol}% from ${new Date(`${r.next_from}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })})`
+    : '';
+  return `On target = GPS time on site within ${r.tol}% of the time FieldRoutes allots${next}. Goal: ${r.goal}% of visits. Rushed = under ${r.rushed_pct}% of the allotted time.`;
+}
 
 export type Lead = {
   id: string; created_at: string; tech_name: string | null; customer_name: string | null; address: string | null;
