@@ -10,6 +10,10 @@ type Material = { id: string; name: string; unit: string; unit_cost: number | nu
 type Item = { id: string; section: string; name: string; unit: string };
 type RecipeRow = { material_id: string; qty_per_unit: string; fixed_qty: string };
 type Recipes = Record<string, { rows: RecipeRow[]; draft: boolean }>;
+/** What crews actually used (crew material logs, Nathan 2026-12-15): per item and material, over `jobs` jobs. */
+type Suggest = { price_item_id: string; material_id: string; jobs: number; per_unit: number | null; per_job: number | null };
+/** Show a crew-log suggestion once this many jobs logged the item. */
+const SUGGEST_MIN_JOBS = 3;
 const UNIT: Record<string, string> = { each: 'each', lf: 'lf', sf: 'sq ft', hour: 'hour', lump: 'job' };
 const n = (s: string) => (s.trim() === '' ? 0 : Number(s));
 type Est = { per_unit: string; fixed: string; other: string; note: string; draft: boolean };
@@ -29,11 +33,13 @@ export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
   const [estDirty, setEstDirty] = useState<Set<string>>(new Set());
   const [settings, setSettings] = useState<Settings | null>(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
+  const [sugg, setSugg] = useState<Record<string, Suggest[]>>({});
 
   const load = async () => {
     const [m, i, r, e, st] = await Promise.all([
       supabase!.from('materials').select('id,name,unit,unit_cost,supplier,active,sort_order').order('sort_order'),
-      supabase!.from('price_items').select('id,section,name,unit').eq('active', true).order('section').order('sort_order'),
+      // active items, plus hidden materials-only items (FieldRoutes products with no price-book item)
+      supabase!.from('price_items').select('id,section,name,unit').or('active.eq.true,source.eq.materials_only').order('section').order('sort_order'),
       supabase!.from('price_item_recipe').select('price_item_id,material_id,qty_per_unit,fixed_qty,draft'),
       supabase!.from('price_item_estimate').select('price_item_id,person_hours_per_unit,person_hours_fixed,other_cost_per_unit,other_cost_note,draft'),
       supabase!.from('cost_settings').select('labor_cost_per_person_hour,material_tax_pct,margin_flag_pct').maybeSingle(),
@@ -56,6 +62,11 @@ export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
     const sd = st.data as Record<string, number> | null;
     setSettings(sd ? { labor_cost_per_person_hour: String(Number(sd.labor_cost_per_person_hour)), material_tax_pct: String(Number(sd.material_tax_pct)), margin_flag_pct: String(Number(sd.margin_flag_pct)) } : null);
     setSettingsDirty(false);
+    // Crew-log suggestions are optional: the page works without them.
+    const sg = await supabase!.rpc('recipe_suggestions');
+    const by: Record<string, Suggest[]> = {};
+    if (!sg.error) for (const x of (sg.data ?? []) as Suggest[]) if (x.jobs >= SUGGEST_MIN_JOBS) (by[x.price_item_id] ??= []).push(x);
+    setSugg(by);
   };
   useEffect(() => { load(); }, []);
 
@@ -164,6 +175,7 @@ export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
                 <strong>{i.name}</strong>{' '}
                 <span className="small muted">{r?.rows.length ? `${r.rows.length} material${r.rows.length === 1 ? '' : 's'}` : 'no materials'}{ests[i.id] ? `, ${Number(ests[i.id].per_unit) || 0} hr per ${UNIT[i.unit] ?? i.unit}` : ', no hours'}</span>
                 {r?.draft && <span className="draft-tag">DRAFT</span>}
+                {(sugg[i.id] ?? []).length > 0 && <span className="sugg-tag">crew data</span>}
               </summary>
               {(r?.rows ?? []).map((x, k) => (
                 <div key={k} className="recipe-row">
@@ -181,6 +193,31 @@ export default function MaterialsEditor({ onClose }: { onClose: () => void }) {
                   <button className="link" onClick={() => setRecipe(i.id, o => ({ ...o, rows: o.rows.filter((_, j) => j !== k) }))}>Remove</button>
                 </div>
               ))}
+              {(sugg[i.id] ?? []).length > 0 && (
+                <div className="recipe-sugg small">
+                  <strong>What crews logged</strong>
+                  {(sugg[i.id] ?? []).map(g => {
+                    const m = mats.find(x => x.id === g.material_id);
+                    const perUnit = i.unit !== 'lump' && g.per_unit != null;
+                    const val = perUnit ? g.per_unit! : (g.per_job ?? 0);
+                    const row = r?.rows.find(x => x.material_id === g.material_id);
+                    const now = row ? (perUnit ? n(row.qty_per_unit) : n(row.fixed_qty)) : null;
+                    const same = now != null && Math.abs(now - val) < 1e-6;
+                    return (
+                      <div key={g.material_id} className="row-between">
+                        <span>{m?.name ?? 'Material'}: <b>{Number(val.toFixed(4))}</b> {perUnit ? `per ${UNIT[i.unit] ?? i.unit}` : 'per job'}
+                          <span className="muted"> · {g.jobs} jobs{now != null ? ` · recipe ${now}` : ' · not in recipe'}</span></span>
+                        {!same && <button className="link" onClick={() => setRecipe(i.id, o => {
+                          const has = o.rows.some(x => x.material_id === g.material_id);
+                          const put = (x: RecipeRow) => perUnit ? { ...x, qty_per_unit: String(Number(val.toFixed(6))) } : { ...x, fixed_qty: String(Number(val.toFixed(2))) };
+                          return { ...o, rows: has ? o.rows.map(x => x.material_id === g.material_id ? put(x) : x)
+                            : [...o.rows, put({ material_id: g.material_id, qty_per_unit: '0', fixed_qty: '0' })] };
+                        })}>Use this</button>}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               <div className="row-between small">
                 <button onClick={() => setRecipe(i.id, o => ({ ...o, rows: [...o.rows, { material_id: '', qty_per_unit: '0', fixed_qty: '0' }] }))}>Add material</button>
                 <label><input type="checkbox" checked={!!r && !r.draft} onChange={e => setRecipe(i.id, o => ({ ...o, draft: !e.target.checked }))} /> Confirmed</label>

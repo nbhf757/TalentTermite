@@ -14,8 +14,16 @@ export type MarginJob = {
   materials_source: MaterialsSource | null; material_cost: number | null; other_cost: number; unreviewed_costs: number;
   status: JobStatus; labor_margin: number;
   material_family: string | null; material_family_label: string | null; material_pct: number | null;
+  /** crew lead material logs (Nathan 2026-12-15): visits logged, and "something else" items with no price yet */
+  crew_logged_visits?: number | null; crew_uncosted_items?: number | null;
 };
-export type MaterialsSource = 'hand' | 'app' | 'none_needed' | 'estimate';
+export type MaterialsSource = 'hand' | 'crew' | 'app' | 'none_needed' | 'estimate';
+
+/** A crew log under half the job-type estimate is worth a look (a lead may have logged one day of several). */
+export function crewLogLow(j: MarginJob): boolean {
+  if (j.materials_source !== 'crew' || j.material_pct == null || !(j.revenue > 0)) return false;
+  return (j.material_cost ?? 0) < (j.revenue * j.material_pct) / 100 / 2;
+}
 export type MaterialRate = { family: string; label: string; sort: number; pct: number; updated_at: string | null };
 export type QboMonth = { month: string; supplies_materials: number; total_income: number | null };
 export type HandCost = { id: number; job_key: string; kind: 'materials' | 'other'; amount: number; note: string | null; added_at: string; reviewed_at: string | null };
