@@ -47,6 +47,7 @@ import WhatsNew from './components/WhatsNew';
 import { barTabs, splitForPhone, startView, tabsFor, type View } from './lib/nav';
 import type { Appointment } from './lib/schedule';
 import UpdateBanner from './components/UpdateBanner';
+import ShieldLogo from './components/ShieldLogo';
 import './App.css';
 
 const STEPS = ['Customer', 'Drawing', 'Inspection', 'Work', 'Proposal'] as const;
@@ -298,7 +299,7 @@ export default function App() {
   if (session === undefined) return <div className="app" />; // checking the saved login
   if (!session || !isAllowedEmail(session.user.email)) return (
     <div className="app">
-      <header className="topbar"><span className="brand">Talent</span><span className="sub">Inspection &amp; Proposal</span></header>
+      <header className="topbar"><span className="brand"><ShieldLogo />Talent</span><span className="sub">Inspection &amp; Proposal</span></header>
       <div style={{ padding: '24px 16px', maxWidth: 480, margin: '0 auto' }}>
         {session && <p className="warn small">Only {ALLOWED_DOMAIN} accounts can use this app. <button className="link" onClick={() => supabase!.auth.signOut()}>Sign out</button></p>}
         <SignIn />
@@ -311,7 +312,7 @@ export default function App() {
   if (role === 'crew') return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Talent</span>
+        <span className="brand"><ShieldLogo />Talent</span>
         <span className="sub">My crew</span>
         <span className="top-actions">
           <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
@@ -328,7 +329,7 @@ export default function App() {
   if (role === 'pest') return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Talent</span>
+        <span className="brand"><ShieldLogo />Talent</span>
         <span className="sub">Pest</span>
         <span className="top-actions">
           <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
@@ -358,7 +359,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Talent</span>
+        <span className="brand"><ShieldLogo />Talent</span>
         <span className="sub">Inspection &amp; Proposal</span>
         <span className="top-actions">
           <button className="top-btn" onClick={() => setPanel({ kind: 'search' })} title="Search proposals, WDIs, customers and Help (Ctrl+K)" aria-label="Search">🔍<span className="wide-only"> Search</span></button>

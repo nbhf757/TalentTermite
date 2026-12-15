@@ -17,7 +17,8 @@ body { margin: 0; }
 @media (min-width: 1000px) { .app { max-width: 1240px; } }
 @media (min-width: 701px) { .tabbar { flex-wrap: wrap; overflow-x: visible; } }
 .topbar { display: flex; gap: 12px; align-items: baseline; padding: 14px 16px; background: #2b2f33; color: #fff; }
-.brand { font-weight: 800; font-size: 20px; letter-spacing: 1px; }
+.brand { font-weight: 800; font-size: 20px; letter-spacing: 1px; display: inline-flex; align-items: center; gap: 8px; align-self: center; }
+.brand-logo { display: inline-flex; align-items: center; justify-content: center; background: #fff; border-radius: 7px; flex: none; }
 .sub { color: var(--green); font-size: 14px; }
 main { padding: 16px; }
 .screen h2 { margin: 0 0 12px; }
