@@ -11,10 +11,16 @@ export const INTRO =
   'Thank you for letting us inspect your home. Our free full-service inspection is a comprehensive 27-point checklist ' +
   'covering your crawlspace and foundation, attic, interior, and exterior. Below are the findings and the work we recommend.';
 
-export const NOTICES = [
+/** Interest wording from Talent's signed proposals (Nathan 2026-12-15). */
+export const INTEREST_NOTICE = 'Talent Termite LLC reserves the right to charge interest at the rate of 1.5% per month (18% annually) on any outstanding balance beginning 45 days after completion of the work.';
+/** Notices under the warranty. closing = real estate repairs paid at closing, with no down payment (Nathan 2026-12-15). */
+export const notices = (closing = false) => [
   'If financing through Regions Bank, application approval is required before we can schedule the work.',
-  'All jobs over $4,000 require a 25% down payment before starting the work.',
+  closing ? 'Payment is due at closing. No down payment is required.'
+    : 'All jobs over $4,000 require a 25% down payment before starting the work, unless the whole job is financed.',
+  INTEREST_NOTICE,
 ];
+export const NOTICES = notices(false);
 
 export const WARRANTY = {
   workmanship: '1-year workmanship warranty on all work performed.',

@@ -1,7 +1,9 @@
 // Customer leaves whole packages out when signing from the email link (Nathan 2026-12-03). Never single lines.
 // Same math and wording as app/src/lib/proposalDoc.ts (choiceTotals, totalBlocks, chosenBlocks); keep them in step.
 export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'li' | 'row' | 'qr' | 'plan' | 'photo'; text: string; right?: string; bold?: boolean; png?: string; pkg?: string; tag?: 'total' | 'declined'; map?: unknown; photos?: unknown };
-export type Choice = { packages: { key: string; name: string; price: number; recurring: Record<string, number> }[]; discountPct: number; downPct: number; military: boolean };
+export type Choice = { packages: { key: string; name: string; price: number; recurring: Record<string, number> }[]; discountPct: number; downPct: number; military: boolean;
+  /** No 25% minimum (financed or paid at closing) and "Due at closing" (Nathan 2026-12-15). */
+  noDown?: boolean; closing?: boolean };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const money = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -13,12 +15,12 @@ export function choiceTotals(c: Choice, declined: string[]) {
   const subtotal = r2(kept.reduce((s, p) => s + Number(p.price || 0), 0));
   const discountAmount = r2(subtotal * c.discountPct / 100);
   const total = r2(subtotal - discountAmount);
-  const pct = total > DEPOSIT_THRESHOLD ? Math.max(c.downPct, DEPOSIT_PCT) : c.downPct;
+  const pct = total > DEPOSIT_THRESHOLD && !c.noDown ? Math.max(c.downPct, DEPOSIT_PCT) : c.downPct;
   const amount = r2(Math.min(Math.max(total * pct / 100, 0), total));
   const down = { amount, pct: total > 0 ? r2(amount / total * 100) : 0, balance: r2(total - amount) };
   const ongoing: Record<string, number> = {};
   for (const p of kept) for (const [k, v] of Object.entries(p.recurring ?? {})) ongoing[k] = r2((ongoing[k] ?? 0) + v);
-  return { subtotal, discountPct: c.discountPct, discountAmount, total, down, ongoing, kept };
+  return { subtotal, discountPct: c.discountPct, discountAmount, total, down, ongoing, kept, closing: !!c.closing };
 }
 
 function totalBlocks(t: ReturnType<typeof choiceTotals>, military: boolean): Block[] {
@@ -29,7 +31,8 @@ function totalBlocks(t: ReturnType<typeof choiceTotals>, military: boolean): Blo
   }
   b.push({ kind: 'row', text: Object.keys(t.ongoing).length ? 'Total Investment (one-time and start-up)' : 'Total Investment', right: money(t.total), bold: true });
   for (const [k, amt] of Object.entries(t.ongoing)) b.push({ kind: 'row', text: 'Plus ongoing service', right: `${money(amt)} ${INTERVAL[k]}` });
-  if (t.down.amount > 0) {
+  if (t.closing) b.push({ kind: 'row', text: 'Due at closing', right: money(t.down.balance) });
+  else if (t.down.amount > 0) {
     b.push({ kind: 'row', text: `Down payment (${t.down.pct}%)`, right: money(t.down.amount) });
     b.push({ kind: 'row', text: 'Balance at completion', right: money(t.down.balance) });
   }

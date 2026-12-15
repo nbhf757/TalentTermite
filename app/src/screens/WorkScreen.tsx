@@ -17,6 +17,8 @@ export type Work = {
   ventCount?: number;   // required with encapsulation
   education?: string[]; // educational content ids attached to the end of the proposal
   pastWorkPicks?: Record<string, string[]>; // past-work photos the rep picked, by line key (none by default; Nathan 2026-12-10)
+  /** Real estate repairs: real estate prices, due at closing, no down payment (Nathan 2026-12-15). */
+  closing?: boolean;
 };
 export const emptyWork = (): Work => ({ lines: [], discountPct: 0, approver: '', down: {}, packaging: defaultPackaging() });
 
@@ -46,7 +48,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
     const qty = l.qty ?? defaultQty(item, totals);
     return [{ ...l, item, qty, total: lineTotal({ item, qty }) }];
   });
-  const q = quote(lines.map(l => ({ item: l.item, qty: l.qty })), work.discountPct, { military: work.military });
+  const q = quote(lines.map(l => ({ item: l.item, qty: l.qty })), work.discountPct, { military: work.military, noDown: !!work.closing });
   const hasEncap = lines.some(l => isEncapsulation(l.item.name));
   const allowed = (i: BookItem) => !(hasEncap && includedWithEncapsulation(i.name));
   const dp = downPayment(q.total, work.down, q.requiredDown);
@@ -77,6 +79,19 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
           ? `Using saved prices from ${new Date(book.loadedAt!).toLocaleDateString()}. They refresh when you're online.`
           : "Prices haven't downloaded to this device yet. Connect to the internet once and they'll load and stay for offline use."}</p>
       )}
+
+      {extrasFor === 'pre-listing report' && (() => {
+        // Minimum to pass the WDI (Nathan 2026-12-15): usually only these, at real estate prices.
+        const min = book.items.filter(i => /^Vapor Barrier \(10 mil\), staked$|^Termidor|^Sentricon Real Estate|^Fungus\/Beetle/.test(i.name));
+        return (
+          <section className="card suggest">
+            <h3>Minimum to pass the WDI</h3>
+            <p className="small">Price only what's needed to pass. Usually: a new 10 mil vapor barrier, staked (not taped seams); a termite treatment (Termidor liquid or Sentricon RE); and a fungus treatment. Real estate prices are used, and everything here goes under Must fix on the report.</p>
+            <span className="chips">{min.filter(i => allowed(i) && !work.lines.some(l => l.itemId === i.id)).map(i =>
+              <button key={i.id} className="chip" onClick={() => addItem(i)}>+ {i.name}</button>)}</span>
+          </section>
+        );
+      })()}
 
       {pending.length > 0 && (
         <section className="card suggest">
@@ -230,7 +245,10 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
         ))}
 
         <h3>Down payment</h3>
-        {q.requiredDownPct > 0 && <p className="small">Jobs over $4,000 need {q.requiredDownPct}% down ({$(q.requiredDown)}).</p>}
+        <label className="check small"><input type="checkbox" checked={!!work.closing} onChange={e => set({ closing: e.target.checked, down: {} })} />
+          Real estate repairs: real estate prices, paid at closing, no down payment</label>
+        {work.closing ? <div className="sum-row"><span>Balance due at closing</span><span>{$(q.total)}</span></div> : <>
+        {q.requiredDownPct > 0 && <p className="small">Jobs over $4,000 need {q.requiredDownPct}% down ({$(q.requiredDown)}), unless the whole job is financed.</p>}
         <div className="row">
           <label>Amount ($)
             <input inputMode="decimal" value={work.down.amount ?? (work.down.pct != null ? dp.amount : '')}
@@ -243,7 +261,8 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
           <button onClick={() => set({ down: { pct: q.requiredDownPct || 25 } })}>Use {q.requiredDownPct || 25}%</button>
         </div>
         <div className="sum-row"><span>Balance due at completion</span><span>{$(dp.balance)}</span></div>
-        {dp.belowRequired && <p className="warn">Down payment is below the required {$(q.requiredDown)}.</p>}
+        {dp.belowRequired && <p className="warn">Down payment is below the required {$(q.requiredDown)}. Financing the whole job? Then no down payment is needed: pick financing on the Proposal step.</p>}
+        </>}
       </section>
       <ProposalExtras items={lines.map(l => ({ key: l.key, name: l.item.name }))} photos={photos}
         education={work.education} onEducation={ids => set({ education: ids })}
@@ -252,16 +271,20 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
   );
 }
 
-export function workIsSellable(work: Work, book: PriceBook, totals: Totals) {
+/** No down payment is required when it's paid at closing or the whole job is financed (Nathan 2026-12-15). */
+export const noDownNeeded = (work: Pick<Work, 'closing'>, method?: string) => !!work.closing || !!method?.startsWith('finance');
+
+export function workIsSellable(work: Work, book: PriceBook, totals: Totals, method?: string) {
   const byId = new Map(book.items.map(i => [i.id, i]));
   const lines = work.lines.flatMap(l => { const b = byId.get(l.itemId); const item = b && withOverride(b, l); return item ? [{ item, qty: l.qty ?? defaultQty(item, totals) }] : []; });
-  const q = quote(lines, work.discountPct, { military: work.military });
-  const dp = downPayment(q.total, work.down, q.requiredDown);
+  const q = quote(lines, work.discountPct, { military: work.military, noDown: noDownNeeded(work, method) });
+  const dp = downPayment(work.closing ? 0 : q.total, work.closing ? {} : work.down, q.requiredDown);
+  if (work.closing) Object.assign(dp, { balance: q.total, pct: 0, amount: 0 });
   const problems: string[] = [];
   if (!lines.length) problems.push('Add at least one item.');
   if (q.discountStatus === 'over_max') problems.push(`Discount is over ${DISCOUNT_ABSOLUTE_MAX}%.`);
   if (q.discountStatus === 'needs_approval' && !work.approver) problems.push('Choose who approved the 10% discount.');
-  if (dp.belowRequired) problems.push('Down payment is below the required amount.');
+  if (dp.belowRequired) problems.push(`Down payment is below the required ${q.requiredDownPct}% (${q.requiredDown.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}). Set it under Down payment below, or pick financing for the whole job.`);
   if (lines.some(l => isEncapsulation(l.item.name)) && !(work.ventCount && work.ventCount > 0)) problems.push('Count the crawl space vents for the encapsulation.');
   if (work.lines.some(l => byId.get(l.itemId)?.unit === 'hour' && !(l.note ?? '').trim())) problems.push('Describe each hourly work line.');
   if (lines.some(l => l.item.name === TOP_DOWN_SUBFLOOR) && !work.topDownAck) problems.push('Confirm demo, dumpster, and flooring notice for the top-down subfloor.');

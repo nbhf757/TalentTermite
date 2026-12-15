@@ -2,6 +2,7 @@
 // and the pre-listing report. Laid out to match the forms Talent fills in through FieldRoutes today.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { cleanBlockPhotos } from './extras.ts';
+import { cleanPlan, drawPlan, legendLines } from './plan.ts';
 
 export const COMPANY = {
   name: 'Talent Pest Control', street: '515 Central Dr Ste 101', city: 'Virginia Beach, VA 23454', phone: '(757) 530-4060',
@@ -303,12 +304,14 @@ export async function renderMoisture(m: Moisture, f: FormInfo): Promise<Uint8Arr
 }
 
 // ---------- pre-listing report (blocks built by the app, laid out like the proposal) ----------
-export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'alert' | 'li' | 'row' | 'photo'; text: string; right?: string; bold?: boolean; photos?: unknown };
-export type ReportDoc = { brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string };
+export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'alert' | 'li' | 'row' | 'photo' | 'plan'; text: string; right?: string; bold?: boolean; photos?: unknown; map?: unknown };
+/** title: PDF title and footer (default the pre-listing report; the buyer-side drawing uses its own). */
+export type ReportDoc = { brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string; title?: string };
 
 export async function renderReport(doc: ReportDoc, number: number, revised?: string, photos: Map<string, Uint8Array> = new Map()): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`Pre-Listing Inspection Report #${number}`); pdf.setAuthor(COMPANY.name);
+  const title = doc.title ?? 'Pre-Listing Inspection Report';
+  pdf.setTitle(`${title} #${number}`); pdf.setAuthor(COMPANY.name);
   const reg = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const W = 612, H = 792, M = 50, CW = W - 2 * M;
   const ink2 = rgb(0.2, 0.2, 0.2), muted = rgb(0.4, 0.42, 0.44), green = rgb(0.553, 0.753, 0.247), greenTint = rgb(0.953, 0.976, 0.918);
@@ -369,6 +372,18 @@ export async function renderReport(doc: ReportDoc, number: number, revised?: str
         text(wrap(b.text, f, size, CW - 120)[0], rx, size, f);
         page.drawText(r, { x: W - M - f.widthOfTextAtSize(r, size) - (b.bold ? 2 : 0), y, size, font: f, color: ink2 }); break;
       }
+      case 'plan': {
+        // The drawing (Nathan 2026-12-15), same as on proposals.
+        const map = cleanPlan(b.map);
+        if (!map) break;
+        if (b.text) p(b.text, 8.5, reg, muted);
+        const h = 300; ensure(h + 10); y -= 4;
+        page.drawRectangle({ x: M, y: y - h, width: CW, height: h, borderColor: rgb(0.85, 0.85, 0.85), borderWidth: 0.75 });
+        drawPlan(page, map, { x: M, y: y - h, w: CW, h }, reg, bold, true);
+        y -= h + 8;
+        for (const l of legendLines(map, false)) p(l.text, 9, l.bold ? bold : reg, ink2, 4, 0);
+        y -= 4; break;
+      }
       case 'photo': {
         // Past-work photos the inspector picked for this item (Nathan 2026-12-11), two per row, caption under each.
         const imgs = [];
@@ -394,7 +409,7 @@ export async function renderReport(doc: ReportDoc, number: number, revised?: str
   const pages = pdf.getPages();
   pages.forEach((pg, i) => {
     pg.drawLine({ start: { x: M, y: 40 }, end: { x: W - M, y: 40 }, thickness: 0.75, color: green });
-    pg.drawText(clean(`Talent Pest Control | Pre-Listing Inspection Report #${number}${revised ? ` | ${revised}` : ''} | Page ${i + 1} of ${pages.length}`), { x: M, y: 28, size: 8, font: reg, color: muted });
+    pg.drawText(clean(`Talent Pest Control | ${title} #${number}${revised ? ` | ${revised}` : ''} | Page ${i + 1} of ${pages.length}`), { x: M, y: 28, size: 8, font: reg, color: muted });
   });
   stampRevised(pdf, bold, revised);
   return await pdf.save();

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DrawingScreen, { newSection, sectionIsExtra } from './screens/DrawingScreen';
-import { drawingProblems, proposalPlan } from './lib/crewMarks';
+import { drawingProblems, proposalPlan, woodCounts } from './lib/crewMarks';
 import InspectionScreen from './screens/InspectionScreen';
 import WorkScreen, { emptyWork, type Work } from './screens/WorkScreen';
 import CustomerScreen, { emptyCustomer, type Brand, type Customer } from './screens/CustomerScreen';
 import ProposalScreen, { emptySignoff, type Signoff } from './screens/ProposalScreen';
 import { totals, type Section } from './lib/footprint';
 import type { Answers } from './lib/inspection';
-import { emptyBook, loadPriceBook, type PriceBook } from './lib/priceBook';
+import { bookFor, emptyBook, loadPriceBook, type PriceBook } from './lib/priceBook';
 import { suggest } from './lib/suggestions';
 import { clearDraft, loadDraft, saveDraft } from './lib/draft';
 import { canSaveDraft, deleteProposalDraft, draftChanged, saveProposalDraft, type DraftRow } from './lib/proposalDrafts';
@@ -23,7 +23,7 @@ import type { OpenRow } from './lib/openProposals';
 import { emptyWdi, wdiSteps, type Wdi } from './lib/wdi';
 import { buildWdiSubmission, reviseDraft, submitWdi, type SavedWdi } from './lib/wdiSubmit';
 import WdiList from './screens/WdiList';
-import { MoistureScreen, NpmaScreen, WdiSetup } from './screens/WdiForms';
+import { MoistureScreen, NpmaScreen, WdiAgent, WdiSetup } from './screens/WdiForms';
 import WdiReportScreen from './screens/WdiReportScreen';
 import FeedbackButton from './components/FeedbackButton';
 import { usePastWork } from './lib/pastWork';
@@ -123,14 +123,25 @@ export default function App() {
 
   // WDI: always Talent Pest Control; the inspector's license fills in from the settings by name.
   useEffect(() => { if (wdi.on && brand !== 'talent_pest') setBrand('talent_pest'); }, [wdi.on, brand]);
+  // Nathan 2026-12-15: fill it automatically. The last license this inspector used on this device wins, then the
+  // settings list matched on first and last name (so "Bill Rodriguez" vs "William Rodriguez" style typos still match).
+  const licKey = `talent.wdiLicense.${fullName.toLowerCase()}`;
+  useEffect(() => { if (fullName && wdi.license.trim() && !wdi.revise) try { localStorage.setItem(licKey, wdi.license.trim()); } catch { /* storage blocked */ } }, [licKey, fullName, wdi.license, wdi.revise]);
   useEffect(() => {
-    if (!wdi.on || wdi.license || !fullName || !supabase) return;
+    if (!wdi.on || wdi.license || !fullName) return;
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(licKey); } catch { /* storage blocked */ }
+    if (saved) { setWdi(w => (w.license ? w : { ...w, license: saved! })); return; }
+    if (!supabase) return;
     supabase.from('app_settings').select('value').eq('key', 'wdi_licenses').maybeSingle().then(({ data }) => {
       const lic = (data?.value as { licenses?: Record<string, string> } | undefined)?.licenses ?? {};
-      const hit = Object.entries(lic).find(([n]) => n.toLowerCase() === fullName.toLowerCase());
+      const words = (n: string) => n.toLowerCase().split(/\s+/).filter(Boolean);
+      const me = words(fullName);
+      const hit = Object.entries(lic).find(([n]) => n.toLowerCase() === fullName.toLowerCase())
+        ?? Object.entries(lic).find(([n]) => { const w = words(n); return w[w.length - 1] === me[me.length - 1] && (w[0] === me[0] || w[0]?.[0] === me[0]?.[0]); });
       if (hit) setWdi(w => (w.license ? w : { ...w, license: hit[1] }));
     });
-  }, [wdi.on, wdi.license, fullName]);
+  }, [wdi.on, wdi.license, fullName, licKey]);
   const steps: readonly Step[] = wdi.on ? wdiSteps(wdi.kind) : STEPS;
   // Safeguard (Nathan 2026-12-04): a drawn crawl space needs its door marked before the rep goes past the drawing.
   const drawIssues = useMemo(() => drawingProblems(sections), [sections]);
@@ -205,10 +216,12 @@ export default function App() {
       comments: d.comments, ...(d.work ? { work: d.work } : {}), brand: 'talent_pest', wdi: d.wdi });
     setView('proposal');
   };
-  const [book, setBook] = useState<PriceBook>(emptyBook);
+  const [rawBook, setBook] = useState<PriceBook>(emptyBook);
+  // Real estate prices on a WDI and on a repair proposal paid at closing (Nathan 2026-12-15).
+  const book = useMemo(() => bookFor(rawBook, wdi.on || !!work.closing), [rawBook, wdi.on, work.closing]);
 
   useEffect(() => { if (session) loadPriceBook().then(setBook); }, [session]); // reload live prices after sign-in
-  const sum = useMemo(() => totals(sections), [sections]);
+  const sum = useMemo(() => ({ ...totals(sections), counts: woodCounts(sections) }), [sections]);
   const suggestions = useMemo(() => suggest(answers), [answers]);
 
   // Send a signed proposal to the office; retried on sign-in, coming back online, and "Try now".
@@ -252,7 +265,7 @@ export default function App() {
     const w = { ...wdi, clientRef: wdi.clientRef ?? crypto.randomUUID() };
     setWdi({ ...w, send: { status: 'sending' } });
     try {
-      const payload = buildWdiSubmission({ wdi: w, customer, answers, comments, book, totals: sum, work, photos, inspector: w.revise?.inspector ?? fullName });
+      const payload = buildWdiSubmission({ wdi: w, customer, answers, comments, book, totals: sum, work, photos, inspector: w.revise?.inspector ?? fullName, plan: proposalPlan(sections, sectionIsExtra) });
       const r = await submitWdi({ ...payload, app_draft: { ...payload.app_draft, sections } });
       setWdi({ ...w, send: { status: 'sent', number: r.number, at: new Date().toISOString(), emailedTo: r.draft_to ?? [], frDocs: r.fr_docs,
         note: [r.email_note, r.fr_note].filter(Boolean).join(' ') || undefined } });
@@ -384,11 +397,14 @@ export default function App() {
       </nav>
       <main>
         {shownStep === 'Customer' && <CustomerScreen brand={brand} onBrand={setBrand} customer={customer} onChange={setCustomer}
-          hideBrand={wdi.on} top={<WdiSetup wdi={wdi} onChange={setWdi} />} />}
+          hideBrand={wdi.on} top={<WdiSetup wdi={wdi} onChange={setWdi} />}
+          afterAddress={<WdiAgent wdi={wdi} onChange={setWdi} frId={customer.fr_customer_id} address={customer.address} />} />}
         {shownStep === 'NPMA-33' && <NpmaScreen wdi={wdi} onChange={setWdi} />}
         {shownStep === 'Moisture' && <MoistureScreen wdi={wdi} onChange={setWdi} answers={answers} />}
-        {shownStep === 'Report' && <WdiReportScreen input={{ wdi, customer, answers, comments, book, totals: sum, work, inspector: fullName }}
-          onChange={setWdi} onSend={sendWdi} onMakeProposal={() => { setWdi({ ...wdi, on: false }); setStep('Proposal'); }} />}
+        {shownStep === 'Report' && <WdiReportScreen input={{ wdi, customer, answers, comments, book, totals: sum, work, inspector: fullName, plan: proposalPlan(sections, sectionIsExtra) }}
+          onChange={setWdi} onSend={sendWdi} onDrawing={() => setStep('Drawing')}
+          // Repairs from a WDI are real estate work: RE prices, due at closing, no down payment (Nathan 2026-12-15).
+          onMakeProposal={() => { setWdi({ ...wdi, on: false }); setWork({ ...work, closing: true, down: {} }); setStep('Proposal'); }} />}
         {shownStep === 'Drawing' && <DrawingScreen sections={sections} setSections={setSections} />}
         {shownStep === 'Inspection' && (
           <InspectionScreen answers={answers} onChange={setAnswers} comments={comments} onComments={setComments} />

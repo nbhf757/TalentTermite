@@ -11,6 +11,10 @@ export type BookItem = PriceItem & {
   description: string | null;
   rep_notes: string | null;
   sort_order: number;
+  /** Real estate price (WDIs and repair proposals paid at closing), when it differs (Nathan 2026-12-15). */
+  re_unit_price?: number | null;
+  /** Only offered on real estate work (Sentricon RE). */
+  re_only?: boolean;
 };
 export type BookSource = 'live' | 'cache' | 'none';
 export type PriceBook = { items: BookItem[]; source: BookSource; loadedAt: string | null };
@@ -31,7 +35,7 @@ function readCache(): PriceBook | null {
 export async function loadPriceBook(): Promise<PriceBook> {
   if (supabase && navigator.onLine) {
     const { data, error } = await supabase.from('price_items')
-      .select('id,section,name,unit,qty_source,waste_factor,unit_price,min_price,initial_price,recurring_price,recurring_interval,description,rep_notes,sort_order')
+      .select('id,section,name,unit,qty_source,waste_factor,unit_price,min_price,initial_price,recurring_price,recurring_interval,description,rep_notes,sort_order,re_unit_price,re_only')
       .eq('active', true).order('sort_order');
     if (!error && data?.length) {
       const items = data.map(d => ({
@@ -39,6 +43,7 @@ export async function loadPriceBook(): Promise<PriceBook> {
         min_price: d.min_price == null ? null : Number(d.min_price),
         initial_price: d.initial_price == null ? null : Number(d.initial_price),
         recurring_price: d.recurring_price == null ? null : Number(d.recurring_price),
+        re_unit_price: d.re_unit_price == null ? null : Number(d.re_unit_price),
       })) as BookItem[];
       const loadedAt = new Date().toISOString();
       try { localStorage.setItem(CACHE_KEY, JSON.stringify({ items, loadedAt })); } catch { /* storage full or blocked */ }
@@ -46,4 +51,13 @@ export async function loadPriceBook(): Promise<PriceBook> {
     }
   }
   return readCache() ?? emptyBook();
+}
+
+/** The book for real estate work (a WDI, or a repair proposal paid at closing): RE prices where set, and the RE-only
+ *  items (Sentricon RE). Otherwise the regular book without the RE-only items (Nathan 2026-12-15). */
+export function bookFor(book: PriceBook, realEstate: boolean): PriceBook {
+  const items = realEstate
+    ? book.items.map(i => (i.re_unit_price != null ? { ...i, unit_price: i.re_unit_price } : i))
+    : book.items.filter(i => !i.re_only);
+  return { ...book, items };
 }

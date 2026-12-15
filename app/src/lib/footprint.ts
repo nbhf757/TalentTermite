@@ -140,6 +140,8 @@ export type Totals = {
   interiorSf: number;  // crawl/basement/slab/other interior sq ft
   atticSf: number;
   exteriorLf: number;  // outside line of the building, incl. attached garage/porch/stoop the rep counted
+  /** Count of each woodwork item marked on the drawing, by price-book name (joists by size etc.). */
+  counts?: Record<string, number>;
 };
 
 /** Whether a section counts toward the exterior perimeter. */

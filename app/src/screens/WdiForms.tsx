@@ -1,5 +1,7 @@
-import { AREAS, OBSTRUCTIONS, WDI_FEE, WDI_KIND_LABEL, agentLabel, readingsFromAnswers, type Check, type Moisture, type Npma, type Wdi, type WdiKind, type YesNo } from '../lib/wdi';
+import { useEffect, useState } from 'react';
+import { AREAS, OBSTRUCTIONS, REPAIR_BLOCKS, WDI_KIND_LABEL, agentLabel, blocksRelocation, readingsFromAnswers, wdiFee, type Check, type Moisture, type Npma, type Wdi, type WdiKind, type YesNo } from '../lib/wdi';
 import type { Answers } from '../lib/inspection';
+import { supabase } from '../lib/supabase';
 
 const T = ({ v, onChange, rows = 2, placeholder }: { v: string; onChange: (s: string) => void; rows?: number; placeholder?: string }) =>
   <textarea rows={rows} style={{ width: '100%', boxSizing: 'border-box' }} value={v} placeholder={placeholder} onChange={e => onChange(e.target.value)} />;
@@ -17,29 +19,72 @@ export function WdiSetup({ wdi, onChange }: { wdi: Wdi; onChange: (w: Wdi) => vo
       {wdi.on && <>
         <div className="tabs">
           {(Object.keys(WDI_KIND_LABEL) as WdiKind[]).map(k =>
-            <button key={k} className={wdi.kind === k ? 'tab active' : 'tab'} onClick={() => up({ kind: k })}>{WDI_KIND_LABEL[k]}</button>)}
+            <button key={k} className={wdi.kind === k ? 'tab active' : 'tab'} onClick={() => up({
+              kind: k,
+              // Standard fee by kind ($55 pre-listing, $110 buyer side) unless the inspector already typed another one.
+              fee: wdi.fee.trim() === '' || Number(wdi.fee) === wdiFee(wdi.kind) || Number(wdi.fee) === wdiFee('') ? String(wdiFee(k)) : wdi.fee,
+              orderedBy: k === 'prelisting' ? 'seller' : wdi.orderedBy,
+            })}>{WDI_KIND_LABEL[k]}</button>)}
         </div>
         {!wdi.kind && <p className="small warn-text">Pick pre-listing or buyer side.</p>}
         {wdi.kind === 'prelisting' && <p className="small muted">NPMA-33, Moisture form and the 27-point inspection, plus a report for the listing agent with prices.</p>}
         {wdi.kind === 'buyer' && <p className="small muted">NPMA-33 and Moisture form only.</p>}
         <p className="small muted">WDI reports always go out as Talent Pest Control.</p>
-        <label className="block">Who ordered it (pays at closing)?
-          <span className="tabs" style={{ marginBottom: 0 }}>
-            {(['seller', 'buyer'] as const).map(o => <button key={o} className={wdi.orderedBy === o ? 'tab active' : 'tab'} onClick={() => up({ orderedBy: o })}>{o === 'seller' ? 'Seller' : 'Buyer'}</button>)}
-          </span>
-        </label>
+        {wdi.kind === 'prelisting'
+          ? <p className="small">Ordered by the <strong>seller</strong> (pays at closing). Pre-listing is always the seller.</p>
+          : <label className="block">Who ordered it (pays at closing)?
+            <span className="tabs" style={{ marginBottom: 0 }}>
+              {(['seller', 'buyer'] as const).map(o => <button key={o} className={wdi.orderedBy === o ? 'tab active' : 'tab'} onClick={() => up({ orderedBy: o })}>{o === 'seller' ? 'Seller' : 'Buyer'}</button>)}
+            </span>
+          </label>}
         {wdi.kind === 'buyer' && <label className="check"><input type="checkbox" checked={!!wdi.condo} onChange={e => up({ condo: e.target.checked })} /> Condo (FieldRoutes "Condo/Not Eligible" flag also counts; no buyer's warranty in the email)</label>}
-        <h3 style={{ marginTop: 12 }}>{agentLabel(wdi.kind)}</h3>
-        <div className="form-grid">
-          <label>Name<input value={wdi.agent.name} onChange={e => up({ agent: { ...wdi.agent, name: e.target.value } })} /></label>
-          <label>Email<input type="email" value={wdi.agent.email} onChange={e => up({ agent: { ...wdi.agent, email: e.target.value } })} /></label>
-          <label>Phone<input type="tel" value={wdi.agent.phone} onChange={e => up({ agent: { ...wdi.agent, phone: e.target.value } })} /></label>
-        </div>
         <div className="form-grid" style={{ marginTop: 10 }}>
           <label>Inspection fee ($)<input inputMode="decimal" value={wdi.fee} onChange={e => up({ fee: e.target.value })} /></label>
-          {Number(wdi.fee) !== WDI_FEE && <label>Why not ${WDI_FEE}?<input value={wdi.feeNote} placeholder="e.g. Corry discount" onChange={e => up({ feeNote: e.target.value })} /></label>}
+          {Number(wdi.fee) !== wdiFee(wdi.kind) && <label>Why not ${wdiFee(wdi.kind)}?<input value={wdi.feeNote} placeholder="e.g. Corry discount" onChange={e => up({ feeNote: e.target.value })} /></label>}
         </div>
       </>}
+    </section>
+  );
+}
+
+type AgentHit = { name: string; email: string | null; phone: string | null; source: string };
+
+/** The agent, right after the property address (Nathan 2026-12-15). Fills in from the last WDI on this customer or
+ *  address, or the FieldRoutes agent flag, when the boxes are empty. */
+export function WdiAgent({ wdi, onChange, frId, address }: { wdi: Wdi; onChange: (w: Wdi) => void; frId: string | null; address: string }) {
+  const [hit, setHit] = useState<AgentHit | null>(null);
+  const a = wdi.agent;
+  const setA = (p: Partial<Wdi['agent']>) => onChange({ ...wdi, agent: { ...a, ...p } });
+  const empty = !a.name.trim() && !a.email.trim() && !a.phone.trim();
+  useEffect(() => {
+    if (!supabase || !wdi.on || (!frId && address.trim().length < 5)) { setHit(null); return; }
+    let live = true;
+    const t = setTimeout(() => {
+      supabase!.rpc('wdi_agent_for', { p_fr: frId, p_address: address.trim() }).then(({ data }) => {
+        if (!live) return;
+        const r = (Array.isArray(data) ? data[0] : null) as AgentHit | null;
+        setHit(r?.name ? r : null);
+      });
+    }, 600);
+    return () => { live = false; clearTimeout(t); };
+  }, [wdi.on, frId, address]);
+  // Fill empty boxes once a match comes back.
+  useEffect(() => {
+    if (hit && empty) setA({ name: hit.name, email: hit.email ?? '', phone: hit.phone ?? '' });
+  }, [hit]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!wdi.on) return null;
+  const same = hit && a.name.trim().toLowerCase() === hit.name.toLowerCase();
+  return (
+    <section className="card">
+      <h3>{agentLabel(wdi.kind)}</h3>
+      {hit && same && <p className="small muted">Filled in from the {hit.source}. Check it's still the agent on this deal.</p>}
+      {hit && !same && <button className="link small" onClick={() => setA({ name: hit.name, email: hit.email ?? '', phone: hit.phone ?? '' })}>
+        Use {hit.name} (from the {hit.source})</button>}
+      <div className="form-grid">
+        <label>Name<input value={a.name} onChange={e => setA({ name: e.target.value })} /></label>
+        <label>Email<input type="email" value={a.email} onChange={e => setA({ email: e.target.value })} /></label>
+        <label>Phone<input type="tel" value={a.phone} onChange={e => setA({ phone: e.target.value })} /></label>
+      </div>
     </section>
   );
 }
@@ -136,7 +181,7 @@ export function MoistureScreen({ wdi, onChange, answers }: { wdi: Wdi; onChange:
   return (
     <div className="screen">
       <h2>Moisture Inspection Report</h2>
-      <p className="small muted">Fee prints as ${wdi.fee || '110'}. You sign once on the Report step.</p>
+      <p className="small muted">Fee prints as ${wdi.fee || wdiFee(wdi.kind)}. You sign once on the Report step.</p>
       <section className="card">
         <h3>Below the floor level of the first main floor</h3>
         <YN label="Evidence of wood destroying fungi" v={m.fungi} onChange={fungi => up({ fungi })} />
@@ -148,8 +193,20 @@ export function MoistureScreen({ wdi, onChange, answers }: { wdi: Wdi; onChange:
             ['not', 'NOT be corrected by this company; damage should be evaluated by a qualified building expert']] as const).map(([k, t]) =>
             <label key={k} className="check"><input type="radio" checked={m.correction === k} onChange={() => up({ correction: k })} /> {t}</label>)}
         </div>}
-        {(m.damaged || m.fungi) && <label className="check"><input type="checkbox" checked={!!m.blocksRepairs} onChange={e => up({ blocksRepairs: e.target.checked })} /> Wiring, plumbing or ductwork is in the way of repairs (adds the obstruction notice to the email)</label>}
         <YN label="Were any areas of the understructure obstructed or inaccessible? (describe under comments)" v={m.obstructed} onChange={obstructed => up({ obstructed })} />
+      </section>
+      <section className="card">
+        <h3>Obstructions to potential repairs</h3>
+        <p className="small muted">Things we can see but can't fix until they are remedied. Prints in the comments{wdi.kind === 'prelisting' ? ', on the pre-listing report' : ''} and in the email.</p>
+        {REPAIR_BLOCKS.map(x => {
+          const on = (m.repairBlocks ?? []).includes(x);
+          return <label key={x} className="check"><input type="checkbox" checked={on} onChange={() => {
+            const repairBlocks = on ? (m.repairBlocks ?? []).filter(y => y !== x) : [...(m.repairBlocks ?? []), x];
+            up({ repairBlocks, blocksRepairs: blocksRelocation({ repairBlocks }) });
+          }} /> {x}</label>;
+        })}
+        {(m.repairBlocks ?? []).length > 0 && <T v={m.repairBlocksText ?? ''} onChange={repairBlocksText => up({ repairBlocksText })} placeholder="Where, and anything else (e.g. 12 inch clearance under the back bedroom)" />}
+        {blocksRelocation(m) && <p className="small muted">Plumbing, wiring or HVAC: the email also gets the office's relocation notice.</p>}
       </section>
       <section className="card">
         <h3>Wood moisture readings</h3>
