@@ -58,3 +58,14 @@ export function loadList(jobs: JobMats[]): { totals: MatTotal[]; check: { item: 
   const check = jobs.flatMap(j => j.unsized.map(item => ({ item, customer: j.customer_name ?? '' })));
   return { totals, check, draft: totals.some(t => t.draft) };
 }
+
+/** Today's clock across the finished jobs that have GPS time: minutes beaten (positive) or over (negative). */
+export function clockToday(jobs: Visit[], onsite: Record<string, number>, hoursPer100: number, isDone: (v: Visit) => boolean): number | null {
+  let total = 0, any = false;
+  for (const v of jobs) {
+    const e = (v.points * hoursPer100) / 100;
+    if (v.reservice || e < 0.5 || !isDone(v) || !(onsite[v.id] > 0)) continue;
+    total += e * 60 - onsite[v.id]; any = true;
+  }
+  return any ? Math.round(total) : null;
+}

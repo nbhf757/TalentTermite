@@ -590,3 +590,14 @@ input.note.needs { border-color: #e67e22; }
 .ct-more { margin-bottom: 12px; }
 .ct-next { padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ct-full { width: 100%; margin: 16px 0 8px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: #fff; font-size: 15px; font-weight: 600; }
+/* Crew lead scoreboard, layout C (Nathan 2026-12-15): nothing to tap. */
+.sb-date, .sb-center { text-align: center; }
+.sb-ring { display: block; width: 170px; height: 170px; margin: 6px auto 0; }
+.sb-big { text-align: center; font-size: 26px; font-weight: 800; }
+.sb-race { margin: 14px 0 10px; padding: 12px 14px; border-radius: 12px; background: #f3f8ec; border: 1px solid #cfe3b5; font-size: 15px; line-height: 1.45; }
+.sb-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.sb-stat { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 6px; text-align: center; display: grid; gap: 2px; }
+.sb-stat b { font-size: 20px; }
+.sb-jobs { padding: 4px 14px; }
+.sb-row { display: flex; justify-content: space-between; gap: 10px; padding: 11px 0; border-bottom: 1px solid #eef0f2; font-size: 16px; }
+.sb-row:last-child { border-bottom: 0; }

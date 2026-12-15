@@ -51,3 +51,11 @@ describe('loadList', () => {
 });
 
 it('navLink encodes the address', () => expect(navLink('1 Main St, Norfolk')).toBe('https://www.google.com/maps/dir/?api=1&destination=1%20Main%20St%2C%20Norfolk'));
+
+import { clockToday } from './crewToday';
+describe('clockToday', () => {
+  const jobs = [v({ id: 'a', points: 58 }), v({ id: 'b', points: 50 }), v({ id: 'c', points: 2 }), v({ id: 'd', points: 20, reservice: true })];
+  it('adds up finished jobs with GPS time, skipping tiny jobs and callbacks', () =>
+    expect(clockToday(jobs, { a: 205, b: 40, c: 30, d: 99 }, 6.5, x => x.id !== 'b')).toBe(Math.round(58 * 6.5 / 100 * 60 - 205)));
+  it('null with nothing finished', () => expect(clockToday(jobs, {}, 6.5, () => true)).toBeNull());
+});
