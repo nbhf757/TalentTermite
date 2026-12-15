@@ -2,7 +2,6 @@
 // (tap to navigate, what we're doing, one big Done), a truck load list, where the crew stands this week, and plain words
 // ("Beat the clock by 40 min") instead of "on site vs expected". Points only, never dollars.
 import type { Board, Day, Visit } from './crewGame';
-import { sumMaterials, type JobMats, type MatTotal } from './boardMaterials';
 
 /** Today's jobs in order: start time, then customer. Cancelled and rescheduled visits drop off the simple view. */
 export const todayJobs = (day: Day | undefined): Visit[] =>
@@ -49,14 +48,6 @@ export function cleanWeek(days: Day[], monday: string, today: string) {
   const wk = days.filter(x => x.day >= monday && x.day <= today);
   const callbacks = wk.reduce((a, x) => a + x.callbacks, 0), lost = wk.reduce((a, x) => a + x.penalty, 0);
   return { clean: callbacks === 0, callbacks, lost };
-}
-
-/** Truck load list for the day's jobs that start today (a multi-day job's materials go out on its first day).
- *  Draft recipes and work that has to be measured on site are listed separately, never guessed. */
-export function loadList(jobs: JobMats[]): { totals: MatTotal[]; check: { item: string; customer: string }[]; draft: boolean } {
-  const totals = sumMaterials(jobs);
-  const check = jobs.flatMap(j => j.unsized.map(item => ({ item, customer: j.customer_name ?? '' })));
-  return { totals, check, draft: totals.some(t => t.draft) };
 }
 
 /** Today's clock across the finished jobs that have GPS time: minutes beaten (positive) or over (negative). */

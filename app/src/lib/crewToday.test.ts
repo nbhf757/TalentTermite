@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cleanWeek, clockLine, loadList, navLink, todayJobs, weekRace } from './crewToday';
+import { cleanWeek, clockLine, navLink, todayJobs, weekRace } from './crewToday';
 import type { Board, Day, Visit } from './crewGame';
-import type { JobMats } from './boardMaterials';
 
 const v = (p: Partial<Visit>): Visit => ({ id: 'x', day: '2026-12-15', crew: 'Vanguard', status: 0, points: 10, reservice: false, charged: false, ...p });
 const day = (p: Partial<Day>): Day => ({ day: '2026-12-15', booked: 0, goal: 100, light: false, asked: false, onsiteHours: null, earned: 0, penalty: 0, net: 0, pct: 0, state: 'today', visits: [], callbacks: 0, rain: false, ...p });
@@ -37,16 +36,6 @@ describe('cleanWeek', () => {
     const days = [day({ day: '2026-12-11', callbacks: 1, penalty: 25 }), day({ day: '2026-12-14', callbacks: 1, penalty: 25 }), day({ day: '2026-12-16', callbacks: 1, penalty: 25 })];
     expect(cleanWeek(days, '2026-12-14', '2026-12-15')).toEqual({ clean: false, callbacks: 1, lost: 25 });
     expect(cleanWeek(days.slice(0, 1), '2026-12-14', '2026-12-15').clean).toBe(true);
-  });
-});
-
-describe('loadList', () => {
-  it('adds up materials and lists work to measure', () => {
-    const j = (k: string, rows: JobMats['rows'], unsized: string[] = []): JobMats => ({ job_key: k, first_day: '2026-12-15', appointment_id: k, crew: 'Vanguard', customer_name: `C${k}`, city: null, subscription_id: '', source: 'fieldroutes', rows, no_recipe: [], unsized });
-    const r = loadList([j('1', [{ material: 'Plywood', unit: 'sheet', need: 1.5, for_items: [], draft: true }], ['Vapor barrier']), j('2', [{ material: 'Plywood', unit: 'sheet', need: 1, for_items: [], draft: false }])]);
-    expect(r.totals).toEqual([expect.objectContaining({ material: 'Plywood', need: 2.5, order: 3, jobs: 2 })]);
-    expect(r.check).toEqual([{ item: 'Vapor barrier', customer: 'C1' }]);
-    expect(r.draft).toBe(true);
   });
 });
 

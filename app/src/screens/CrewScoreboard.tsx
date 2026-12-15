@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { askForWork, crewDays, leaderboard, loadGame, onTime, smsLink, streaks, weekStart, type GameData, type Visit } from '../lib/crewGame';
+import { askForWork, checkOff, crewDays, leaderboard, loadGame, onTime, smsLink, streaks, weekStart, type CheckResult, type GameData, type Visit } from '../lib/crewGame';
 import { loadTime, type TimeData } from '../lib/crewTime';
 import { cleanWeek, clockToday, todayJobs, weekRace } from '../lib/crewToday';
+import CrewJobCard from './CrewJobCard';
+import { VisitCard } from './CrewGameScreen';
 
 const fmtTime = (t?: string) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -12,11 +14,15 @@ const short = (v: Visit) => (v.customer ?? '').replace(/^\d{5} /, ''); // FieldR
 /**
  * Crew lead scoreboard (Nathan 2026-12-15, layout C): nothing to tap. FieldRoutes completions and truck GPS fill it in, so
  * leads never work in two systems; they see points, where they stand this week, their streak and today's jobs.
+ * Tapping a job opens its card (layout A, Nathan 2026-12-15): address to navigate, the job's items, the clock, and an
+ * optional Done.
  */
 export default function CrewScoreboard({ onFull, preview, previewTime }: { onFull: () => void; preview?: GameData; previewTime?: TimeData }) {
   const [data, setData] = useState<GameData | null>(preview ?? null);
   const [time, setTime] = useState<TimeData | null>(previewTime ?? null);
   const [err, setErr] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
   const load = useCallback(() => {
     if (preview) return;
     loadGame().then(d => { setData(d); loadTime(d.crew).then(setTime).catch(() => setTime(null)); }).catch(e => setErr((e as Error).message));
@@ -30,13 +36,21 @@ export default function CrewScoreboard({ onFull, preview, previewTime }: { onFul
     if (!preview) askForWork(day).catch(e => setErr(`Text opened, but the ask wasn't logged: ${(e as Error).message}`));
   };
 
+  const save = async (v: Visit, result: CheckResult | null, did: string[] = [], reason?: string, note?: string) => {
+    if (!data) return;
+    setData({ ...data, visits: data.visits.map(x => x.id === v.id ? { ...x, check: result ? { result, did, reason, note } : undefined } : x) });
+    if (preview) return;
+    try { await checkOff(v.id, result, did, reason, note); }
+    catch (e) { setErr(navigator.onLine ? `Not saved: ${(e as Error).message}` : "You're offline. Tap it again when you have signal."); load(); }
+  };
+
   const view = useMemo(() => {
     if (!data) return null;
     const days = crewDays(data, data.crew);
     const today = days.find(x => x.day === data.today);
-    const jobs = todayJobs(today).filter(v => !v.reservice);
+    const all = todayJobs(today), jobs = all.filter(v => !v.reservice);
     const ot = onTime(data, data.crew);
-    return { today, jobs, streak: streaks(days).current, race: weekRace(leaderboard(data), data.crew),
+    return { today, all, jobs, streak: streaks(days).current, race: weekRace(leaderboard(data), data.crew),
       week: cleanWeek(days, weekStart(data.today), data.today), ontime: ot[ot.length - 1] };
   }, [data]);
 
@@ -48,6 +62,26 @@ export default function CrewScoreboard({ onFull, preview, previewTime }: { onFul
   const isDone = (v: Visit) => v.status === 1 || v.check?.result === 'done';
   const done = jobs.filter(isDone), left = jobs.filter(v => !isDone(v));
   const clock = time ? clockToday(jobs, time.onsite, time.rules.day_onsite_hours, isDone) : null;
+  const go = (id: string | null) => { setOpen(id); setMore(false); window.scrollTo(0, 0); };
+
+  // One job, layout A: its card, then what's next.
+  const job = open ? view.all.find(v => v.id === open) : undefined;
+  if (job) {
+    const i = view.all.indexOf(job), rest = view.all.slice(i + 1).filter(v => !isDone(v));
+    return (
+      <div className="screen sb">
+        <button className="link sb-back" onClick={() => go(null)}>← Scoreboard</button>
+        {err && <p className="warn-text small">{err}</p>}
+        <div className="small muted sb-of">Job {i + 1} of {view.all.length}</div>
+        {more ? <><VisitCard v={job} d={data} t={time} open onOpen={() => setMore(false)} onSave={save} />
+          <button className="link small" onClick={() => setMore(false)}>← Back to the job</button></>
+          : <CrewJobCard n={i + 1} v={job} d={data} t={time} onSave={save} onMore={() => setMore(true)} />}
+        {rest.length > 0 && <div className="sb-then small"><b>Then:</b> {rest.map(v => (
+          <button key={v.id} className="link" onClick={() => go(v.id)}>{fmtTime(v.start)} {short(v)}</button>))}</div>}
+      </div>
+    );
+  }
+
   const r = 34, c = 2 * Math.PI * r, p = Math.min(1, goal ? Math.max(0, net / goal) : 0);
 
   return (
@@ -79,10 +113,14 @@ export default function CrewScoreboard({ onFull, preview, previewTime }: { onFul
         <div className="sb-stat"><b className={clock != null && clock < 0 ? 'warn-text' : ''}>🏁 {clock == null ? '–' : hm(clock)}</b><span className="small">{clock == null || clock >= 0 ? 'beat the clock' : 'over the clock'}</span></div>
       </div>
 
-      {jobs.length > 0 && <section className="card sb-jobs">
-        {done.map(v => <div key={v.id} className="sb-row"><span>✓ {short(v)}</span><span className="ok-text">Done</span></div>)}
-        {left.map(v => <div key={v.id} className="sb-row muted"><span>{fmtTime(v.start)} {short(v)}</span><span>{v.points > 0 ? `${v.points} pts` : ''}</span></div>)}
+      {view.all.length > 0 && <section className="card sb-jobs">
+        {[...done, ...left, ...view.all.filter(v => v.reservice)].map(v => (
+          <button key={v.id} className={`sb-row${isDone(v) ? '' : ' muted'}`} onClick={() => go(v.id)}>
+            <span>{isDone(v) ? `✓ ${short(v)}` : `${fmtTime(v.start)} ${short(v)}`}{v.reservice ? <span className={v.charged ? 'cb-text' : 'muted'}> · {v.charged ? 'callback' : 'return visit'}</span> : ''}</span>
+            <span className={isDone(v) ? 'ok-text' : ''}>{isDone(v) ? 'Done' : v.points > 0 ? `${v.points} pts` : ''} ›</span>
+          </button>))}
       </section>}
+      {view.all.length > 0 && <div className="small muted sb-center">Tap a job for the address, the work and the clock.</div>}
 
       <button className="ct-full" onClick={onFull}>📊 Full scoreboard</button>
     </div>

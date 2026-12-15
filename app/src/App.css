@@ -558,15 +558,6 @@ input.note.needs { border-color: #e67e22; }
 
 /* Simple crew lead view (Nathan 2026-12-15): one screen, big cards, big buttons. */
 .ct h3 { margin: 18px 0 8px; font-size: 17px; }
-.ct-hero { display: flex; gap: 14px; align-items: center; padding: 14px; }
-.ct-hero-text { display: grid; gap: 2px; }
-.ct-big { font-size: 24px; font-weight: 800; }
-.ct-race { padding: 12px 14px; display: grid; gap: 4px; background: #f3f8ec; border-color: #cfe3b5; }
-.ct-load summary { cursor: pointer; padding: 2px 0 6px; }
-.ct-load-row { flex-direction: row; align-items: center; gap: 10px; font-size: 15px; color: var(--ink); padding: 7px 0; border-bottom: 1px solid #eef0f2; }
-.ct-load-row input { width: 22px; height: 22px; }
-.ct-load-row.on span { text-decoration: line-through; color: var(--muted); }
-.ct-check { margin: 8px 0 4px; color: var(--warn); }
 .ct-job { padding: 14px; margin-bottom: 12px; border-left: 6px solid #cbd5e1; }
 .ct-job.done { border-left-color: #16a34a; background: #f6fbf1; }
 .ct-job.part { border-left-color: #eab308; }
@@ -588,7 +579,6 @@ input.note.needs { border-color: #e67e22; }
 .ct-done.on { background: #16a34a; border-color: #16a34a; color: #fff; }
 .ct-done:disabled { opacity: 1; background: #e7f4dc; border-color: #b7dc8f; color: #3f6d10; font-size: 16px; }
 .ct-more { margin-bottom: 12px; }
-.ct-next { padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ct-full { width: 100%; margin: 16px 0 8px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: #fff; font-size: 15px; font-weight: 600; }
 /* Crew lead scoreboard, layout C (Nathan 2026-12-15): nothing to tap. */
 .sb-date, .sb-center { text-align: center; }
@@ -601,3 +591,8 @@ input.note.needs { border-color: #e67e22; }
 .sb-jobs { padding: 4px 14px; }
 .sb-row { display: flex; justify-content: space-between; gap: 10px; padding: 11px 0; border-bottom: 1px solid #eef0f2; font-size: 16px; }
 .sb-row:last-child { border-bottom: 0; }
+button.sb-row { width: 100%; background: none; border: 0; border-radius: 0; padding-left: 0; padding-right: 0; border-bottom: 1px solid #eef0f2; text-align: left; color: inherit; font: inherit; font-size: 16px; cursor: pointer; }
+button.sb-row.muted { color: var(--muted); }
+.sb-back { font-size: 16px; padding: 4px 0 10px; }
+.sb-of { margin-bottom: 6px; }
+.sb-then { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; color: var(--muted); }
