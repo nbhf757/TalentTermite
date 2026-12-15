@@ -158,3 +158,7 @@ revoke execute on function public.pest_game_days(date, date) from public, anon, 
 --   url := 'https://twfqqacjsthstlywiice.supabase.co/functions/v1/review-sync',
 --   headers := jsonb_build_object('x-sync-key', (select value from app_secrets where key = 'review_sync'), 'Content-Type', 'application/json'),
 --   body := '{}'::jsonb) $$);
+
+-- pest_game / pest_scoreboard_as are cached (pest thread, migration 73: pest_cache, refilled every 10 min by
+-- pest-cache-warm). Clear it so review points show right away.
+delete from public.pest_cache where true;
