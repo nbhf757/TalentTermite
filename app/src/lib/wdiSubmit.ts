@@ -7,13 +7,16 @@ import type { Work } from '../screens/WorkScreen';
 import type { Customer } from '../screens/CustomerScreen';
 import { COMPANY } from './terms';
 import { LOGOS } from './logos';
-import { BUCKET_LABEL, REPORT_TEXT, bucketLines, fee, linePrice, listingFindings, mustCheck, priceShown, readingsText, type PricedLine, type Wdi, type WdiRevise } from './wdi';
+import { BUCKET_LABEL, REPORT_TEXT, bucketLines, fee, lineLabel, linePrice, orderedBy, repairBlocksSentence, blocksRelocation, listingFindings, mustCheck, priceShown, readingsText, type PricedLine, type Wdi, type WdiRevise } from './wdi';
 import { supabase } from './supabase';
 import { pickedForItem, type Photo } from './pastWork';
+import type { CrewMap } from './crewMarks';
 import { HEADING, repPhotoBlocks } from './repPhotos';
 
 export type WdiInput = { wdi: Wdi; customer: Customer; answers: Answers; comments: string; book: PriceBook; totals: Totals; work: Work; inspector: string;
-  photos?: Photo[] }; // past-work photos picked on the Work step go under their item (Nathan 2026-12-11)
+  photos?: Photo[];
+  /** The inspector's drawing: on the pre-listing report, and its own PDF on buyer side (Nathan 2026-12-15). */
+  plan?: CrewMap | null }; // past-work photos picked on the Work step go under their item (Nathan 2026-12-11)
 
 /** Work lines with their price, for the pre-listing report. */
 export function pricedLines(i: Pick<WdiInput, 'book' | 'totals' | 'work'>): PricedLine[] {
@@ -36,7 +39,7 @@ export function priceSections(i: Pick<WdiInput, 'book' | 'totals' | 'work' | 'wd
 export function listingEmailFacts(i: WdiInput) {
   const by = bucketLines(pricedLines(i), i.wdi.listing.moves);
   const chk = mustCheck(i.wdi, i.answers, pricedLines(i));
-  const f = listingFindings(i.wdi, i.answers);
+  const f = listingFindings(i.wdi, i.answers, by.must.map(l => l.item.name));
   const rows = chk.rows.filter(r => !r.dropped);
   return {
     must_items: rows.length,
@@ -50,8 +53,8 @@ export function listingEmailFacts(i: WdiInput) {
 /** The pre-listing report as blocks (the server lays them out like the proposal PDF). */
 export function buildListingReport(i: WdiInput, now = new Date(), priced = pricedLines(i)): ProposalDoc {
   const { wdi: w, customer: c, answers } = i;
-  const f = listingFindings(w, answers);
   const byBucket = bucketLines(priced, w.listing.moves);
+  const f = listingFindings(w, answers, byBucket.must.map(l => l.item.name));
   const chk = mustCheck(w, answers, priced);
   const b: DocBlock[] = [];
   b.push({ kind: 'p', text: REPORT_TEXT.intro });
@@ -59,7 +62,7 @@ export function buildListingReport(i: WdiInput, now = new Date(), priced = price
   const priceList = (title: string, lines: PricedLine[]) => {
     if (!lines.length) return;
     b.push({ kind: 'sub', text: 'Our price to correct' });
-    for (const l of lines) { b.push({ kind: 'row', text: l.item.name + (l.recurring ? ` (${l.recurring})` : ''), right: money(l.price) }); photosOf(l); }
+    for (const l of lines) { b.push({ kind: 'row', text: lineLabel(l) + (l.recurring ? ` (${l.recurring})` : ''), right: money(l.price) }); photosOf(l); }
     if (lines.length > 1) b.push({ kind: 'row', text: `${title}: total`, right: money(lines.reduce((s, l) => s + l.price, 0)), bold: true });
   };
 
@@ -71,6 +74,8 @@ export function buildListingReport(i: WdiInput, now = new Date(), priced = price
   for (const r of rows) b.push({ kind: 'li', text: !r.by.length && r.why ? `${r.f.text}. Our note: ${r.why}` : r.f.text });
   if (chk.termiteFound && !chk.termiteTreated && chk.termiteWhy) b.push({ kind: 'li', text: `No termite treatment is included. Our note: ${chk.termiteWhy}` });
   priceList(REPORT_TEXT.must, byBucket.must);
+  const blocks = repairBlocksSentence(w.moisture);
+  if (blocks) { b.push({ kind: 'sub', text: 'Obstructions to repairs' }); b.push({ kind: 'p', text: blocks }); }
 
   // Borderline: no prices, and the "conditions change" sentence can't be missed (Nathan 2026-12-15).
   b.push({ kind: 'h', text: REPORT_TEXT.borderline });
@@ -80,7 +85,7 @@ export function buildListingReport(i: WdiInput, now = new Date(), priced = price
   for (const x of f.borderline) b.push({ kind: 'li', text: x });
   if (byBucket.borderline.length) {
     b.push({ kind: 'sub', text: REPORT_TEXT.borderlineFixes });
-    for (const l of byBucket.borderline) { b.push({ kind: 'li', text: l.item.name }); photosOf(l); }
+    for (const l of byBucket.borderline) { b.push({ kind: 'li', text: lineLabel(l) }); photosOf(l); }
   }
 
   // Home inspector: priced only where the inspector ticked "Show price" (Nathan 2026-12-11).
@@ -89,8 +94,10 @@ export function buildListingReport(i: WdiInput, now = new Date(), priced = price
   if (!f.home.length && !byBucket.home.length) b.push({ kind: 'p', text: 'Nothing else stood out.' });
   for (const x of f.home) b.push({ kind: 'li', text: x });
   const homePriced = byBucket.home.filter(l => priceShown(l.key, 'home', w.listing.showPrice));
-  for (const l of byBucket.home) if (!homePriced.includes(l)) { b.push({ kind: 'li', text: `${l.item.name}: call us for a price` }); photosOf(l); }
+  for (const l of byBucket.home) if (!homePriced.includes(l)) { b.push({ kind: 'li', text: `${lineLabel(l)}: call us for a price` }); photosOf(l); }
   priceList(REPORT_TEXT.home, homePriced);
+
+  if (i.plan) { b.push({ kind: 'h', text: 'Inspection Drawing' }); b.push({ kind: 'plan', text: i.plan.marks.length ? 'Marks show what we found and where.' : '', map: i.plan }); }
 
   b.push(...repPhotoBlocks(i.work.repPhotos, HEADING.report)); // the inspector's own photos with notes (Nathan 2026-12-15)
   if (i.comments.trim()) { b.push({ kind: 'h', text: "Inspector's Notes" }); b.push({ kind: 'p', text: i.comments.trim() }); }
@@ -110,24 +117,36 @@ export function buildListingReport(i: WdiInput, now = new Date(), priced = price
   };
 }
 
+/** Buyer side: the drawing on its own page, attached with the forms. */
+export function buildDrawingDoc(i: WdiInput, now = new Date()): ProposalDoc {
+  return {
+    brand: 'Talent Pest Control', company: COMPANY, logo: LOGOS.talent_pest,
+    customerLines: ['Inspection Drawing', address(i.customer)],
+    date: now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
+    blocks: [{ kind: 'plan', text: i.plan?.marks.length ? 'Marks show what we found and where.' : '', map: i.plan! }],
+  };
+}
+
 export function buildWdiSubmission(i: WdiInput, now = new Date()) {
   const w = i.wdi;
   const day = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' }); // YYYY-MM-DD
   const m = w.moisture;
-  const moistureComments = [readingsText(m), m.comments.trim()].filter(Boolean).join(' ');
+  const moistureComments = [readingsText(m), m.comments.trim(), repairBlocksSentence(m)].filter(Boolean).join(' ');
   return {
     client_ref: w.clientRef!,
+    companycam: w.companycam ? { project: w.companycam.project.trim() || null, all: w.companycam.all } : null,
     kind: w.kind,
     customer: i.customer,
     inspected_on: w.revise?.inspectedOn ?? day,
     inspector_license: w.revise?.license ?? w.license.trim(),
-    ordered_by: w.orderedBy || null,
+    ordered_by: orderedBy(w) || null,
     condo: w.kind === 'buyer' && !!w.condo,
     agent: { name: w.agent.name.trim() || null, email: w.agent.email.trim() || null, phone: w.agent.phone.trim() || null },
     fee: fee(w), fee_note: w.feeNote.trim() || null,
     npma: w.npma,
-    moisture: { ...m, comments: moistureComments },
+    moisture: { ...m, comments: moistureComments, blocksRepairs: !!m.blocksRepairs || blocksRelocation(m), repair_blocks: repairBlocksSentence(m) || null },
     report: w.kind === 'prelisting' ? buildListingReport(i, now) : null,
+    drawing: w.kind === 'buyer' && i.plan ? buildDrawingDoc(i, now) : null,
     price_sections: w.kind === 'prelisting' ? priceSections(i) : null,
     listing_email: w.kind === 'prelisting' ? listingEmailFacts(i) : null,
     education: w.kind === 'prelisting' ? (i.work.education ?? []) : [], // attached after the pre-listing report (Nathan 2026-12-11)

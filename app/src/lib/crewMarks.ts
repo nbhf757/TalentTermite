@@ -81,7 +81,8 @@ export const MARK_KINDS: KindInfo[] = [
   { kind: 'damage', label: 'Damage', plural: 'damage', color: '#c0392b', shape: 'pin', group: 'Findings', numbered: true, sized: true, noCount: true, fixed: true, sizeLabel: 'Type', sizes: DAMAGE_TYPES },
   // Damaged lumber (Tyler 2026-12-14): a red dashed line along the bad joist, beam or sill, numbered, with what it is.
   { kind: 'damaged_lumber', label: 'Damaged lumber', plural: 'damaged lumber', color: '#b91c1c', shape: 'line', group: 'Findings', numbered: true, sized: true, noCount: true, sizeLabel: 'What', sizes: DAMAGED_LUMBER },
-  { kind: 'rot', label: 'Wood rot / fungus', plural: 'wood rot', color: '#a16207', shape: 'pin', group: 'Findings', numbered: true },
+  // A capital F on each spot instead of a number (Nathan 2026-12-15).
+  { kind: 'rot', label: 'Wood rot / fungus', plural: 'wood rot', color: '#a16207', shape: 'pin', letter: 'F', group: 'Findings' },
   { kind: 'water', label: 'Standing water', plural: 'standing water', color: '#0891b2', shape: 'pin', letter: 'W', group: 'Findings', numbered: true },
   { kind: 'repair', label: 'Repair here', plural: 'repairs', color: '#d35400', shape: 'hammer', group: 'Findings', numbered: true },
   // Big bold "Z" like the paper drawings (Nathan 2026-12-11); no number, it is not a product either.
@@ -202,6 +203,25 @@ const sizedText = (m: Pick<Mark, 'kind' | 'count' | 'size'>) => {
 };
 
 /** Joists added up by size across the job, for the crew: "6 x 2x8x12, 2 x 2x10x14". */
+/** How many of each woodwork item the drawing shows, by price-book name (Nathan 2026-12-15: the proposal says how many
+ *  joists, and the same for all woodwork). Joist marks by size; damaged sill, band board, beam and subfloor by mark. */
+export function woodCounts(sections: Pick<Section, 'label' | 'marks'>[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  const add = (name: string, n: number) => { out[name] = (out[name] ?? 0) + n; };
+  for (const s of sections) for (const m of s.marks ?? []) {
+    if (!isComplete(m)) continue;
+    const size = (m.size ?? '').trim();
+    if (m.kind === 'joist' && size && m.count && m.count > 0) add(`Floor Joist ${size}`, m.count);
+    if (m.kind === 'damaged_lumber') {
+      if (size === 'Sill plate') add('Sill Plate (under 8 ft)', 1);
+      else if (size === 'Band board') add('Band Board (minimum 3 sections)', 1);
+      else if (size === 'Beam / girder') add('Beam', 1);
+      else if (size === 'Subfloor') add('Subfloor Section', 1);
+    }
+  }
+  return out;
+}
+
 export function joistTotals(marks: Pick<Mark, 'kind' | 'count' | 'size'>[]) {
   const by = new Map<string, number>();
   for (const m of marks) if (m.kind === 'joist' && m.count && m.count > 0) {

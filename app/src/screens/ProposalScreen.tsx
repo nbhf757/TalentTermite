@@ -3,7 +3,7 @@ import PlanPreview from '../components/PlanPreview';
 import type { CrewMap } from '../lib/crewMarks';
 import type { PriceBook } from '../lib/priceBook';
 import type { Suggestion } from '../lib/suggestions';
-import { COMPANY, FINANCING, INTRO, NOTICES, WARRANTY } from '../lib/terms';
+import { COMPANY, FINANCING, INTRO, WARRANTY, notices } from '../lib/terms';
 import SignaturePad from '../components/SignaturePad';
 import PortalSteps from '../components/PortalSteps';
 import { INTERVAL, METHOD_LABEL, ONGOING_LABEL, money as $, declinedText, packagePriceText, proposalView, recurringNote, totalLabel, type PaymentMethod } from '../lib/proposalDoc';
@@ -39,7 +39,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
   comments: string; signoff: Signoff; onSignoff: (s: Signoff) => void; onRetry: () => void; onSaveUnsigned: (emailToSign?: boolean) => void;
   onWork: (w: Work) => void; plan?: CrewMap | null; drawingIssues?: string[]; photos?: Photo[];
 }) {
-  const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff } = proposalView({ book, totals, work });
+  const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff, closing } = proposalView({ book, totals, work, method: signoff.method });
   // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
   const canChoose = allPackages.length > 1;
   const isOut = (k: PackageKey) => declined.some(p => p.key === k);
@@ -122,8 +122,16 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
           {q.discountAmount > 0 && <div className="sum-row"><span>{work.military ? 'Military discount' : 'Discount'} ({q.discountPct}%)</span><span>−{$(q.discountAmount)}</span></div>}
           <div className="sum-row total"><span>{totalLabel(ongoing)}</span><span>{$(q.total)}</span></div>
           {Object.entries(ongoing).map(([k, v]) => <div key={k} className="sum-row muted"><span>{ONGOING_LABEL}</span><span>{$(v)} {INTERVAL[k]}</span></div>)}
-          {down.amount > 0 && <div className="sum-row"><span>Down payment ({down.pct}%)</span><span>{$(down.amount)}</span></div>}
-          {down.amount > 0 && <div className="sum-row"><span>Balance at completion</span><span>{$(down.balance)}</span></div>}
+          {closing && <div className="sum-row"><span>Due at closing</span><span>{$(down.balance)}</span></div>}
+          {!closing && down.amount > 0 && <div className="sum-row"><span>Down payment ({down.pct}%)</span><span>{$(down.amount)}</span></div>}
+          {!closing && down.amount > 0 && <div className="sum-row"><span>Balance at completion</span><span>{$(down.balance)}</span></div>}
+          {!signed && q.requiredDownPct > 0 && down.amount < q.requiredDown && (
+            // The down payment can be set here too (Nathan 2026-12-15: he couldn't find it and couldn't go on).
+            <div className="row small" style={{ marginTop: 6 }}>
+              <span className="warn">Jobs over $4,000 need {q.requiredDownPct}% down ({$(q.requiredDown)}), unless the whole job is financed.</span>
+              <button onClick={() => onWork({ ...work, down: { pct: q.requiredDownPct } })}>Use {q.requiredDownPct}% down</button>
+            </div>
+          )}
           {declined.length > 0 && <p className="small muted">{declinedText(declined.map(p => p.name))}</p>}
         </div>
       </section>
@@ -143,7 +151,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
           {hasAprilaire && <li>{WARRANTY.aprilaire}</li>}
           <li>Licensed and insured. {COMPANY.license}.</li>
         </ul>
-        {NOTICES.map(n => <p key={n} className="notice">{n}</p>)}
+        {notices(closing).map(n => <p key={n} className="notice">{n}</p>)}
       </section>
 
       <section className="card prop-sec">

@@ -33,16 +33,18 @@ export async function findProject(get: Get, street: string, city: string | null)
 /** YYYY-MM-DD of a unix time, in Talent's time zone. */
 export const nyDay = (unixSeconds: number) => new Date(unixSeconds * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
-/** Photos taken at the job on the inspection day (not internal ones), oldest first, at most `max`. */
-export async function dayPhotos(get: Get, projectId: string, day: string, max = 40): Promise<CcPhoto[]> {
+/** Photos taken at the job on the inspection day (day null = any day), not internal ones, oldest first, at most `max`. */
+export async function dayPhotos(get: Get, projectId: string, day: string | null, max = 40): Promise<CcPhoto[]> {
   const out: CcPhoto[] = [];
   for (let page = 1; page <= 5; page++) {
     const batch = (await get(`/projects/${projectId}/photos?per_page=100&page=${page}`)) as CcPhoto[];
     if (!batch?.length) break;
-    out.push(...batch.filter(p => !p.internal && nyDay(p.captured_at) === day));
+    out.push(...batch.filter(p => !p.internal && (day === null || nyDay(p.captured_at) === day)));
     if (batch.length < 100) break;
   }
-  return out.sort((a, b) => a.captured_at - b.captured_at).slice(0, max);
+  // Any day: the newest `max`, shown oldest first.
+  const newest = [...out].sort((a, b) => b.captured_at - a.captured_at).slice(0, max);
+  return (day === null ? newest : out).sort((a, b) => a.captured_at - b.captured_at).slice(0, max);
 }
 
 /** Web-size image (with the inspector's markup when there is any). */
