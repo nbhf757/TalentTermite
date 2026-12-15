@@ -793,3 +793,7 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 
 .review-phone { width: 100%; box-sizing: border-box; margin: 6px 0; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
 .review-sent { font-weight: 700; color: #3f7d16; margin: 8px 0; text-align: center; }
+
+/* Pace + off-job stops (Nathan 2026-12-15) */
+.sb-offjob { margin-top: 4px; font-weight: 600; }
+.sb-stop { padding: 4px 0; border-top: 1px solid var(--line); gap: 8px; }

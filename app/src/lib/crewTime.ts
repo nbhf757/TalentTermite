@@ -103,3 +103,35 @@ export function weekSite(t: TimeData, monday: string): { day: string; minutes: n
 
 /** The busiest truck on a day (most job minutes). */
 export const busiestTruck = (t: TimeData, day: string) => t.trucks.filter(x => x.day === day).sort((a, b) => b.job - a.job)[0];
+
+/** Off-job minutes per crew-day for the game (Nathan 2026-12-15): 'other' stops (not a job, approved stop or lunch).
+ *  A crew split over two trucks is averaged so it isn't charged twice. */
+export function offJobFromTime(t: TimeData): { day: string; crew: string; minutes: number }[] {
+  return t.days.map(d => ({ day: d.day, crew: d.crew, minutes: Math.round(d.other / Math.max(1, d.trucks)) }));
+}
+
+/** The lead's own off-job stops on a day (all their trucks), longest first. */
+export const offJobStops = (t: TimeData, day: string): (Stop & { truck: string })[] =>
+  t.trucks.filter(x => x.day === day).flatMap(x => (x.stops ?? []).filter(s => s.kind === 'other' && s.minutes - (s.break ?? 0) > 0)
+    .map(s => ({ ...s, truck: x.truck }))).sort((a, b) => b.minutes - a.minutes);
+
+/** Pace (Nathan 2026-12-15, replaces the hours-on-site goal): finished points per hour on a job site (busiest truck).
+ *  Goal pace = 100 points over the hours a full day should take. Finishing early never hurts. */
+export const goalPace = (t: TimeData) => Math.round(100 / t.rules.day_onsite_hours * 10) / 10;
+export const pace = (points: number, jobMinutes: number) => (jobMinutes >= 15 ? Math.round(points / (jobMinutes / 60) * 10) / 10 : null);
+
+/** Pace for the scoreboard card: today (else the last workday), and the last 7 workdays' pace from points / hours. */
+export function paceCard(t: TimeData, today: string, ptsByDay: Map<string, number>) {
+  const b = siteBar(t, today);
+  if (!b) return null;
+  const from = new Date(`${today}T12:00:00Z`); from.setUTCDate(from.getUTCDate() - 7);
+  let pts = 0, mins = 0;
+  for (const [day, p] of ptsByDay) {
+    if (day < from.toISOString().slice(0, 10) || day >= today) continue;
+    const tr = busiestTruck(t, day);
+    if (tr && tr.job >= 15) { pts += p; mins += tr.job; }
+  }
+  const offMin = Math.round(t.days.filter(x => x.day === b.day && x.crew === t.crew).reduce((a, x) => a + x.other / Math.max(1, x.trucks), 0));
+  return { ...b, pts: ptsByDay.get(b.day) ?? 0, pace: pace(ptsByDay.get(b.day) ?? 0, b.job), goalPace: goalPace(t),
+    avgPace: pace(pts, mins), offMin, stops: offJobStops(t, b.day) };
+}
