@@ -682,3 +682,5 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .pest-progress span.on { background: var(--green, #1f8a4c); }
 .pest-homeowner { margin: 8px 0; }
 .pest-homeowner .pest-spots { margin-top: 4px; }
+/* Total points on the schedule today (Nathan 2026-12-15: show what's possible, not just the 100 goal) */
+.sb-possible { text-align: center; font-size: 15px; color: #166534; margin: 2px 0 4px; }

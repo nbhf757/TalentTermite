@@ -106,6 +106,9 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
         <text x="42" y="56" textAnchor="middle" fontSize="7" fill="#5b6470">of {goal} pts</text>
       </svg>
       <div className="sb-big">{!today || today.booked === 0 ? 'No crew work today' : met ? (net > goal ? `Goal hit! +${net - goal} bonus` : 'Goal hit!') : `${Math.max(0, Math.ceil(goal * data.rules.met_pct / 100) - net)} pts to go`}</div>
+      {today && today.booked > 0 && (
+        <div className="sb-possible">🎯 <b>{today.booked} pts possible today</b>{today.booked > goal ? ` · +${today.booked - goal} bonus` : ''}</div>
+      )}
       {jobs.length > 0 && <div className="small muted sb-center">{done.length} of {jobs.length} job{jobs.length === 1 ? '' : 's'} done in FieldRoutes</div>}
 
       {today && today.light && !met && today.booked > 0 && (
