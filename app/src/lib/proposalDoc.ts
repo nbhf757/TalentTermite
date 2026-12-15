@@ -13,6 +13,7 @@ import type { CrewMap } from './crewMarks';
 import { BRANDS, type Brand, type Customer } from '../screens/CustomerScreen';
 import { LOGOS } from './logos';
 import { pickedForItem, type DocPhoto, type Photo } from './pastWork';
+import { HEADING, repPhotoBlocks } from './repPhotos';
 
 export type PaymentMethod = '' | 'check_cash' | 'card' | 'finance_sac' | 'finance_5yr';
 export const METHOD_LABEL: Record<Exclude<PaymentMethod, ''>, string> = {
@@ -31,6 +32,7 @@ export type DocBlock = (
   | { kind: 'qr'; text: string; png: string }    // base64 PNG with a caption
   | { kind: 'plan'; text: string; map: CrewMap } // the foundation drawing with the rep's marks
   | { kind: 'photo'; text: string; photos: DocPhoto[] } // past-work photos under the item they go with (Nathan 2026-12-10)
+  | { kind: 'seen'; text: string; photos: DocPhoto[] }  // rep's own photos of this home, note under each (Nathan 2026-12-15)
 ) & {
   pkg?: string;                          // belongs to this package (customer can leave whole packages out)
   tag?: 'total' | 'declined';            // price summary rows / the "not included" note, rebuilt when packages are left out
@@ -175,6 +177,8 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
     for (const s of suggestions) b.push({ kind: 'li', text: s.reason });
   }
   if (comments.trim()) { b.push({ kind: 'h', text: "Inspector's Notes" }); b.push({ kind: 'p', text: comments.trim() }); }
+  // The rep's photos of this home, right after what they found (Nathan 2026-12-15).
+  b.push(...repPhotoBlocks(input.work.repPhotos, HEADING.proposal));
   if (totals.perimeterLf > 0) {
     b.push({ kind: 'small', text: `Measured: ${totals.exteriorLf} lf exterior perimeter, ${totals.perimeterLf} lf foundation wall, ${totals.interiorSf} sq ft crawlspace${totals.atticSf ? `, ${totals.atticSf} sq ft attic` : ''}.` });
   }

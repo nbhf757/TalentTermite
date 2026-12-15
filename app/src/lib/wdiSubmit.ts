@@ -10,6 +10,7 @@ import { LOGOS } from './logos';
 import { BUCKET_LABEL, REPORT_TEXT, bucketLines, fee, linePrice, listingFindings, mustCheck, priceShown, readingsText, type PricedLine, type Wdi, type WdiRevise } from './wdi';
 import { supabase } from './supabase';
 import { pickedForItem, type Photo } from './pastWork';
+import { HEADING, repPhotoBlocks } from './repPhotos';
 
 export type WdiInput = { wdi: Wdi; customer: Customer; answers: Answers; comments: string; book: PriceBook; totals: Totals; work: Work; inspector: string;
   photos?: Photo[] }; // past-work photos picked on the Work step go under their item (Nathan 2026-12-11)
@@ -91,6 +92,7 @@ export function buildListingReport(i: WdiInput, now = new Date(), priced = price
   for (const l of byBucket.home) if (!homePriced.includes(l)) { b.push({ kind: 'li', text: `${l.item.name}: call us for a price` }); photosOf(l); }
   priceList(REPORT_TEXT.home, homePriced);
 
+  b.push(...repPhotoBlocks(i.work.repPhotos, HEADING.report)); // the inspector's own photos with notes (Nathan 2026-12-15)
   if (i.comments.trim()) { b.push({ kind: 'h', text: "Inspector's Notes" }); b.push({ kind: 'p', text: i.comments.trim() }); }
   if (byBucket.must.length || homePriced.length) b.push({ kind: 'small', text: REPORT_TEXT.prices });
   b.push({ kind: 'h', text: 'Please Note' });
