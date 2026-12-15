@@ -15,6 +15,7 @@ export default function PestLeadSheet({ stop, onClose, onSent, preview }: {
   const [customer, setCustomer] = useState('');
   const [address, setAddress] = useState('');
   const [photos, setPhotos] = useState<File[]>([]);
+  const [homeowner, setHomeowner] = useState<'told' | 'not_home' | undefined>();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const toggle = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter(y => y !== x) : [...xs, x]);
@@ -24,8 +25,9 @@ export default function PestLeadSheet({ stop, onClose, onSent, preview }: {
   const send = async () => {
     setBusy(true); setErr('');
     try {
-      const r = await sendLead({ stop, customer, address, spots, findings: picked.filter(k => k === 'other' || FINDINGS.some(f => f.key === k)), note, photos });
-      onSent(r.emailed ? 'Sent to the office. Thanks for the lead!' : `Saved. The office will see it in the app${r.note ? ` (email: ${r.note})` : ''}.`);
+      const r = await sendLead({ stop, customer, address, spots, findings: picked.filter(k => k === 'other' || FINDINGS.some(f => f.key === k)), note, photos, homeowner });
+      const noPhoto = photos.length ? '' : ' No photo, so it won\'t count toward your $50.';
+      onSent((r.emailed ? 'Sent to the office. Thanks for the lead!' : `Saved. The office will see it in the app${r.note ? ` (email: ${r.note})` : ''}.`) + noPhoto);
     } catch (e) {
       setErr(navigator.onLine ? (e as Error).message : "You're offline. Try again when you have signal.");
     } finally { setBusy(false); }
@@ -70,10 +72,18 @@ export default function PestLeadSheet({ stop, onClose, onSent, preview }: {
       </button>
 
       <label className="pest-photo">
-        📷 {photos.length ? `${photos.length} photo${photos.length > 1 ? 's' : ''} added (tap to add more)` : 'Add a photo (helps the office a lot)'}
+        📷 {photos.length ? `${photos.length} photo${photos.length > 1 ? 's' : ''} added (tap to add more)` : 'Add a photo (needed for it to count toward your $50)'}
         <input type="file" accept="image/*" capture="environment" multiple hidden
           onChange={e => setPhotos([...photos, ...Array.from(e.target.files ?? [])].slice(0, 3))} />
       </label>
+      <div className="pest-homeowner small">
+        <span>Homeowner know about it? <span className="muted">(optional)</span></span>
+        <div className="pest-spots">
+          {([['told', 'Yes, I told them'], ['not_home', 'Not home']] as const).map(([k, label]) => (
+            <button key={k} className={homeowner === k ? 'primary' : ''} onClick={() => setHomeowner(homeowner === k ? undefined : k)}>{label}</button>
+          ))}
+        </div>
+      </div>
       <label className="small">{other ? 'What did you see? (required)' : 'Note (optional)'}
         <textarea rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. water under the back half, homeowner asked about it" />
       </label>

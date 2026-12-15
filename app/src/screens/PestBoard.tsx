@@ -80,7 +80,7 @@ function FullTable({ b }: { b: Board }) {
     <div style={{ overflowX: 'auto' }}>
       <table className="results pest-table">
         <thead><tr>
-          <th>Tech</th>{b.dollars && <th>$/hr</th>}<th>Stops/day</th><th>Done</th><th>Follow-ups</th><th>Sentricon</th><th>Leads (sold)</th>{b.dollars && <th>Revenue</th>}<th>Hours</th>
+          <th>Tech</th>{b.dollars && <th>$/hr</th>}<th>Stops/day</th><th>Done</th><th>Follow-ups</th><th>Sentricon</th><th>Leads (sold)</th><th>Referral pay</th>{b.dollars && <th>Revenue</th>}<th>Hours</th>
         </tr></thead>
         <tbody>
           {b.rows.map(r => (
@@ -92,6 +92,7 @@ function FullTable({ b }: { b: Board }) {
               <td>{n(r.followups)}{r.followup_pct != null ? <span className="muted"> ({r.followup_pct}%)</span> : null}</td>
               <td>{r.sen_routed ? `${r.sen_done}/${r.sen_routed}` : '–'}</td>
               <td>{n(r.leads)}{r.leads_sold ? ` (${r.leads_sold})` : ''}</td>
+              <td>{r.bonus != null ? `$${Math.round(r.bonus).toLocaleString('en-US')}` : '–'}</td>
               {b.dollars && <td>{$(r.revenue)}</td>}
               <td>{n(r.hours)}{r.gps_days != null && r.days ? <span className="muted small"> {r.gps_days < r.days ? `(${r.days - r.gps_days}d no GPS)` : ''}</span> : null}</td>
             </tr>

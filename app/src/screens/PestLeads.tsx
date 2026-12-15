@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { STATUS, findingLabel, leadFunnel, loadLeads, photoUrls, setLeadStatus, statusLabel, type Lead, type LeadStatus } from '../lib/pest';
+import { STATUS, findingLabel, leadFunnel, loadLeads, photoUrls, setLeadCounts, setLeadStatus, statusLabel, type Lead, type LeadStatus } from '../lib/pest';
 
 const $ = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -49,6 +49,14 @@ function LeadCard({ l, onChange, preview }: { l: Lead; onChange: (l: Lead) => vo
     if (preview) return;
     try { await setLeadStatus(l.id, status, sold, note || null); } catch (e) { setErr((e as Error).message); onChange(l); }
   };
+  const flipCounts = async (counts: boolean) => {
+    if (!counts && !note.trim()) { setErr('Type the reason in the office note first.'); return; }
+    setErr('');
+    const next = { ...l, counts, not_counted: counts ? null : `Marked by office: ${note.trim()}` };
+    onChange(next);
+    if (preview) return;
+    try { await setLeadCounts(l.id, counts, note.trim()); } catch (e) { setErr((e as Error).message); onChange(l); }
+  };
   return (
     <section className={`card pest-lead ${l.status}`}>
       <div className="row-between" style={{ marginTop: 8 }}>
@@ -61,6 +69,12 @@ function LeadCard({ l, onChange, preview }: { l: Lead; onChange: (l: Lead) => vo
       </div>
       <ul className="small" style={{ margin: '4px 0', paddingLeft: 18 }}>{l.findings.map(k => <li key={k}>{findingLabel(k)}</li>)}</ul>
       {l.note && <p className="small" style={{ margin: '4px 0' }}>“{l.note}”</p>}
+      {l.homeowner && <p className="small" style={{ margin: '4px 0' }}>Homeowner: {l.homeowner === 'told' ? 'tech told them' : 'not home'}</p>}
+      <p className="small" style={{ margin: '4px 0' }}>
+        {l.counts === false
+          ? <><span className="warn-text">Doesn't count toward the $50: {l.not_counted}</span> <button className="link small" onClick={() => flipCounts(true)}>Count it</button></>
+          : <><span className="muted">Counts toward the tech's $50.</span> <button className="link small" onClick={() => flipCounts(false)}>Doesn't count (reason in office note)</button></>}
+      </p>
       {(l.auto_booked || l.auto_sold) && (
         <p className="small ok" style={{ margin: '4px 0' }}>
           {l.auto_booked && <>Booked: {l.auto_booked}<br /></>}

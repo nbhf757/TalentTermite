@@ -674,3 +674,11 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .pest-status.no_sale { background: #f1f1f1; color: #6b7280; }
 .pest-thumbs { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
 .pest-thumbs img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+/* Pest referral pay card ($50 per 5 counted leads, $100 per sale) */
+.pest-earned-row { display: flex; gap: 24px; margin: 6px 0; }
+.pest-earned-big { font-size: 26px; font-weight: 800; color: var(--green, #1f8a4c); }
+.pest-progress { display: flex; gap: 6px; margin: 6px 0 2px; }
+.pest-progress span { flex: 1; height: 10px; border-radius: 5px; background: var(--line, #ddd); }
+.pest-progress span.on { background: var(--green, #1f8a4c); }
+.pest-homeowner { margin: 8px 0; }
+.pest-homeowner .pest-spots { margin-top: 4px; }

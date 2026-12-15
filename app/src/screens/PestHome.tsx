@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { findingLabel, fmtStart, loadToday, promptStops, statusLabel, type Board, type Stop, type Today } from '../lib/pest';
+import { findingLabel, fmtStart, loadToday, money, payRuleText, promptStops, statusLabel, towardNextText, type Board, type Stop, type Today } from '../lib/pest';
 import PestBoard from './PestBoard';
 import PestLeadSheet from './PestLeadSheet';
 
@@ -48,6 +48,20 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
       <button className="primary pest-big" onClick={() => setSheet({})}>👀 I saw something</button>
       <p className="small muted center" style={{ marginTop: 4 }}>Pop the crawl door or attic hatch and look. Wet, moldy, rotten, sagging? Tap it, snap it, send it.</p>
 
+      {data.earned && (
+        <section className="card pest-earned">
+          <div className="row-between" style={{ marginTop: 8 }}><strong>Your referral pay</strong><span className="small muted">{payRuleText(data.pay)}</span></div>
+          <div className="pest-earned-row">
+            <div><div className="pest-earned-big">{money(data.earned.month.total)}</div><div className="small muted">this month</div></div>
+            <div><div className="pest-earned-big">{money(data.earned.year.total)}</div><div className="small muted">this year</div></div>
+          </div>
+          <div className="pest-progress" aria-label={towardNextText(data.earned.month, data.pay)}>
+            {Array.from({ length: data.earned.month.set_size }, (_, i) => <span key={i} className={i < data.earned!.month.toward_next ? 'on' : ''} />)}
+          </div>
+          <div className="small muted">{towardNextText(data.earned.month, data.pay)} · {data.earned.sold} sold all time</div>
+        </section>
+      )}
+
       <section className="card">
         <div className="row-between" style={{ marginTop: 8 }}><strong>Today's homes to peek at</strong><span className="small muted">{homes.length}</span></div>
         {homes.length === 0 && <p className="small muted">Nothing left to check today.</p>}
@@ -68,8 +82,9 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
           <div style={{ marginTop: 8 }}><strong>Your recent leads</strong></div>
           {data.recent.map(l => (
             <div key={l.id} className="line small">
-              <span className="line-name">{l.customer ?? 'Customer'}<span className="muted"> · {l.findings.map(findingLabel).join(', ')}</span></span>
-              <span className={`pest-status ${l.status}`}>{statusLabel(l.status)}</span>
+              <span className="line-name">{l.customer ?? 'Customer'}<span className="muted"> · {l.findings.map(findingLabel).join(', ')}</span>
+                {l.counts === false && <span className="warn-text"> · Doesn't count: {l.not_counted}</span>}</span>
+              <span className={`pest-status ${l.status}`}>{statusLabel(l.status)}{l.status === 'sold' && l.earned ? ` · ${money(l.earned)}` : ''}</span>
             </div>
           ))}
         </section>

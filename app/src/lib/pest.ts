@@ -39,8 +39,21 @@ export const findingLabel = (key: string) => FINDINGS.find(f => f.key === key)?.
 export type Stop = { id: string; customer_id?: string; customer?: string; address?: string; type?: string; status: number;
   start?: string; done_at?: string; prompt?: boolean; leads?: number };
 export type LeadStatus = 'new' | 'booked' | 'sold' | 'no_sale';
-export type RecentLead = { id: string; at: string; customer?: string; findings: string[]; status: LeadStatus };
-export type Today = { tech: string; day: string; techs: string[]; stops: Stop[]; recent: RecentLead[] };
+export type RecentLead = { id: string; at: string; customer?: string; findings: string[]; status: LeadStatus;
+  counts?: boolean; not_counted?: string; earned?: number };
+/** Referral pay (Nathan 2026-12-15): $50 for every 5 counted leads, $100 when a lead sells. */
+export type PayRules = { set_size: number; set_pay: number; sold_pay: number };
+export type Pay = { sets: number; set_pay: number; sold: number; sold_pay: number; total: number; toward_next: number; set_size: number };
+export type Earned = { month: Pay; year: Pay; sent: number; sold: number };
+export type Today = { tech: string; day: string; techs: string[]; stops: Stop[]; recent: RecentLead[]; pay?: PayRules; earned?: Earned };
+
+/** "$50 for every 5 new leads, $100 when one sells" */
+export const payRuleText = (p?: PayRules) =>
+  p ? `$${p.set_pay} for every ${p.set_size} new leads, $${p.sold_pay} when one sells` : '';
+/** "3 of 5 toward your next $50" */
+export const towardNextText = (pay: Pay, rules?: PayRules) =>
+  `${pay.toward_next} of ${pay.set_size} toward your next $${rules?.set_pay ?? 50}`;
+export const money = (n?: number | null) => `$${Math.round(Number(n ?? 0)).toLocaleString('en-US')}`;
 
 export type Row = {
   tech: string; me?: boolean; of: number;
@@ -50,6 +63,8 @@ export type Row = {
   sen_routed?: number; sen_done?: number; leads?: number; leads_sold?: number; hours?: number; gps_days?: number;
   // Only when dollars are shown (lead, office; techs if pest_game.techs_see_dollars):
   revenue?: number; per_hour?: number; leads_sold_amount?: number;
+  /** Referral pay earned in the range ($50 sets + $100 sales); own row, or all rows for the lead and the office */
+  bonus?: number;
 };
 export type Board = { from: string; to: string; today: string; full: boolean; dollars: boolean; me: string | null; rows: Row[] };
 
@@ -60,6 +75,8 @@ export type Lead = {
   alert: { ok?: boolean; note?: string } | null;
   /** Filled in automatically from FieldRoutes and app proposals every 30 minutes (pest_leads_refresh) */
   auto_booked?: string | null; auto_sold?: string | null; status_by?: string | null;
+  /** Counts toward the $50 sets? Not when we were already going out, no photo, or the office marked it */
+  counts?: boolean | null; not_counted?: string | null; homeowner?: 'told' | 'not_home' | null;
 };
 export const STATUS: { key: LeadStatus; label: string }[] = [
   { key: 'new', label: 'New' }, { key: 'booked', label: 'Inspection booked' }, { key: 'sold', label: 'Sold' }, { key: 'no_sale', label: 'No sale' },
@@ -127,7 +144,8 @@ export async function loadBoard(from: string, to: string): Promise<Board> {
   return data as Board;
 }
 
-export type NewLead = { stop?: Stop; customer?: string; address?: string; spots: Spot[]; findings: string[]; note?: string; photos: File[] };
+export type NewLead = { stop?: Stop; customer?: string; address?: string; spots: Spot[]; findings: string[]; note?: string; photos: File[];
+  homeowner?: 'told' | 'not_home' };
 
 /** Saves the lead (photos first, to the tech's own folder), then asks the server to email the office.
  *  Returns whether the email went out; the lead is saved either way. */
@@ -148,6 +166,7 @@ export async function sendLead(n: NewLead): Promise<{ id: string; emailed: boole
     appointment_id: n.stop?.id ?? null, fr_customer_id: n.stop?.customer_id ?? null,
     customer_name: n.stop?.customer ?? n.customer ?? null, address: n.stop?.address ?? n.address ?? null,
     spots: n.spots, findings: n.findings, note: n.note?.trim() || null, photos: paths,
+    homeowner: n.homeowner ?? null,
   }).select('id').single();
   if (error) throw new Error(error.message);
   const id = (data as { id: string }).id;
@@ -166,6 +185,12 @@ export async function setLeadStatus(id: string, status: LeadStatus, sold_amount:
   const db = sb();
   const { data: u } = await db.auth.getUser();
   const { error } = await db.from('pest_leads').update({ status, sold_amount, office_note, status_by: u.user?.id, status_at: new Date().toISOString() }).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+/** Office or the lead tech: mark whether a lead counts toward the $50 sets (a reason is required to take it off). */
+export async function setLeadCounts(id: string, counts: boolean, reason?: string) {
+  const { error } = await sb().rpc('pest_lead_set_counts', { p_id: id, p_counts: counts, p_reason: reason ?? null });
   if (error) throw new Error(error.message);
 }
 
