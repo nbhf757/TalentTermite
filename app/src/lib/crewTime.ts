@@ -61,3 +61,45 @@ export async function approveStop(lat: number, lon: number, name: string) {
   const r = await supabase.rpc('crew_approve_stop', { p_lat: lat, p_lon: lon, p_name: name });
   if (r.error) throw new Error(r.error.message);
 }
+
+/** Time on site for the crew scoreboard bar (Nathan 2026-12-15: big number + bar vs goal). Per day, the busiest truck
+ *  (a crew split over two trucks isn't counted twice, same as the game). Today if it has GPS, else the last workday;
+ *  avg = the last 7 days' workdays. Minutes. */
+export function siteBar(t: TimeData, today: string) {
+  const byDay = new Map<string, TruckDay>();
+  for (const x of t.trucks) { const b = byDay.get(x.day); if (!b || x.job > b.job) byDay.set(x.day, x); }
+  const days = [...byDay.keys()].sort();
+  const day = byDay.has(today) ? today : days.filter(d => d < today).pop();
+  if (!day) return null;
+  const d = byDay.get(day)!;
+  const from = new Date(`${today}T12:00:00Z`); from.setUTCDate(from.getUTCDate() - 7);
+  const wk = days.filter(x => x >= from.toISOString().slice(0, 10) && x < today && byDay.get(x)!.job > 0);
+  return { day, isToday: day === today, job: d.job, driving: driving(d), goal: t.rules.day_onsite_hours * 60,
+    avg: wk.length ? Math.round(wk.reduce((a, x) => a + byDay.get(x)!.job, 0) / wk.length) : null };
+}
+
+const toMin = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+
+/** Minutes on a job in each hour from `first` to `last` (inclusive, 24 h clock), from one truck-day's stops. */
+export function jobByHour(d: TruckDay | undefined, first = 7, last = 17): { hour: number; minutes: number }[] {
+  const out = Array.from({ length: last - first + 1 }, (_, i) => ({ hour: first + i, minutes: 0 }));
+  for (const s of d?.stops ?? []) {
+    if (s.kind !== 'job') continue;
+    const a = toMin(s.start), b = toMin(s.end);
+    for (const o of out) o.minutes += Math.max(0, Math.min(b, (o.hour + 1) * 60) - Math.max(a, o.hour * 60));
+  }
+  return out;
+}
+
+/** This week's workdays (Mon-Fri) with job minutes on the busiest truck; null = no GPS that day (yet). */
+export function weekSite(t: TimeData, monday: string): { day: string; minutes: number | null }[] {
+  return Array.from({ length: 5 }, (_, i) => {
+    const d = new Date(`${monday}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + i);
+    const day = d.toISOString().slice(0, 10);
+    const ts = t.trucks.filter(x => x.day === day);
+    return { day, minutes: ts.length ? Math.max(...ts.map(x => x.job)) : null };
+  });
+}
+
+/** The busiest truck on a day (most job minutes). */
+export const busiestTruck = (t: TimeData, day: string) => t.trucks.filter(x => x.day === day).sort((a, b) => b.job - a.job)[0];

@@ -556,6 +556,75 @@ input.note.needs { border-color: #e67e22; }
 .footprint.zoomable { touch-action: none; user-select: none; -webkit-user-select: none; }
 .fp-name.name-tap { cursor: pointer; text-decoration: underline dotted; }
 
+/* Simple crew lead view (Nathan 2026-12-15): one screen, big cards, big buttons. */
+.ct h3 { margin: 18px 0 8px; font-size: 17px; }
+.ct-job { padding: 14px; margin-bottom: 12px; border-left: 6px solid #cbd5e1; }
+.ct-job.done { border-left-color: #16a34a; background: #f6fbf1; }
+.ct-job.part { border-left-color: #eab308; }
+.ct-job.blocked { border-left-color: #94a3b8; }
+.ct-job.cb { border-left-color: #dc2626; background: #fff7f7; }
+.ct-job.cb-free { border-left-color: #94a3b8; }
+.ct-job-top { display: flex; gap: 10px; align-items: center; font-size: 15px; }
+.ct-n { width: 28px; height: 28px; border-radius: 50%; background: #2b2f33; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; flex: none; }
+.ct-job.done .ct-n { background: #16a34a; }
+.ct-pts { margin-left: auto; font-weight: 700; color: #3f6d10; }
+.ct-cust { font-size: 19px; font-weight: 700; margin: 8px 0 4px; }
+.ct-nav { display: block; padding: 10px 12px; margin: 6px 0; border-radius: 10px; background: #eef4fb; color: #1d4ed8; font-weight: 600; text-decoration: none; font-size: 15px; }
+.ct-lines { margin: 8px 0 4px; padding-left: 20px; font-size: 15px; line-height: 1.45; }
+.ct-clock { margin: 4px 0; font-weight: 600; }
+.ct-clock.good { color: #15803d; }
+.ct-clock.warn { color: var(--warn); }
+.ct-actions { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.ct-done { flex: 1; font-size: 19px; font-weight: 800; padding: 14px; border-radius: 12px; border: 2px solid var(--green); background: #fff; color: #3f6d10; }
+.ct-done.on { background: #16a34a; border-color: #16a34a; color: #fff; }
+.ct-done:disabled { opacity: 1; background: #e7f4dc; border-color: #b7dc8f; color: #3f6d10; font-size: 16px; }
+.ct-more { margin-bottom: 12px; }
+.ct-full { width: 100%; margin: 16px 0 8px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: #fff; font-size: 15px; font-weight: 600; }
+/* Crew lead scoreboard, layout C (Nathan 2026-12-15): nothing to tap. */
+.sb-date, .sb-center { text-align: center; }
+.sb-ring { display: block; width: 170px; height: 170px; margin: 6px auto 0; }
+.sb-big { text-align: center; font-size: 26px; font-weight: 800; }
+.sb-race { margin: 14px 0 10px; padding: 12px 14px; border-radius: 12px; background: #f3f8ec; border: 1px solid #cfe3b5; font-size: 15px; line-height: 1.45; }
+.sb-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.sb-stat { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 6px; text-align: center; display: grid; gap: 2px; }
+.sb-stat b { font-size: 20px; }
+.sb-jobs { padding: 4px 14px; }
+.sb-row { display: flex; justify-content: space-between; gap: 10px; padding: 11px 0; border-bottom: 1px solid #eef0f2; font-size: 16px; }
+.sb-row:last-child { border-bottom: 0; }
+button.sb-row { width: 100%; background: none; border: 0; border-radius: 0; padding-left: 0; padding-right: 0; border-bottom: 1px solid #eef0f2; text-align: left; color: inherit; font: inherit; font-size: 16px; cursor: pointer; }
+button.sb-row.muted { color: var(--muted); }
+.sb-back { font-size: 16px; padding: 4px 0 10px; }
+.sb-of { margin-bottom: 6px; }
+.sb-then { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; color: var(--muted); }
+.sb-site { padding: 12px 14px 10px; }
+.sb-site-num b { font-size: 34px; font-weight: 800; color: #1e3a8a; }
+.sb-site-bar { position: relative; height: 22px; background: #e3ebfb; border-radius: 11px; margin: 22px 0 22px; }
+.sb-site-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 11px; background: #2563eb; }
+.sb-site-bar i.met { background: #1e40af; }
+.sb-goal, .sb-avg { position: absolute; top: -6px; bottom: -6px; width: 3px; margin-left: -1px; }
+.sb-goal { background: #16a34a; }
+.sb-avg { background: #1f2328; }
+.sb-goal em, .sb-avg em { position: absolute; left: -34px; width: 70px; text-align: center; font-style: normal; font-size: 11px; white-space: nowrap; }
+.sb-goal em { top: -16px; left: auto; right: -2px; text-align: right; color: #15803d; font-weight: 700; }
+.sb-avg em { top: 34px; color: #1f2328; }
+.sb-label { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.sb-label.pts { text-align: center; color: #3f6d10; margin-top: 4px; }
+.sb-label.time { color: #1d4ed8; }
+.sb-site { border-color: #c7d7f5; background: #f7faff; }
+.sb-site[role="button"] { cursor: pointer; }
+.sb-detail { margin-top: 10px; padding-top: 10px; border-top: 1px solid #dbe5f7; cursor: default; }
+.sb-hours { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; margin-top: 6px; }
+.sb-hour { height: 44px; border-radius: 6px; background: #e3ebfb; position: relative; overflow: hidden; }
+.sb-hour b { position: absolute; left: 0; right: 0; bottom: 0; background: #2563eb; }
+.sb-hour.later { opacity: .35; }
+.sb-hour-labels { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; font-size: 11px; color: var(--muted); text-align: center; margin-top: 2px; }
+.sb-week { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 6px; }
+.sb-wday { display: grid; justify-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
+.sb-wday.on { color: var(--ink); font-weight: 700; }
+.sb-wbar { position: relative; width: 100%; height: 80px; background: #eef3fc; border-radius: 6px; overflow: hidden; }
+.sb-wbar b { position: absolute; left: 0; right: 0; bottom: 0; background: #2563eb; border-radius: 6px 6px 0 0; }
+.sb-wbar b.met { background: #1e40af; }
+.sb-wgoal { position: absolute; left: 0; right: 0; bottom: 80%; height: 2px; background: #16a34a; z-index: 1; }
 /* Void a proposal (2026-12-14) */
 .void-btn { color: #b91c1c; border-color: #fca5a5; }
 button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
