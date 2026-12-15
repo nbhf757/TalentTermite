@@ -8,7 +8,8 @@ const RANGES = [{ key: 'week', label: 'This week' }, { key: 'month', label: 'Thi
 type RangeKey = typeof RANGES[number]['key'];
 
 /** The pest scoreboard. Lead/office: every tech in full. Tech: own numbers + rank only against the others. */
-export default function PestBoard({ today, preview, asTech }: { today: string; preview?: Board; asTech?: string }) {
+/** part: on a tech's page the game goes first ('top') and the older stat tiles go last ('more'). Default: both. */
+export default function PestBoard({ today, preview, asTech, part }: { today: string; preview?: Board; asTech?: string; part?: 'top' | 'more' }) {
   const [range, setRange] = useState<RangeKey>('month');
   const [data, setData] = useState<Board | null>(preview ?? null);
   const [err, setErr] = useState('');
@@ -25,18 +26,20 @@ export default function PestBoard({ today, preview, asTech }: { today: string; p
     </div>
   );
   // Techs (and "View as tech") get the game; the older stat tiles stay one tap away (Nathan 2026-12-15 redesign).
+  if (part === 'more' && (!data || data.full || preview)) return null;
   if (data && !data.full && !preview) return (
     <>
-      <PestGame today={today} asTech={asTech} />
-      <section className="card">
+      {part !== 'more' && <PestGame today={today} asTech={asTech} />}
+      {part !== 'top' && <section className="card">
         <details className="pest-more">
           <summary><strong>More stats</strong> <span className="small muted">production, follow-ups, Sentricon</span></summary>
           {chips}
           <MyStanding b={data} />
         </details>
-      </section>
+      </section>}
     </>
   );
+  if (!data && part) return part === 'top' ? <section className="card"><p className="muted small">Loading your scoreboard…</p>{err && <p className="warn-text small">{err}</p>}</section> : null;
   return (
     <>
     <section className="card">

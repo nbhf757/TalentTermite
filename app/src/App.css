@@ -735,3 +735,6 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .game-badge.got { color: #111827; font-weight: 700; }
 .game-badge.got .i { background: #fffbea; border: 2px solid #d4a514; filter: none; opacity: 1; }
 .pest-more summary { cursor: pointer; padding: 6px 0; }
+
+.game-streak { flex-wrap: wrap; }
+.game-streak > div:not(.game-week) { flex: 1; min-width: 150px; }
