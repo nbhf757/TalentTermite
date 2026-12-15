@@ -11,7 +11,11 @@ const short = (s: Stop) => (s.customer ?? '').replace(/^\d{5} /, '');
  * Here: a big "I saw something" button, today's homes with a crawl/attic look prompt, and where they stand.
  * The pest lead (Mike Lemley) and the office can switch to any tech's route; their scoreboard shows everyone.
  */
-export default function PestHome({ canPick = false, startTech, preview, previewBoard }: { canPick?: boolean; startTech?: string; preview?: Today; previewBoard?: Board }) {
+export default function PestHome({ canPick = false, startTech, preview, previewBoard, asTech = false }: {
+  canPick?: boolean; startTech?: string; preview?: Today; previewBoard?: Board;
+  /** "View as tech": the scoreboard shows only what the picked tech sees (own numbers + rank) */
+  asTech?: boolean;
+}) {
   const [data, setData] = useState<Today | null>(preview ?? null);
   const [pick, setPick] = useState<string | undefined>(startTech);
   const [err, setErr] = useState('');
@@ -75,7 +79,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
         {data.stops.some(s => s.leads) && <p className="small ok" style={{ marginBottom: 0 }}>Lead sent from {data.stops.filter(s => s.leads).length} stop{data.stops.filter(s => s.leads).length > 1 ? 's' : ''} today.</p>}
       </section>
 
-      <PestBoard today={data.day} preview={previewBoard} />
+      <PestBoard today={data.day} preview={previewBoard} asTech={asTech ? data.tech : undefined} />
 
       {data.recent.length > 0 && (
         <section className="card">

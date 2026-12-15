@@ -20,12 +20,15 @@ export default function PestOffice({ onClose }: { onClose: () => void }) {
         <div className="chips">
           <button className={tab === 'board' ? 'primary' : ''} onClick={() => setTab('board')}>Scoreboard</button>
           <button className={tab === 'leads' ? 'primary' : ''} onClick={() => setTab('leads')}>Tech leads</button>
-          <button className={tab === 'route' ? 'primary' : ''} onClick={() => setTab('route')}>A tech's day</button>
+          <button className={tab === 'route' ? 'primary' : ''} onClick={() => setTab('route')}>👀 View as tech</button>
         </div>
       </div>
       {tab === 'board' ? <div className="screen"><PestBoard today={todayET()} /></div>
         : tab === 'leads' ? <PestLeads />
-        : <PestHome canPick startTech="Mike Lemley" />}
+        : <>
+          <p className="small muted" style={{ margin: '0 16px' }}>This is exactly what the tech sees on their phone. Pick a tech at the top right.</p>
+          <PestHome canPick asTech startTech="Dylan Wright" />
+        </>}
     </>
   );
 }
