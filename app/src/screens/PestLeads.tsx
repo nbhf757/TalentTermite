@@ -4,8 +4,9 @@ import { STATUS, findingLabel, leadFunnel, loadLeads, photoUrls, setLeadStatus, 
 const $ = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-/** Tech leads for the office (Nathan 2026-12-15): what pest techs saw, with photos; mark booked, sold (with $) or no sale.
- *  Sold leads count on the tech's scoreboard. */
+/** Tech leads for the office (Nathan 2026-12-15): what pest techs saw, with photos. Booked and sold (with $) fill in on
+ *  their own from FieldRoutes and app proposals (Nathan: the office shouldn't have to come back and enter the sale);
+ *  the buttons are only for No sale or to correct it. Sold leads count on the tech's scoreboard. */
 export default function PestLeads({ preview }: { preview?: Lead[] }) {
   const [leads, setLeads] = useState<Lead[] | null>(preview ?? null);
   const [err, setErr] = useState('');
@@ -28,6 +29,7 @@ export default function PestLeads({ preview }: { preview?: Lead[] }) {
         <button className={show === 'open' ? 'primary' : ''} onClick={() => setShow('open')}>Open ({f.new + f.booked})</button>
         <button className={show === 'all' ? 'primary' : ''} onClick={() => setShow('all')}>All</button>
       </div>
+      <p className="small muted">Booked and sold fill in on their own from FieldRoutes and app proposals (checked every 30 minutes). Use the buttons only for No sale or to fix one.</p>
       {list.length === 0 && <p className="muted">No {show === 'open' ? 'open ' : ''}tech leads yet. They show up here the moment a tech sends one.</p>}
       {list.map(l => <LeadCard key={l.id} l={l} onChange={update} preview={!!preview} />)}
     </div>
@@ -59,6 +61,13 @@ function LeadCard({ l, onChange, preview }: { l: Lead; onChange: (l: Lead) => vo
       </div>
       <ul className="small" style={{ margin: '4px 0', paddingLeft: 18 }}>{l.findings.map(k => <li key={k}>{findingLabel(k)}</li>)}</ul>
       {l.note && <p className="small" style={{ margin: '4px 0' }}>“{l.note}”</p>}
+      {(l.auto_booked || l.auto_sold) && (
+        <p className="small ok" style={{ margin: '4px 0' }}>
+          {l.auto_booked && <>Booked: {l.auto_booked}<br /></>}
+          {l.auto_sold && <>Sold: {l.auto_sold}</>}
+          <span className="muted" style={{ fontWeight: 400 }}> (from FieldRoutes)</span>
+        </p>
+      )}
       {urls.length > 0 && <div className="pest-thumbs">{urls.map(u => <a key={u} href={u} target="_blank" rel="noreferrer"><img src={u} alt="" /></a>)}</div>}
       <div className="form-grid" style={{ marginTop: 6 }}>
         <label className="small">Office note<input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. booked with Ricky 12/18" /></label>

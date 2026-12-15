@@ -58,6 +58,8 @@ export type Lead = {
   fr_customer_id: string | null; spots: string[]; findings: string[]; note: string | null; photos: string[];
   status: LeadStatus; sold_amount: number | null; office_note: string | null; status_at: string | null;
   alert: { ok?: boolean; note?: string } | null;
+  /** Filled in automatically from FieldRoutes and app proposals every 30 minutes (pest_leads_refresh) */
+  auto_booked?: string | null; auto_sold?: string | null; status_by?: string | null;
 };
 export const STATUS: { key: LeadStatus; label: string }[] = [
   { key: 'new', label: 'New' }, { key: 'booked', label: 'Inspection booked' }, { key: 'sold', label: 'Sold' }, { key: 'no_sale', label: 'No sale' },
