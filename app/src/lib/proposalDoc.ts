@@ -25,6 +25,7 @@ export type DocBlock = (
   | { kind: 'sub'; text: string }        // package title
   | { kind: 'p'; text: string }
   | { kind: 'small'; text: string }
+  | { kind: 'alert'; text: string }       // boxed, bold warning the reader can't miss (WDI report, Nathan 2026-12-15)
   | { kind: 'li'; text: string }
   | { kind: 'row'; text: string; right: string; bold?: boolean }
   | { kind: 'qr'; text: string; png: string }    // base64 PNG with a caption

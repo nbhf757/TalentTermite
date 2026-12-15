@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import SignaturePad from '../components/SignaturePad';
-import { BUCKET_LABEL, REPORT_TEXT, WDI_KIND_LABEL, agentLabel, bucketLines, defaultBucket, listingFindings, priceShown, wdiProblems, type Bucket, type Listing, type Wdi } from '../lib/wdi';
+import { BUCKET_LABEL, REPORT_TEXT, WDI_KIND_LABEL, agentLabel, bucketLines, defaultBucket, listingFindings, mustCheck, priceShown, wdiProblems, type Bucket, type Listing, type Wdi } from '../lib/wdi';
 import { pricedLines, type WdiInput } from '../lib/wdiSubmit';
 import { money } from '../lib/proposalDoc';
 
@@ -15,25 +15,18 @@ export default function WdiReportScreen({ input, onChange, onSend, onMakeProposa
   const findings = useMemo(() => listingFindings(w, input.answers), [w, input.answers]);
   const priced = useMemo(() => (pre ? pricedLines(input) : []), [pre, input]);
   const byBucket = bucketLines(priced, w.listing.moves);
-  const problems = wdiProblems(w, c);
+  const chk = useMemo(() => (pre ? mustCheck(w, input.answers, priced) : null), [pre, w, input.answers, priced]);
+  const problems = [...wdiProblems(w, c), ...(chk?.problems ?? [])];
+  const setCover = (id: string, v: string | null) => {
+    // Picking work for a must-fix item moves that work into Must fix, so the item and its price line up.
+    const moves = v ? { ...w.listing.moves, [v]: 'must' as Bucket } : w.listing.moves;
+    const cover = { ...w.listing.cover };
+    if (v === null) delete cover[id]; else cover[id] = v;
+    upL({ cover, moves });
+  };
   const sent = w.send?.status === 'sent' ? w.send : null;
   const locked = !!sent || w.send?.status === 'sending';
   const rv = w.revise;
-
-  // A plain function (not a component) so the textareas keep focus while typing.
-  const section = ({ k, title, note, items, extra, extraLabel }: { k: Exclude<Bucket, 'none'>; title: string; note: string; items: string[]; extra?: keyof Listing; extraLabel?: string }) => (
-    <section className="card">
-      <h3>{title}</h3>
-      <p className="small muted">{note}</p>
-      {items.length ? <ul>{items.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="small muted">Nothing here yet.</p>}
-      {byBucket[k].length > 0 && <>
-        <p className="small"><strong>Our price to correct</strong></p>
-        {byBucket[k].map(l => <div key={l.key} className="row-between small"><span>{l.item.name}{l.recurring ? ` (${l.recurring})` : ''}</span><span>{money(l.price)}</span></div>)}
-      </>}
-      {extra && <label className="block">{extraLabel}<textarea rows={2} value={w.listing[extra] as string} disabled={locked}
-        onChange={e => upL({ [extra]: e.target.value } as Partial<Listing>)} placeholder="One per line" /></label>}
-    </section>
-  );
 
   return (
     <div className="screen">
@@ -46,23 +39,75 @@ export default function WdiReportScreen({ input, onChange, onSend, onMakeProposa
       <p className="small muted">{WDI_KIND_LABEL[w.kind || 'buyer']} for {c.address || 'the property'}. The NPMA-33{pre ? ', Moisture report and this report' : ' and Moisture report'} go to FieldRoutes, and an email with them waits in the office@ Outlook Drafts for the office to check and send.</p>
 
       {pre && <>
-        {section({ k: 'must', title: REPORT_TEXT.must, note: REPORT_TEXT.mustNote, items: findings.must, extra: 'must', extraLabel: 'Anything else that must be fixed' })}
-        {section({ k: 'borderline', title: REPORT_TEXT.borderline, note: "Moisture and conditions that may be required depending on the buyer's inspection. The report explains why these can change.", items: findings.borderline, extra: 'borderline', extraLabel: 'Other borderline items' })}
+        <section className="card">
+          <h3>{REPORT_TEXT.must}</h3>
+          <p className="small muted">Every item here has to match the work priced under "Our price to correct". If an item has no price, say why: the reason prints on the report so the agent isn't confused.</p>
+          {chk!.termiteFound && !chk!.termiteTreated && (
+            <div className="card" style={{ borderLeft: '4px solid var(--warn, #c2410c)' }}>
+              <p className="small"><strong>The NPMA-33 lists termites.</strong> Add a termite treatment on the Work step, or explain why none is needed (for example, proof of an earlier treatment). Your note prints on the report.</p>
+              <textarea rows={2} disabled={locked} value={w.listing.termiteWhy ?? ''} placeholder="For example: Sentricon active since 2023, service record attached"
+                onChange={e => upL({ termiteWhy: e.target.value })} />
+            </div>
+          )}
+          {!chk!.rows.length && <p className="small muted">Nothing here yet.</p>}
+          {chk!.rows.map(r => {
+            const pick = w.listing.cover?.[r.f.id];
+            const termiteCovered = r.f.termite && !chk!.termiteTreated && !!chk!.termiteWhy;
+            const needWhy = !r.by.length && !termiteCovered;
+            return (
+              <div key={r.f.id} style={{ padding: '6px 0', borderBottom: '1px solid #eee', opacity: r.dropped ? 0.55 : 1 }}>
+                <div className="small"><strong>{r.ok ? '✓' : '⚠'}</strong> {r.f.text}</div>
+                <div className="row-between small" style={{ gap: 8, marginTop: 4 }}>
+                  <span className="muted">{r.by.length ? `Priced: ${r.by.map(l => l.item.name).join(', ')}` : termiteCovered ? 'Covered by the termite note' : 'No price yet'}</span>
+                  <select disabled={locked} value={pick ?? 'auto'} onChange={e => setCover(r.f.id, e.target.value === 'auto' ? null : e.target.value)}>
+                    <option value="auto">{r.f.fixes ? 'Match automatically' : 'Pick the work that fixes it'}</option>
+                    {priced.map(l => <option key={l.key} value={l.key}>{l.item.name}</option>)}
+                    <option value="">No price: explain</option>
+                  </select>
+                </div>
+                {needWhy && <textarea rows={2} disabled={locked} style={{ marginTop: 4 }} value={w.listing.why?.[r.f.id] ?? ''}
+                  placeholder="Why there is no price (prints on the report)"
+                  onChange={e => upL({ why: { ...w.listing.why, [r.f.id]: e.target.value } })} />}
+                {needWhy && !r.f.official && <label className="check small"><input type="checkbox" disabled={locked} checked={!!w.listing.drop?.[r.f.id]}
+                  onChange={e => upL({ drop: { ...w.listing.drop, [r.f.id]: e.target.checked } })} />&nbsp;Leave this item off the report</label>}
+                {needWhy && r.f.official && <p className="small muted" style={{ margin: '2px 0 0' }}>This is on the NPMA-33 or Moisture form, so it stays on the report with your note.</p>}
+              </div>
+            );
+          })}
+          {byBucket.must.length > 0 && <>
+            <p className="small" style={{ marginTop: 8 }}><strong>Our price to correct</strong></p>
+            {byBucket.must.map(l => <div key={l.key} className="row-between small"><span>{chk!.orphans.includes(l) ? '⚠ ' : ''}{l.item.name}{l.recurring ? ` (${l.recurring})` : ''}</span><span>{money(l.price)}</span></div>)}
+          </>}
+          <label className="block">Anything else that must be fixed<textarea rows={2} value={w.listing.must} disabled={locked}
+            onChange={e => upL({ must: e.target.value })} placeholder="One per line" /></label>
+        </section>
+        <section className="card">
+          <h3>{REPORT_TEXT.borderline}</h3>
+          <p className="small muted">No prices here: the report names the possible fixes so it becomes a conversation. It also prints this, boxed and in bold:</p>
+          <p className="small warn-text"><strong>{REPORT_TEXT.borderlineAlert}</strong></p>
+          {findings.borderline.length ? <ul>{findings.borderline.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="small muted">Nothing here yet.</p>}
+          {byBucket.borderline.length > 0 && <>
+            <p className="small"><strong>Possible fixes (no price on the report)</strong></p>
+            <ul className="small">{byBucket.borderline.map(l => <li key={l.key}>{l.item.name}</li>)}</ul>
+          </>}
+          <label className="block">Other borderline items<textarea rows={2} value={w.listing.borderline} disabled={locked}
+            onChange={e => upL({ borderline: e.target.value })} placeholder="One per line" /></label>
+        </section>
         <section className="card">
           <h3>{REPORT_TEXT.home}</h3>
           <p className="small muted">Rodents, HVAC, plumbing, odd construction or repairs. The report says we are not home inspectors, HVAC, electrical, or structural engineers.</p>
           {findings.home.length ? <ul>{findings.home.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="small muted">Nothing here yet.</p>}
-          {byBucket.home.length > 0 && byBucket.home.map(l => <div key={l.key} className="row-between small"><span>{l.item.name}</span><span>{money(l.price)}</span></div>)}
+          {byBucket.home.length > 0 && byBucket.home.map(l => <div key={l.key} className="row-between small"><span>{l.item.name}</span><span>{priceShown(l.key, 'home', w.listing.showPrice) ? money(l.price) : 'call us'}</span></div>)}
           {([['hvac', 'Possible HVAC issues'], ['plumbing', 'Possible plumbing issues'], ['construction', 'Odd construction or repairs'], ['other', 'Anything else']] as const).map(([k, label]) =>
             <label key={k} className="block">{label}<textarea rows={2} value={w.listing[k]} disabled={locked} placeholder="One per line" onChange={e => upL({ [k]: e.target.value })} /></label>)}
         </section>
         {priced.length > 0 && <section className="card">
           <h3>Where each priced item goes</h3>
-          <p className="small muted">From the Work step. Move an item to another section, or leave it off the report. Untick "Show price" for work you're not sure about: the report names it and says to call us for a price.</p>
+          <p className="small muted">From the Work step. Move an item to another section, or leave it off the report. Must fix always shows its price and borderline never does. For home-inspector items, tick "Show price" to print it; otherwise the report says to call us.</p>
           {priced.map(l => { const bk = w.listing.moves[l.key] ?? defaultBucket(l.item); return (
             <div key={l.key} className="row-between small" style={{ padding: '4px 0', gap: 8 }}>
               <span style={{ flex: 1 }}>{l.item.name} · {money(l.price)}</span>
-              {bk !== 'none' && <label className="check"><input type="checkbox" disabled={locked} checked={priceShown(l.key, bk, w.listing.showPrice)}
+              {bk === 'home' && <label className="check"><input type="checkbox" disabled={locked} checked={priceShown(l.key, bk, w.listing.showPrice)}
                 onChange={e => upL({ showPrice: { ...w.listing.showPrice, [l.key]: e.target.checked } })} />&nbsp;Show price</label>}
               <select disabled={locked} value={w.listing.moves[l.key] ?? defaultBucket(l.item)} onChange={e => upL({ moves: { ...w.listing.moves, [l.key]: e.target.value as Bucket } })}>
                 {(Object.keys(BUCKET_LABEL) as Bucket[]).map(b => <option key={b} value={b}>{BUCKET_LABEL[b]}</option>)}

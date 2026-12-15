@@ -303,7 +303,7 @@ export async function renderMoisture(m: Moisture, f: FormInfo): Promise<Uint8Arr
 }
 
 // ---------- pre-listing report (blocks built by the app, laid out like the proposal) ----------
-export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'li' | 'row' | 'photo'; text: string; right?: string; bold?: boolean; photos?: unknown };
+export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'alert' | 'li' | 'row' | 'photo'; text: string; right?: string; bold?: boolean; photos?: unknown };
 export type ReportDoc = { brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string };
 
 export async function renderReport(doc: ReportDoc, number: number, revised?: string, photos: Map<string, Uint8Array> = new Map()): Promise<Uint8Array> {
@@ -347,6 +347,17 @@ export async function renderReport(doc: ReportDoc, number: number, revised?: str
         for (const l of wrap(b.text, bold, 11, CW - 10)) { ensure(14); y -= 14; text(l, M + 9, 11, bold); } y -= 3; break;
       case 'p': p(b.text, 10); break;
       case 'small': p(b.text, 8.5, reg, muted); break;
+      case 'alert': {
+        // Boxed, bold warning the agent can't miss (Nathan 2026-12-15): amber box, thick red-orange bar, IMPORTANT label.
+        const size = 12, pad = 10, ls = wrap(b.text, bold, size, CW - 2 * pad - 8), h = 14 + ls.length * (size + 4) + 2 * pad;
+        ensure(h + 10); y -= 6;
+        const top = y, warn = rgb(0.8, 0.27, 0.05);
+        page.drawRectangle({ x: M, y: top - h, width: CW, height: h, color: rgb(1, 0.95, 0.85), borderColor: warn, borderWidth: 1.5 });
+        page.drawRectangle({ x: M, y: top - h, width: 6, height: h, color: warn });
+        y = top - pad - 9; text('IMPORTANT', M + pad + 8, 9, bold, warn);
+        for (const l of ls) { y -= size + 4; text(l, M + pad + 8, size, bold, ink2); }
+        y = top - h - 8; break;
+      }
       case 'li': {
         const lines = wrap(b.text, reg, 10, CW - 14);
         lines.forEach((l, i) => { ensure(13); y -= 13; if (i === 0) text('\u2022', M + 2, 10); text(l, M + 14, 10); }); y -= 3; break;

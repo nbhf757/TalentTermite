@@ -7,7 +7,7 @@ import type { Work } from '../screens/WorkScreen';
 import type { Customer } from '../screens/CustomerScreen';
 import { COMPANY } from './terms';
 import { LOGOS } from './logos';
-import { BUCKET_LABEL, REPORT_TEXT, bucketLines, fee, linePrice, listingFindings, priceShown, readingsText, type PricedLine, type Wdi, type WdiRevise } from './wdi';
+import { BUCKET_LABEL, REPORT_TEXT, bucketLines, fee, linePrice, listingFindings, mustCheck, priceShown, readingsText, type PricedLine, type Wdi, type WdiRevise } from './wdi';
 import { supabase } from './supabase';
 import { pickedForItem, type Photo } from './pastWork';
 
@@ -31,37 +31,68 @@ export function priceSections(i: Pick<WdiInput, 'book' | 'totals' | 'work' | 'wd
   return (['must', 'borderline', 'home'] as const).filter(k => by[k].some(l => priceShown(l.key, k, i.wdi.listing.showPrice)));
 }
 
+/** What the office email says about the report, so it never claims prices the report doesn't show (Nathan 2026-12-15). */
+export function listingEmailFacts(i: WdiInput) {
+  const by = bucketLines(pricedLines(i), i.wdi.listing.moves);
+  const chk = mustCheck(i.wdi, i.answers, pricedLines(i));
+  const f = listingFindings(i.wdi, i.answers);
+  const rows = chk.rows.filter(r => !r.dropped);
+  return {
+    must_items: rows.length,
+    must_priced: by.must.length > 0,
+    must_notes: rows.some(r => !r.by.length && (r.why || (r.f.termite && chk.termiteWhy))),
+    borderline: f.borderline.length + by.borderline.length > 0,
+    home_priced: by.home.some(l => priceShown(l.key, 'home', i.wdi.listing.showPrice)),
+  };
+}
+
 /** The pre-listing report as blocks (the server lays them out like the proposal PDF). */
-export function buildListingReport(i: WdiInput, now = new Date()): ProposalDoc {
+export function buildListingReport(i: WdiInput, now = new Date(), priced = pricedLines(i)): ProposalDoc {
   const { wdi: w, customer: c, answers } = i;
   const f = listingFindings(w, answers);
-  const byBucket = bucketLines(pricedLines(i), w.listing.moves);
+  const byBucket = bucketLines(priced, w.listing.moves);
+  const chk = mustCheck(w, answers, priced);
   const b: DocBlock[] = [];
   b.push({ kind: 'p', text: REPORT_TEXT.intro });
-  const shown = { must: [] as PricedLine[], borderline: [] as PricedLine[], home: [] as PricedLine[] };
-  const section = (bucket: 'must' | 'borderline' | 'home', title: string, note: string, findings: string[], lines: PricedLine[], none: string) => {
-    b.push({ kind: 'h', text: title });
-    b.push({ kind: 'small', text: note });
-    if (!findings.length && !lines.length) { b.push({ kind: 'p', text: none }); return; }
-    for (const x of findings) b.push({ kind: 'li', text: x });
-    const priced = lines.filter(l => priceShown(l.key, bucket, w.listing.showPrice));
-    shown[bucket] = priced;
-    // Work the inspector didn't want to price yet is named without a price (Nathan 2026-12-11).
-    // Past-work photos the inspector picked on the Work step go right under their item (Nathan 2026-12-11).
-    const photosOf = (l: PricedLine) => { const ph = pickedForItem(i.photos ?? [], l.item.name, i.work.pastWorkPicks?.[l.key]); if (ph.length) b.push({ kind: 'photo', text: '', photos: ph }); };
-    for (const l of lines) if (!priced.includes(l)) { b.push({ kind: 'li', text: `${l.item.name}: call us for a price` }); photosOf(l); }
-    if (priced.length) {
-      b.push({ kind: 'sub', text: 'Our price to correct' });
-      for (const l of priced) { b.push({ kind: 'row', text: l.item.name + (l.recurring ? ` (${l.recurring})` : ''), right: money(l.price) }); photosOf(l); }
-      const tot = priced.reduce((s, l) => s + l.price, 0);
-      if (priced.length > 1) b.push({ kind: 'row', text: `${title}: total`, right: money(tot), bold: true });
-    }
+  const photosOf = (l: PricedLine) => { const ph = pickedForItem(i.photos ?? [], l.item.name, i.work.pastWorkPicks?.[l.key]); if (ph.length) b.push({ kind: 'photo', text: '', photos: ph }); };
+  const priceList = (title: string, lines: PricedLine[]) => {
+    if (!lines.length) return;
+    b.push({ kind: 'sub', text: 'Our price to correct' });
+    for (const l of lines) { b.push({ kind: 'row', text: l.item.name + (l.recurring ? ` (${l.recurring})` : ''), right: money(l.price) }); photosOf(l); }
+    if (lines.length > 1) b.push({ kind: 'row', text: `${title}: total`, right: money(lines.reduce((s, l) => s + l.price, 0)), bold: true });
   };
-  section('must', REPORT_TEXT.must, REPORT_TEXT.mustNote, f.must, byBucket.must, 'Nothing found that would need to be fixed for a WDI or moisture report.');
-  section('borderline', REPORT_TEXT.borderline, REPORT_TEXT.borderlineNote, f.borderline, byBucket.borderline, 'No borderline items found.');
-  section('home', REPORT_TEXT.home, REPORT_TEXT.homeNote, f.home, byBucket.home, 'Nothing else stood out.');
+
+  // Must fix: every item matches the prices below, or says why it has no price (Nathan 2026-12-15).
+  b.push({ kind: 'h', text: REPORT_TEXT.must });
+  b.push({ kind: 'small', text: REPORT_TEXT.mustNote });
+  const rows = chk.rows.filter(r => !r.dropped);
+  if (!rows.length && !byBucket.must.length) b.push({ kind: 'p', text: 'Nothing found that would need to be fixed for a WDI or moisture report.' });
+  for (const r of rows) b.push({ kind: 'li', text: !r.by.length && r.why ? `${r.f.text}. Our note: ${r.why}` : r.f.text });
+  if (chk.termiteFound && !chk.termiteTreated && chk.termiteWhy) b.push({ kind: 'li', text: `No termite treatment is included. Our note: ${chk.termiteWhy}` });
+  priceList(REPORT_TEXT.must, byBucket.must);
+
+  // Borderline: no prices, and the "conditions change" sentence can't be missed (Nathan 2026-12-15).
+  b.push({ kind: 'h', text: REPORT_TEXT.borderline });
+  b.push({ kind: 'small', text: REPORT_TEXT.borderlineNote });
+  b.push({ kind: 'alert', text: REPORT_TEXT.borderlineAlert });
+  if (!f.borderline.length && !byBucket.borderline.length) b.push({ kind: 'p', text: 'No borderline items found.' });
+  for (const x of f.borderline) b.push({ kind: 'li', text: x });
+  if (byBucket.borderline.length) {
+    b.push({ kind: 'sub', text: REPORT_TEXT.borderlineFixes });
+    for (const l of byBucket.borderline) { b.push({ kind: 'li', text: l.item.name }); photosOf(l); }
+  }
+
+  // Home inspector: priced only where the inspector ticked "Show price" (Nathan 2026-12-11).
+  b.push({ kind: 'h', text: REPORT_TEXT.home });
+  b.push({ kind: 'small', text: REPORT_TEXT.homeNote });
+  if (!f.home.length && !byBucket.home.length) b.push({ kind: 'p', text: 'Nothing else stood out.' });
+  for (const x of f.home) b.push({ kind: 'li', text: x });
+  const homePriced = byBucket.home.filter(l => priceShown(l.key, 'home', w.listing.showPrice));
+  for (const l of byBucket.home) if (!homePriced.includes(l)) { b.push({ kind: 'li', text: `${l.item.name}: call us for a price` }); photosOf(l); }
+  priceList(REPORT_TEXT.home, homePriced);
+
   if (i.comments.trim()) { b.push({ kind: 'h', text: "Inspector's Notes" }); b.push({ kind: 'p', text: i.comments.trim() }); }
-  if ([...shown.must, ...shown.borderline, ...shown.home].length) b.push({ kind: 'small', text: REPORT_TEXT.prices });
+  if (byBucket.must.length || homePriced.length) b.push({ kind: 'small', text: REPORT_TEXT.prices });
   b.push({ kind: 'h', text: 'Please Note' });
   b.push({ kind: 'small', text: REPORT_TEXT.disclaimer });
   b.push({ kind: 'small', text: `Inspected by ${i.inspector}, license ${w.license.trim()}. Questions? Call ${COMPANY.phone} or email ${COMPANY.email}.` });
@@ -96,6 +127,7 @@ export function buildWdiSubmission(i: WdiInput, now = new Date()) {
     moisture: { ...m, comments: moistureComments },
     report: w.kind === 'prelisting' ? buildListingReport(i, now) : null,
     price_sections: w.kind === 'prelisting' ? priceSections(i) : null,
+    listing_email: w.kind === 'prelisting' ? listingEmailFacts(i) : null,
     education: w.kind === 'prelisting' ? (i.work.education ?? []) : [], // attached after the pre-listing report (Nathan 2026-12-11)
     answers: w.kind === 'prelisting' ? Object.entries(i.answers).map(([point_key, a]) => ({ point_key, answer: a.value, notes: a.note ?? null })) : null,
     email_to: [

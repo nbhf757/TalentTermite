@@ -12,7 +12,7 @@ import { findThread, lc, type Found } from './thread.ts';
 import { COMPANY, renderMoisture, renderNpma, renderPhotos, renderReport, type Moisture, type Npma, type ReportDoc } from './forms.ts';
 import { caption, ccGet, dayPhotos, findProject, photoUrl } from './companycam.ts';
 import { loadBlockPhotos, withEducation } from './extras.ts';
-import { pickTemplate, tmrBody } from './emails.ts';
+import { listingParagraphs, pickTemplate, tmrBody, type ListingFacts } from './emails.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -26,6 +26,7 @@ type Payload = {
   answers: { point_key: string; answer: string; notes: string | null }[] | null;
   email_to: string[]; signature: string | null; app_draft?: Record<string, unknown>;
   price_sections?: string[] | null;   // report sections that show prices (Nathan 2026-12-11)
+  listing_email?: ListingFacts | null; // what the report prices and explains, for the email wording (Nathan 2026-12-15)
   education?: string[];               // educational content attached after the pre-listing report (Nathan 2026-12-11)
   revise_of?: string; revise_reason?: string;   // office/manager/admin correcting a saved WDI
   condo?: boolean;                    // buyer side: leaves the warranty paragraph off the clear email (Nathan 2026-12-11)
@@ -351,7 +352,7 @@ Deno.serve(async req => {
       const html = `<p>${hello}</p>` + (tmr ? tmr : rev
         ? `<p>Attached are the revised ${what} for ${where}, inspected ${esc(inspectedOn)} by ${esc(inspector)}. These replace the reports we sent earlier.</p>`
         : `<p>Attached are the ${what} for ${where}, inspected ${esc(inspectedOn)} by ${esc(inspector)}.</p>` +
-          (pre ? `<p>${listingSentence(p.price_sections)} We are glad to schedule any of the work before the home goes on the market.</p>` : '')) +
+          (pre ? (p.listing_email ? listingParagraphs(p.listing_email) : `<p>${listingSentence(p.price_sections)} We are glad to schedule any of the work before the home goes on the market.</p>`) : '')) +
         (tmr ? '' : `<p>The inspection fee is $${(Number(p.fee) || 0).toFixed(2)}, due at closing. Questions? Call us at ${COMPANY.phone}.</p>`) +
         `<p>Talent Pest Control<br>${COMPANY.street}, ${COMPANY.city}<br>${COMPANY.phone}</p>`;
       const r = await draftEmail(emails, subject, html, files.map(f => ({ filename: f.filename, bytes: f.bytes })), street, [p.agent?.email ?? '', ...emails]);

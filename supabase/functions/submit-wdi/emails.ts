@@ -65,3 +65,22 @@ export function tmrBody(t: TmrTemplate, o: TmrOptions): string {
   if (o.blocksRepairs && t !== 'clear') parts.push(...OBSTRUCTION);
   return parts.map(P).join('');
 }
+
+// ---------- pre-listing (agent) email ----------
+export type ListingFacts = { must_items: number; must_priced: boolean; must_notes: boolean; borderline: boolean; home_priced: boolean };
+/** Pre-listing email paragraphs that say exactly what the report prices (Nathan 2026-12-15): must-fix is priced or
+ *  explained, borderline is never priced (a conversation), and the "conditions change" warning is called out. */
+export function listingParagraphs(f: ListingFacts): string {
+  const out: string[] = [];
+  let s = 'The pre-listing report lists what will need to be fixed for the WDI, borderline items that may come up at the buyer\'s inspection, and other things our inspector noticed.';
+  if (f.must_priced) s += ` It includes our price to correct the must-fix items${f.must_notes ? ', with a note on any must-fix item we did not price' : ''}.`;
+  else if (f.must_items) s += ' None of the must-fix items are priced; the report has a note on each one.';
+  if (f.home_priced) s += ' It also prices some of the items a home inspector may flag.';
+  out.push(`<p>${s} We are glad to schedule any of the work before the home goes on the market.</p>`);
+  if (f.borderline) {
+    out.push('<p>We did not price the borderline items, because whether they are needed depends on conditions at the time of the buyer\'s inspection. We are happy to talk through the options with you.</p>');
+    out.push('<p style="border-left:5px solid #cc4510;background:#fff3d9;padding:10px 12px;font-weight:bold;font-size:15px">IMPORTANT: Borderline conditions can change a great deal between inspections, especially after heavy rain or a change of season.</p>');
+  }
+  return out.join('');
+}
+
