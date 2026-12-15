@@ -18,6 +18,8 @@ export type ReviewLink = {
   link: string; phone: string | null; first: string | null;
   /** First name the text is signed with (crew lead or pest tech), brand, and crew name (null for pest). */
   sender?: string | null; brand?: string; team?: string | null;
+  /** Podium is set up: the app can text it from the company number instead of the lead's phone. */
+  podium?: boolean;
 };
 export async function askReview(appointmentId: string): Promise<ReviewLink> {
   if (!supabase) throw new Error('The app is not connected to the server.');
@@ -29,6 +31,18 @@ export async function askReview(appointmentId: string): Promise<ReviewLink> {
 
 /** The text the customer gets. */
 /** The text the lead/tech sends from their own phone (Nathan 2026-12-15: from Nelson by name, not "Talent"). */
+/** Text the review link from the company's Podium number (the lead's own number is never shown). */
+export async function sendReviewPodium(appointmentId: string, phone?: string): Promise<void> {
+  if (!supabase) throw new Error('The app is not connected to the server.');
+  const { data, error } = await supabase.functions.invoke('review-link', { body: { appointment_id: appointmentId, send: true, phone } });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await (error as { context?: Response }).context?.json())?.error ?? msg; } catch { /* keep msg */ }
+    throw new Error(msg);
+  }
+  if (!data?.sent) throw new Error(data?.error ?? 'Not sent.');
+}
+
 export function reviewText(r: Pick<ReviewLink, 'first' | 'link' | 'sender' | 'brand' | 'team'>): string {
   const brand = r.brand ?? 'Talent';
   const me = r.sender ? r.sender : r.team ? `the ${r.team} crew` : 'your Talent team';

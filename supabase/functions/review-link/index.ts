@@ -4,6 +4,10 @@
 //
 //   POST { appointment_id }  (signed in: the crew lead of that job's crew, the pest tech on that stop, or the office)
 //        -> { link, phone, first, sender, brand, team }   phone from FieldRoutes customer/get (READ-ONLY), may be null
+//   POST { appointment_id, send: true, phone? }  -> also texts it from the company's Podium number (when Podium is set up:
+//        secrets PODIUM_CLIENT_ID / PODIUM_CLIENT_SECRET, refresh token in app_secrets 'podium_refresh' or secret
+//        PODIUM_REFRESH_TOKEN, location uids in sched_settings reviews.podium_location {foundation, pest})
+//        -> { ..., sent: true } so the lead never gives out their own number (Nathan 2026-12-15)
 //   GET  ?t=<token>          (the customer, no sign-in) -> 302 to the Google review page
 //
 // Deployed with verify_jwt = false: the GET is public; the POST checks the caller itself.
@@ -22,6 +26,29 @@ async function frCustomer(id: string): Promise<{ phone: string | null; first: st
     const phone = [c?.phone1, c?.phone2].map((p: string | undefined) => (p ?? '').replace(/\D/g, '')).find((p: string) => p.length >= 10) ?? null;
     return { phone, first: c?.fname ? String(c.fname).split(/[ &]/)[0] : null };
   } catch { return { phone: null, first: null }; }
+}
+
+/** Same wording as the app's reviewText (lib/reviews.ts). */
+function reviewText(first: string | null, link: string, sender: string | null, brand: string, team: string | null) {
+  const me = sender ? sender : team ? `the ${team} crew` : 'your Talent team';
+  return `Hi${first ? ` ${first}` : ''}, this is ${me} with ${brand}. Thanks for having us out today! `
+    + `If we did a great job, would you leave us a quick Google review? It means a lot to ${team ? 'my crew' : 'me'}. ${link}`;
+}
+
+// deno-lint-ignore no-explicit-any
+async function podiumToken(admin: any): Promise<string | null> {
+  const id = Deno.env.get('PODIUM_CLIENT_ID'), secret = Deno.env.get('PODIUM_CLIENT_SECRET');
+  if (!id || !secret) return null;
+  const { data: row } = await admin.from('app_secrets').select('value').eq('key', 'podium_refresh').maybeSingle();
+  const refresh = row?.value ?? Deno.env.get('PODIUM_REFRESH_TOKEN');
+  if (!refresh) return null;
+  const r = await fetch('https://accounts.podium.com/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_id: id, client_secret: secret, grant_type: 'refresh_token', refresh_token: refresh }) });
+  const t = await r.json().catch(() => null);
+  if (!r.ok || !t?.access_token) throw new Error(`Podium sign-in failed (${r.status}).`);
+  if (t.refresh_token && t.refresh_token !== refresh) // Podium may rotate the refresh token: keep the newest
+    await admin.from('app_secrets').upsert({ key: 'podium_refresh', value: t.refresh_token });
+  return t.access_token as string;
 }
 
 Deno.serve(async req => {
@@ -48,7 +75,7 @@ Deno.serve(async req => {
     const user = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } } });
     const { data: u } = await user.auth.getUser();
     if (!u?.user) return json({ error: 'Sign in first.' }, 401);
-    const { appointment_id } = await req.json() as { appointment_id?: string };
+    const { appointment_id, send, phone: typed } = await req.json() as { appointment_id?: string; send?: boolean; phone?: string };
     if (!appointment_id) return json({ error: 'Which job?' }, 400);
 
     const { data: s } = await admin.from('sched_appts').select('appointment_id, customer_id, customer_name, tech_name, day')
@@ -91,8 +118,28 @@ Deno.serve(async req => {
         sender = lp?.full_name ? String(lp.full_name).split(' ')[0] : null;
       }
     }
-    return json({ link: `${url}/functions/v1/review-link?t=${ask!.token}`, phone: cust.phone, first: cust.first, sender,
-      brand: kind === 'pest' ? 'Talent Pest Control' : 'Talent Foundation Solutions', team: kind === 'crew' ? who : null });
+    const link = `${url}/functions/v1/review-link?t=${ask!.token}`;
+    const brand = kind === 'pest' ? 'Talent Pest Control' : 'Talent Foundation Solutions';
+    const team = kind === 'crew' ? who : null;
+    const locUid = (st?.value?.podium_location ?? {})[kind === 'pest' ? 'pest' : 'foundation'] as string | undefined;
+    const podium = !!(Deno.env.get('PODIUM_CLIENT_ID') && locUid);
+    const out = { link, phone: cust.phone, first: cust.first, sender, brand, team, podium };
+    if (!send) return json(out);
+
+    // Send through Podium from the company number.
+    const to = (typed ?? cust.phone ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+    if (to.length !== 10) return json({ ...out, error: 'No good phone number for this customer.' }, 400);
+    if (!podium) return json({ ...out, error: 'Podium is not set up yet.' }, 400);
+    const token = await podiumToken(admin);
+    if (!token) return json({ ...out, error: 'Podium is not set up yet.' }, 400);
+    const pr = await fetch('https://api.podium.com/v4/messages', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ channel: { type: 'phone', identifier: to }, locationUid: locUid,
+        body: reviewText(cust.first, link, sender, brand, team), ...(cust.first ? { contactName: cust.first } : {}) }) });
+    if (!pr.ok) return json({ ...out, error: `Podium didn't send it (${pr.status}): ${(await pr.text()).slice(0, 200)}` }, 502);
+    await admin.from('review_asks').update({ sent_via: 'podium', sent_at: new Date().toISOString(), sent_by: u.user.id })
+      .eq('token', ask!.token);
+    return json({ ...out, sent: true });
   } catch (e) {
     return json({ error: (e as Error).message }, 500);
   }
