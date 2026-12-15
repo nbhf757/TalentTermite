@@ -333,7 +333,7 @@ function cbWho(v: Visit): string {
 }
 
 /** Callbacks this month, tappable (Nathan 2026-12-14): each one with where, when, the original job, why, and points lost. */
-function CallbacksCard({ cb, list, rules }: {
+export function CallbacksCard({ cb, list, rules }: {
   cb: { visits: number; charged: number; lost: number; hours: number };
   list: { v: Visit; lost: number }[]; rules: Rules;
 }) {

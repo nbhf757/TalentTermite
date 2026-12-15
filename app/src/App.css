@@ -738,3 +738,7 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 
 .game-streak { flex-wrap: wrap; }
 .game-streak > div:not(.game-week) { flex: 1; min-width: 150px; }
+.sb-stats.two { grid-template-columns: repeat(2, 1fr); }
+.sb.game .game-hero { margin-top: 0; }
+.sb.game .game-feed > div { margin: 4px 0; font-size: 14px; }
+.game-badge-how { font-size: 10px; font-weight: 400; color: #9ca3af; }

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { askForWork, checkOff, crewDays, leaderboard, loadGame, onTime, smsLink, streaks, weekStart, type CheckResult, type GameData, type Visit } from '../lib/crewGame';
+import { askForWork, badges, callbackCost, callbackList, checkOff, crewDays, leaderboard, loadGame, monthBoard, nextMultText, onTime, smsLink, streakMult, streaks, teamWins, weekChallenge, weekStart, type Board, type Challenge, type CheckResult, type GameData, type Rules, type Visit } from '../lib/crewGame';
 import { busiestTruck, fmtMin, jobByHour, loadTime, siteBar, weekSite, type TimeData } from '../lib/crewTime';
 import { cleanWeek, clockToday, todayJobs, weekRace } from '../lib/crewToday';
 import CrewJobCard from './CrewJobCard';
 import { loadPhotos, photoState, type PhotoData } from '../lib/crewPhotos';
-import { VisitCard } from './CrewGameScreen';
+import { CallbacksCard, VisitCard } from './CrewGameScreen';
 
 const fmtTime = (t?: string) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -25,6 +25,7 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
+  const [period, setPeriod] = useState<'week' | 'month'>('week');
   const load = useCallback(() => {
     if (preview) return;
     loadGame(crew).then(d => { setData(d); loadTime(d.crew).then(setTime).catch(() => setTime(null)); loadPhotos(crew).then(setPhotos).catch(() => setPhotos(null)); }).catch(e => setErr((e as Error).message));
@@ -52,8 +53,15 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
     const today = days.find(x => x.day === data.today);
     const all = todayJobs(today), jobs = all.filter(v => !v.reservice);
     const ot = onTime(data, data.crew);
-    return { today, all, jobs, streak: streaks(days).current, race: weekRace(leaderboard(data), data.crew),
-      week: cleanWeek(days, weekStart(data.today), data.today), ontime: ot[ot.length - 1] };
+    const board = leaderboard(data), mboard = monthBoard(data);
+    const race = weekRace(board, data.crew), mine = board.find(b => b.crew === data.crew);
+    const month = data.today.slice(0, 7), wk = weekStart(data.today);
+    const lost = days.filter(x => x.day >= wk && x.day <= data.today).reduce((a, x) => a + x.penalty, 0);
+    return { today, all, jobs, days, streak: streaks(days).current, race, board, mboard,
+      me: race && mine ? { place: race.place, medal: race.medal, row: { ...mine, lost } } : null,
+      week: cleanWeek(days, wk, data.today), ontime: ot[ot.length - 1],
+      challenge: weekChallenge(data, data.crew, wk, days), wins: teamWins(data), badges: badges(data, data.crew),
+      cb: callbackCost(days, month), cbList: callbackList(days, month, data.today, data.rules) };
   }, [data]);
 
   if (err && !data) return <div className="screen"><p className="warn-text">{err}</p></div>;
@@ -92,24 +100,59 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   const withBoth = finished.filter(v => ps(v)?.after).length;
   const photoLine = photos && finished.length ? { all: withBoth === finished.length,
     text: withBoth === finished.length ? `📷 Before & after photos on all ${finished.length} finished job${finished.length === 1 ? '' : 's'}` : `📷 ${finished.length - withBoth} finished job${finished.length - withBoth === 1 ? '' : 's'} still need${finished.length - withBoth === 1 ? 's' : ''} before & after photos` } : null;
-  const r = 34, c = 2 * Math.PI * r, p = Math.min(1, goal ? Math.max(0, net / goal) : 0);
+  const site = time ? siteBar(time, data.today) : null;
+  const siteToday = site?.isToday ? site.job : 0;
+  const mult = streakMult(view.streak), next = nextMultText(view.streak);
+  const goalPct = goal * data.rules.met_pct / 100;
+  const wkDays = [0, 1, 2, 3, 4].map(i => { const day = addDay(weekStart(data.today), i); return { day, x: view.days.find(x => x.day === day) }; });
 
   return (
-    <div className="screen sb">
+    <div className="screen sb game">
       {err && <p className="warn-text small">{err}</p>}
       <div className="small muted sb-date">{fmtDay(data.today)}</div>
-      <div className="sb-label pts">⭐ Points today</div>
-      <svg className="sb-ring" viewBox="0 0 84 84" aria-label={`${net} of ${goal} points`}>
-        <circle cx="42" cy="42" r={r} fill="none" stroke="#eceef1" strokeWidth="10" />
-        <circle cx="42" cy="42" r={r} fill="none" stroke={met ? '#16a34a' : '#7ab929'} strokeWidth="10" strokeLinecap="round" strokeDasharray={`${c * p} ${c}`} transform="rotate(-90 42 42)" />
-        <text x="42" y="45" textAnchor="middle" fontSize="19" fontWeight="800" fill="#1f2328">{net}</text>
-        <text x="42" y="56" textAnchor="middle" fontSize="7" fill="#5b6470">of {goal} pts</text>
-      </svg>
-      <div className="sb-big">{!today || today.booked === 0 ? 'No crew work today' : met ? (net > goal ? `Goal hit! +${net - goal} bonus` : 'Goal hit!') : `${Math.max(0, Math.ceil(goal * data.rules.met_pct / 100) - net)} pts to go`}</div>
-      {today && today.booked > 0 && (
-        <div className="sb-possible">🎯 <b>{today.booked} pts possible today</b>{today.booked > goal ? ` · +${today.booked - goal} bonus` : ''}</div>
-      )}
-      {jobs.length > 0 && <div className="small muted sb-center">{done.length} of {jobs.length} job{jobs.length === 1 ? '' : 's'} done in FieldRoutes</div>}
+
+      {/* Hero, like the pest tech game (Nathan 2026-12-15): two rings, green = points toward today's goal, blue = time on
+          a job site toward the on-site goal. */}
+      <section className="card">
+        <div className="game-hero">
+          <div className="game-ring">
+            <svg width="132" height="132" viewBox="0 0 132 132" aria-hidden>
+              <circle cx="66" cy="66" r="56" fill="none" stroke="#e5e7eb" strokeWidth="12" />
+              <circle cx="66" cy="66" r="56" fill="none" stroke={met ? '#16a34a' : '#6aa121'} strokeWidth="12" strokeLinecap="round"
+                strokeDasharray={C1} strokeDashoffset={C1 * (1 - clamp(goal ? net / goal : 0))} />
+              <circle cx="66" cy="66" r="40" fill="none" stroke="#e5e7eb" strokeWidth="12" />
+              <circle cx="66" cy="66" r="40" fill="none" stroke="#2563eb" strokeWidth="12" strokeLinecap="round"
+                strokeDasharray={C2} strokeDashoffset={C2 * (1 - clamp(site ? siteToday / site.goal : 0))} />
+            </svg>
+            <div className="c"><div className="big">{net}</div><div className="lbl">pts today</div></div>
+          </div>
+          <div className="game-legend">
+            <div><span className="dot" style={{ background: '#6aa121' }} /><span>Points today<br />
+              <b>{net} of {goal}</b>{today && today.booked > 0 ? <span className="small muted"> · {today.booked} possible</span> : ''}</span></div>
+            <div><span className="dot" style={{ background: '#2563eb' }} /><span>On a job today<br />
+              <b>{site?.isToday ? fmtMin(site.job) : '0m'}</b> <span className="small muted">of {fmtMin(site?.goal ?? 390)}</span></span></div>
+            {view.me && <span className="game-rank">{view.me.medal ? `${view.me.medal} ` : ''}{view.me.place} of {view.board.length} this week</span>}
+          </div>
+        </div>
+        <div className="sb-big">{!today || today.booked === 0 ? 'No crew work today' : met ? (net > goal ? `Goal hit! +${net - goal} bonus` : 'Goal hit!') : `${Math.max(0, Math.ceil(goalPct) - net)} pts to go`}</div>
+        {today && today.booked > goal && !met && <div className="sb-possible">🎯 <b>{today.booked} pts possible today</b> · +{today.booked - goal} bonus</div>}
+        {jobs.length > 0 && <div className="small muted sb-center">{done.length} of {jobs.length} job{jobs.length === 1 ? '' : 's'} done in FieldRoutes</div>}
+
+        <div className="game-streak">
+          <span className="f">{view.streak > 0 ? '🔥' : '🧊'}</span>
+          <div>
+            <b>{view.streak > 0 ? `${view.streak}-day streak` : 'Start a streak today'}</b>
+            <div className="small muted">Days at goal{mult > 1 ? <> · <b className="game-mult">{mult}× points</b></> : ''}</div>
+            {next && <div className="small muted">{next}</div>}
+          </div>
+          <div className="game-week" aria-label="This week">
+            {wkDays.map(({ day, x }, i) => (
+              <i key={day} title={x ? `${x.net} pts` : ''}
+                className={!x ? '' : x.state === 'met' ? 'ok' : x.state === 'missed' ? 'miss' : x.state === 'today' ? 'live' : ''}>{'MTWTF'[i]}</i>
+            ))}
+          </div>
+        </div>
+      </section>
 
       {today && today.light && !met && today.booked > 0 && (
         <div className="light-banner">{today.asked ? <span>✅ You asked for more work. Finish it all and today counts toward your streak.</span> : <>
@@ -117,17 +160,6 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
           <button className="primary" onClick={() => ask(data.today)}>🙋 Ask for more work</button></>}
         </div>
       )}
-
-      {view.race && <div className="sb-race"><b>{view.race.medal} {view.race.place} this week.</b> {view.race.text}<br />
-        <span className={`small ${view.week.clean ? 'ok-text' : 'cb-text'}`}>{view.week.clean ? '🧹 Clean week: no callbacks' : `⚠️ ${view.week.callbacks} callback${view.week.callbacks === 1 ? '' : 's'} this week: −${view.week.lost} pts`}</span></div>}
-
-      {time && <OnSiteBar t={time} today={data.today} />}
-
-      <div className="sb-stats">
-        <div className="sb-stat"><b>🔥 {view.streak}</b><span className="small">day streak</span></div>
-        <div className="sb-stat"><b>⏰ {view.ontime ? signed(view.ontime.score) : '–'}</b><span className="small">{view.ontime && view.ontime.day === data.today ? 'on time today' : 'on time last day'}</span></div>
-        <div className="sb-stat"><b className={clock != null && clock < 0 ? 'warn-text' : ''}>🏁 {clock == null ? '–' : hm(clock)}</b><span className="small">{clock == null || clock >= 0 ? 'beat the clock' : 'over the clock'}</span></div>
-      </div>
 
       {view.all.length > 0 && <section className="card sb-jobs">
         {[...done, ...left, ...view.all.filter(v => v.reservice)].map(v => (
@@ -139,8 +171,91 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
       {photoLine && <div className={`small sb-center ${photoLine.all ? 'ok-text' : 'warn-text'}`}>{photoLine.text}</div>}
       {view.all.length > 0 && <div className="small muted sb-center">Tap a job for the address, the work, the clock and photos.</div>}
 
+      {time && <OnSiteBar t={time} today={data.today} />}
+
+      <div className="sb-stats two">
+        <div className="sb-stat"><b>⏰ {view.ontime ? signed(view.ontime.score) : '–'}</b><span className="small">{view.ontime && view.ontime.day === data.today ? 'on time today' : 'on time last day'}</span></div>
+        <div className="sb-stat"><b className={clock != null && clock < 0 ? 'warn-text' : ''}>🏁 {clock == null ? '–' : hm(clock)}</b><span className="small">{clock == null || clock >= 0 ? 'beat the clock' : 'over the clock'}</span></div>
+      </div>
+
+      <ChallengeCard c={view.challenge} target={data.rules.ontime_target ?? '08:30'} />
+
+      <section className="card">
+        <div className="row-between"><h3 className="game-h">Leaderboard</h3>
+          <div className="chips">{(['week', 'month'] as const).map(k => <button key={k} className={period === k ? 'primary' : ''} onClick={() => setPeriod(k)}>{k === 'week' ? 'Week' : 'Month'}</button>)}</div></div>
+        <p className="game-sub">Every crew sees this. Points {period === 'week' ? 'this week' : 'this month'}, scaled to each crew's own goal.</p>
+        <table className="game-lb"><tbody>
+          {(period === 'week' ? view.board : view.mboard).map((r, i, all) => (
+            <tr key={r.crew} className={r.crew === data.crew ? 'me' : ''}>
+              <td className="pos">{r.points > 0 && i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</td>
+              <td className="race">{r.crew}{r.crew === data.crew ? ' (you)' : ''}{r.streak >= 3 ? ` 🔥${r.streak}` : ''}
+                <span className="meta small muted"> · {r.callbacks} callback{r.callbacks === 1 ? '' : 's'} this month{r.challengePts ? ' · 🎯' : ''}</span>
+                <div className="game-bar"><span style={{ width: `${Math.max(0, (r.points / Math.max(1, ...all.map(x => x.points))) * 100)}%` }} /></div></td>
+              <td className="pt">{r.points.toLocaleString('en-US')}</td>
+            </tr>))}
+        </tbody></table>
+        {period === 'week' && view.race && <p className="small" style={{ marginBottom: 0 }}>{view.race.text}</p>}
+      </section>
+
+      <h3 className="game-h">🔁 Return visits this month</h3>
+      <p className="game-sub">Callbacks on your crew's work. Each one costs {data.rules.callback_penalty} pts.</p>
+      <CallbacksCard cb={view.cb} list={view.cbList} rules={data.rules} />
+
+      {view.me && <PointsCard b={view.me.row} rules={data.rules} />}
+
+      {view.wins.length > 0 && <section className="card game-feed">
+        <h3 className="game-h">Team wins</h3>
+        <p className="game-sub">Shout-outs from the last week</p>
+        {view.wins.map((w, i) => <div key={i}>{w.icon} <b>{w.crew}</b> {w.text} <span className="small muted">· {new Date(`${w.day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}</span></div>)}
+      </section>}
+
+      <section className="card">
+        <h3 className="game-h">Badges</h3>
+        <p className="game-sub">{view.badges.filter(b => b.earned).length} of {view.badges.length} earned</p>
+        <div className="game-badges">{view.badges.map(b => (
+          <div key={b.key} className={`game-badge${b.earned ? ' got' : ''}`}><span className="i">{b.icon}</span>{b.name}<br /><span className="game-badge-how">{b.how}</span></div>))}</div>
+      </section>
+
       <button className="ct-full" onClick={onFull}>📊 Full scoreboard</button>
     </div>
+  );
+}
+
+const C1 = 2 * Math.PI * 56, C2 = 2 * Math.PI * 40;
+const clamp = (v: number) => Math.max(0, Math.min(1, v));
+const addDay = (day: string, n: number) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+/** This week's challenge (pest game style): goal days, on-time days, no callbacks -> bonus. */
+function ChallengeCard({ c, target }: { c: Challenge; target: string }) {
+  const parts = [Math.min(1, c.goalDays / c.needGoal), Math.min(1, c.onTimeDays / c.needOnTime), c.callbacks === 0 ? 1 : 0];
+  return (
+    <section className="card game-quest">
+      <h3 className="game-h">This week's challenge 🎯</h3>
+      <div>Hit goal <b>{c.needGoal} days</b>, be on site by <b>{fmtTime(target)}</b> on <b>{c.needOnTime} days</b>, <b>no callbacks</b> → <b>+{c.bonus} bonus</b></div>
+      <div className="game-bar"><span style={{ width: `${Math.round((parts.reduce((a, b) => a + b, 0) / 3) * 100)}%` }} /></div>
+      <div className="small muted">{c.won ? '✓ Done! Bonus is yours if you hold it through Friday. ' : ''}
+        {c.goalDays} of {c.needGoal} goal days · {c.onTimeDays} of {c.needOnTime} on time · {c.callbacks ? `${c.callbacks} callback${c.callbacks === 1 ? '' : 's'}` : 'no callbacks'} · ends Friday</div>
+    </section>
+  );
+}
+
+/** How points work (pest game style): this week's points by where they came from. */
+function PointsCard({ b, rules }: { b: Board & { lost: number }; rules: Rules }) {
+  const line = (label: React.ReactNode, pts: number) => (
+    <><span>{label}</span><span className={`p${pts < 0 ? ' neg' : ''}`}>{pts >= 0 ? '+' : '−'}{Math.abs(Math.round(pts))}</span></>);
+  return (
+    <section className="card">
+      <h3 className="game-h">How points work</h3>
+      <p className="game-sub">Your points this week</p>
+      <div className="game-pts">
+        {line(<>✅ Finished work <span className="small muted">(100 pts = a full day's goal)</span></>, b.base + b.lost)}
+        {b.lost > 0 && line(<>🔁 Callbacks <span className="small muted">({rules.callback_penalty} each)</span></>, -b.lost)}
+        {line(<>🔥 Streak multiplier <span className="small muted">(5+ days 1.2×, 10+ 1.35×, 20+ 1.5×)</span></>, b.streakPts)}
+        {line(<>🎯 Weekly challenge</>, b.challengePts)}
+        <span><b>Total</b></span><span className="p">{b.points}</span>
+      </div>
+      <p className="small muted" style={{ marginBottom: 0 }}>Points are for bragging rights. FieldRoutes and truck GPS fill them in, nothing to tap.</p>
+    </section>
   );
 }
 
