@@ -39,6 +39,9 @@ export type GameData = {
   /** first GPS arrival at a job per crew-day, HH:MM Eastern */
   ontime?: { day: string; crew: string; arrive: string }[];
   visits: Visit[];
+  /** Google reviews credited to crews (client-attached from review_shoutouts, Nathan 2026-12-15) */
+  reviews?: { day: string; who: string; stars: number; first?: string | null; comment?: string | null; kind?: string }[];
+  review_points?: number;
 };
 
 /** "What did you do?" = the job's own line items (Nathan 2026-12-14: tied to the proposal, not a standard list), plus Other
@@ -170,19 +173,79 @@ export function onTime(d: GameData, crew: string): OnTime[] {
 /** Days in a row at or before the target (most recent first). */
 export const onTimeStreak = (rows: OnTime[]) => { let n = 0; for (const r of [...rows].reverse()) { if (r.score > 0) n++; else break; } return n; };
 
-/** prev = the same crew's points in the previous week (or month, for the month board). */
-export type Board = { crew: string; points: number; goal: number; pct: number; prev: number; streak: number; callbacks: number; onTime: number };
+// ---- Pest-style extras (Nathan 2026-12-15: "mimic the gamification of the pest tech view"): a streak multiplier on
+// points and a weekly challenge bonus. Same metrics the crew already has: goal days, on-time arrivals, callbacks. ----
+
+/** Streak multiplier, the pest game's steps: 5+ days at goal 1.2x, 10+ 1.35x, 20+ 1.5x. */
+export const STREAK_MULT: [number, number][] = [[5, 1.2], [10, 1.35], [20, 1.5]];
+export const streakMult = (n: number) => [...STREAK_MULT].reverse().find(([k]) => n >= k)?.[1] ?? 1;
+/** "3 more days at goal for 1.2x points", or null once maxed. */
+export function nextMultText(n: number): string | null {
+  const next = STREAK_MULT.find(([k]) => n < k);
+  if (!next) return null;
+  const left = next[0] - n;
+  return `${left} more day${left === 1 ? '' : 's'} at goal for ${next[1]}× bonus points`;
+}
+/** Extra points the streak adds to a day's BEHAVIOR points (Nathan 2026-12-15: never multiply the 100-point revenue
+ *  points). Behavior points per day = the on-time score when it's positive (on site by the target). The streak counted
+ *  through that day sets the multiplier; off, excused, light and in-progress days are skipped and a miss resets it. */
+export function streakBonus(days: Day[], ot: OnTime[] = [], reviewPts: Map<string, number> = new Map()): Map<string, number> {
+  const out = new Map<string, number>();
+  const early = new Map(ot.filter(o => o.score > 0).map(o => [o.day, o.score]));
+  let run = 0;
+  for (const x of days) {
+    if (x.state === 'met') run++; else if (x.state === 'missed') run = 0;
+    const m = streakMult(run), pts = (early.get(x.day) ?? 0) + (reviewPts.get(x.day) ?? 0);
+    if (m > 1 && pts > 0) out.set(x.day, Math.round(pts * (m - 1)));
+  }
+  return out;
+}
+
+/** Review points per day for one crew (+points per credited 4-5 star Google review, Nathan 2026-12-15). */
+export function reviewDays(d: GameData, crew: string): Map<string, number> {
+  const out = new Map<string, number>(), p = d.review_points ?? 25;
+  for (const r of d.reviews ?? []) if (r.who === crew && (r.kind ?? 'crew') === 'crew') out.set(r.day, (out.get(r.day) ?? 0) + p);
+  return out;
+}
+
+/** The weekly challenge: hit goal on 4 days, on site by the target on 3, no callbacks -> +50. */
+export const CHALLENGE = { needGoal: 4, needOnTime: 3, bonus: 50 };
+export type Challenge = { week: string; goalDays: number; onTimeDays: number; callbacks: number; won: boolean } & typeof CHALLENGE;
+export function weekChallenge(d: GameData, crew: string, week = weekStart(d.today), days = crewDays(d, crew)): Challenge {
+  const end = addDays(week, 6);
+  const wk = days.filter(x => x.day >= week && x.day <= end && x.day <= d.today);
+  const goalDays = wk.filter(x => x.state === 'met' || (x.state === 'today' && x.net >= (x.goal * d.rules.met_pct) / 100)).length;
+  const onTimeDays = onTime(d, crew).filter(o => o.day >= week && o.day <= end && o.score > 0).length;
+  const callbacks = wk.reduce((a, x) => a + x.callbacks, 0);
+  return { ...CHALLENGE, week, goalDays, onTimeDays, callbacks, won: goalDays >= CHALLENGE.needGoal && onTimeDays >= CHALLENGE.needOnTime && callbacks === 0 };
+}
+
+/** prev = the same crew's points in the previous week (or month, for the month board). points = base (job points net
+ *  of callbacks, never multiplied) + behavior points: on-time score, its streak multiplier, and the weekly challenge.
+ *  pct stays base / goal. */
+export type Board = { crew: string; points: number; base: number; reviewPts?: number; reviews?: number; streakPts: number; challengePts: number; goal: number; pct: number; prev: number; streak: number; callbacks: number; onTime: number };
 
 /** Crews ranked by points so far in a period, net of callbacks (each crew's points scale to its own goal, so it's fair). */
 function board(d: GameData, from: string, to: string, prevFrom: string, prevTo: string): Board[] {
   const month = d.today.slice(0, 7);
   return d.crews.map(crew => {
     const days = crewDays(d, crew);
-    const inP = days.filter(x => x.day >= from && x.day <= to && x.day <= d.today);
-    const points = inP.reduce((a, x) => a + x.net, 0), goal = inP.reduce((a, x) => a + x.goal, 0);
-    const prev = days.filter(x => x.day >= prevFrom && x.day <= prevTo && x.day <= d.today).reduce((a, x) => a + x.net, 0);
-    const onTimeP = onTime(d, crew).filter(o => o.day >= from && o.day <= to).reduce((a, o) => a + o.score, 0);
-    return { crew, points, goal, pct: goal ? points / goal : 0, prev, streak: streaks(days).current, onTime: onTimeP,
+    const ot = onTime(d, crew), rv = reviewDays(d, crew);
+    const bonus = streakBonus(days, ot, rv);
+    const total = (a: string, b: string) => {
+      const xs = days.filter(x => x.day >= a && x.day <= b && x.day <= d.today);
+      const base = xs.reduce((s, x) => s + x.net, 0), streakPts = xs.reduce((s, x) => s + (bonus.get(x.day) ?? 0), 0);
+      const onTimePts = ot.filter(o => o.day >= a && o.day <= b && o.day <= d.today).reduce((s, o) => s + o.score, 0);
+      const reviewPts = [...rv].filter(([k]) => k >= a && k <= b && k <= d.today).reduce((s, [, v]) => s + v, 0);
+      let challengePts = 0; // each week whose Monday falls in the period
+      for (let wk = weekStart(a) < a ? addDays(weekStart(a), 7) : a; wk <= b && wk <= d.today; wk = addDays(wk, 7))
+        if (weekChallenge(d, crew, wk, days).won) challengePts += CHALLENGE.bonus;
+      return { base, onTimePts, reviewPts, streakPts, challengePts, goal: xs.reduce((s, x) => s + x.goal, 0) };
+    };
+    const cur = total(from, to), points = cur.base + cur.onTimePts + cur.reviewPts + cur.streakPts + cur.challengePts;
+    const p = total(prevFrom, prevTo), prev = p.base + p.onTimePts + p.reviewPts + p.streakPts + p.challengePts;
+    const onTimeP = cur.onTimePts;
+    return { crew, points, base: cur.base, reviewPts: cur.reviewPts, reviews: cur.reviewPts / (d.review_points ?? 25), streakPts: cur.streakPts, challengePts: cur.challengePts, goal: cur.goal, pct: cur.goal ? cur.base / cur.goal : 0, prev, streak: streaks(days).current, onTime: onTimeP,
       callbacks: days.filter(x => x.day.startsWith(month)).reduce((a, x) => a + x.callbacks, 0) };
   }).sort((a, b) => b.points - a.points || b.prev - a.prev);
 }
@@ -287,3 +350,29 @@ export async function myCrew(): Promise<string | null> {
 
 /** sms: link that opens Messages with the text filled in: iPhone wants "&body=", Android "?body="; "?&body=" works on both. */
 export const smsLink = (num: string, body: string) => `sms:${num}?&body=${encodeURIComponent(body)}`;
+
+/** Team wins (the pest game's shout-outs, Nathan 2026-12-15): goal hits, big days, streak milestones and challenges won
+ *  across every crew in the last 7 days, newest first. */
+export type Win = { day: string; crew: string; icon: string; text: string; review?: boolean };
+export function teamWins(d: GameData, limit = 8): Win[] {
+  const from = addDays(d.today, -7), out: Win[] = [];
+  for (const crew of d.crews) {
+    const days = crewDays(d, crew);
+    let run = 0;
+    for (const x of days) {
+      if (x.state === 'met') run++; else if (x.state === 'missed') run = 0;
+      if (x.day < from || x.day >= d.today || x.state !== 'met') continue;
+      if ([3, 5, 10, 20].includes(run)) out.push({ day: x.day, crew, icon: '🔥', text: `hit a ${run}-day streak` });
+      else if (x.net >= 150) out.push({ day: x.day, crew, icon: '💪', text: `had a ${x.net}-pt day` });
+      else out.push({ day: x.day, crew, icon: '✅', text: `hit goal (${x.net} pts)` });
+    }
+    const last = addDays(weekStart(d.today), -7);
+    if (last >= addDays(from, -7) && weekChallenge(d, crew, last, days).won) out.push({ day: addDays(last, 4), crew, icon: '🎯', text: "won last week's challenge" });
+  }
+  for (const r of d.reviews ?? []) if (r.day >= from && (r.kind ?? 'crew') === 'crew') {
+    const c = (r.comment ?? '').replace(/\s+/g, ' ').trim();
+    out.push({ day: r.day, crew: r.who, icon: '⭐', review: true,
+      text: `got a ${r.stars}★ Google review${r.first ? ` from ${r.first}` : ''}${c ? `: “${c.length > 80 ? `${c.slice(0, 80).replace(/\s\S*$/, '')}…` : c}”` : ''}` });
+  }
+  return out.sort((a, b) => Number(!!b.review) - Number(!!a.review) || b.day.localeCompare(a.day)).slice(0, limit);
+}

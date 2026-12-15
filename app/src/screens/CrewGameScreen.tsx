@@ -1,4 +1,5 @@
 import CrewScoreboard from './CrewScoreboard';
+import { withReviews } from '../lib/reviews';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BLOCK_REASONS, OTHER, didChoices, onTime, onTimeStreak, weekStart, smsLink, askForWork, needsDetail, badges, callbackCost, callbackList, monthBoard, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
@@ -38,7 +39,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview, previewTi
   const load = useCallback((c?: string) => {
     if (preview) return;
     setErr('');
-    loadGame(c).then(d => { setData(d); setCrew(d.crew); }).catch(e => setErr((e as Error).message));
+    loadGame(c).then(d => { setData(d); setCrew(d.crew); withReviews(d).then(x => setData(cur => (cur && cur.crew === x.crew ? { ...cur, reviews: x.reviews, review_points: x.review_points } : cur))); }).catch(e => setErr((e as Error).message));
   }, [preview]);
   useEffect(() => { load(); }, [load]);
   // Truck time (GPS, Nathan 2026-12-14): loaded beside the game; if it fails the rest of the page still works.
@@ -333,7 +334,7 @@ function cbWho(v: Visit): string {
 }
 
 /** Callbacks this month, tappable (Nathan 2026-12-14): each one with where, when, the original job, why, and points lost. */
-function CallbacksCard({ cb, list, rules }: {
+export function CallbacksCard({ cb, list, rules }: {
   cb: { visits: number; charged: number; lost: number; hours: number };
   list: { v: Visit; lost: number }[]; rules: Rules;
 }) {

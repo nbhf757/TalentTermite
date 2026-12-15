@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { findingLabel, fmtStart, loadToday, money, payRuleText, promptStops, statusLabel, towardNextText, type Board, type Stop, type Today } from '../lib/pest';
 import PestBoard from './PestBoard';
 import PestLeadSheet from './PestLeadSheet';
+import ReviewAsk from '../components/ReviewAsk';
+import type { ReviewLink } from '../lib/reviews';
 
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const short = (s: Stop) => (s.customer ?? '').replace(/^\d{5} /, '');
@@ -11,7 +13,8 @@ const short = (s: Stop) => (s.customer ?? '').replace(/^\d{5} /, '');
  * Here: a big "I saw something" button, today's homes with a crawl/attic look prompt, and where they stand.
  * The pest lead (Mike Lemley) and the office can switch to any tech's route; their scoreboard shows everyone.
  */
-export default function PestHome({ canPick = false, startTech, preview, previewBoard, asTech = false }: {
+export default function PestHome({ canPick = false, startTech, preview, previewBoard, asTech = false, reviewPreview }: {
+  reviewPreview?: ReviewLink;
   canPick?: boolean; startTech?: string; preview?: Today; previewBoard?: Board;
   /** "View as tech": the scoreboard shows only what the picked tech sees (own numbers + rank) */
   asTech?: boolean;
@@ -22,6 +25,8 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
   const [sheet, setSheet] = useState<{ stop?: Stop } | null>(null);
   const [flash, setFlash] = useState('');
   const [picker, setPicker] = useState(false);
+  const [rev, setRev] = useState<string | null>(null); // which finished stop has the review ask open
+  const reviewPts = 25;
   const load = useCallback(() => {
     if (preview) return;
     loadToday(pick).then(setData).catch(e => setErr((e as Error).message));
@@ -106,6 +111,23 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
         ))}
         {data.stops.some(s => s.leads) && <p className="small ok" style={{ marginBottom: 0 }}>Lead sent from {data.stops.filter(s => s.leads).length} stop{data.stops.filter(s => s.leads).length > 1 ? 's' : ''} today.</p>}
       </section>
+
+      {data.stops.some(s => s.status === 1) && (
+        <section className="card">
+          <div className="row-between" style={{ marginTop: 8 }}><strong>⭐ Ask for a Google review</strong><span className="small muted">+{reviewPts} pts each</span></div>
+          <p className="small muted" style={{ margin: '2px 0 6px' }}>Happy customer? Let them scan your code or text them the link. A 4-5 star review counts for you.</p>
+          {data.stops.filter(s => s.status === 1).map(s => (
+            <div key={s.id} className="pest-review-row">
+              <button className="pest-stop" onClick={() => setRev(rev === s.id ? null : s.id)}>
+                <span className="pest-dot done">✓</span>
+                <span className="pest-stop-main"><strong>{short(s)}</strong><span className="small muted">{s.address}</span></span>
+                <span className="pest-stop-go">{rev === s.id ? 'Close' : 'Ask ›'}</span>
+              </button>
+              {rev === s.id && <ReviewAsk appointmentId={s.id} preview={reviewPreview} />}
+            </div>
+          ))}
+        </section>
+      )}
 
       <PestBoard part="more" today={data.day} preview={previewBoard} asTech={asTech ? data.tech : undefined} />
 

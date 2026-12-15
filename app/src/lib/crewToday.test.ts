@@ -4,7 +4,7 @@ import type { Board, Day, Visit } from './crewGame';
 
 const v = (p: Partial<Visit>): Visit => ({ id: 'x', day: '2026-12-15', crew: 'Vanguard', status: 0, points: 10, reservice: false, charged: false, ...p });
 const day = (p: Partial<Day>): Day => ({ day: '2026-12-15', booked: 0, goal: 100, light: false, asked: false, onsiteHours: null, earned: 0, penalty: 0, net: 0, pct: 0, state: 'today', visits: [], callbacks: 0, rain: false, ...p });
-const b = (crew: string, points: number): Board => ({ crew, points, goal: 100, pct: 0, prev: 0, streak: 0, callbacks: 0, onTime: 0 });
+const b = (crew: string, points: number): Board => ({ crew, points, base: points, streakPts: 0, challengePts: 0, goal: 100, pct: 0, prev: 0, streak: 0, callbacks: 0, onTime: 0 });
 
 describe('todayJobs', () => {
   it('orders by start time and drops cancelled or rescheduled visits', () => {
