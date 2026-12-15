@@ -65,7 +65,7 @@ export default function CrewJobCard({ n, v, d, t, onSave, onMore, photos, review
         </button>
         {<button className="link small" onClick={onMore}>{res === 'partial' ? '½ Part done (change)' : res === 'blocked' ? "Couldn't (change)" : 'Not all done?'}</button>}
       </div>
-      {!v.reservice && v.day === d.today && <ReviewAsk appointmentId={v.id} from={`the ${d.crew} crew at Talent`} preview={reviewPreview} />}
+      {!v.reservice && v.day === d.today && <ReviewAsk appointmentId={v.id} preview={reviewPreview} />}
     </section>
   );
 }

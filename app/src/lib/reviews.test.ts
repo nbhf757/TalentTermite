@@ -3,8 +3,10 @@ import { reviewText, shoutText, smsHref } from './reviews';
 
 describe('review link text', () => {
   it('greets by first name and signs from the crew', () => {
-    expect(reviewText('Fred', 'https://x/r?t=abc', 'the Sonic crew at Talent')).toMatch(/^Hi Fred, thanks .* https:\/\/x\/r\?t=abc - the Sonic crew at Talent$/);
-    expect(reviewText(null, 'L', 'Dakota')).toMatch(/^Hi, thanks/);
+    expect(reviewText({ first: 'Jose', link: 'https://x/r?t=abc', sender: 'Nelson', brand: 'Talent Foundation Solutions', team: 'Vanguard' }))
+      .toBe('Hi Jose, this is Nelson with Talent Foundation Solutions. Thanks for having us out today! If we did a great job, would you leave us a quick Google review? It means a lot to my crew. https://x/r?t=abc');
+    expect(reviewText({ first: null, link: 'L', sender: 'Dakota', brand: 'Talent Pest Control', team: null })).toMatch(/^Hi, this is Dakota with Talent Pest Control\. .* to me\. L$/);
+    expect(reviewText({ first: 'Al', link: 'L', sender: null, brand: 'Talent Foundation Solutions', team: 'Sonic' })).toMatch(/this is the Sonic crew with/);
     expect(smsHref('7575551234', 'a b')).toBe('sms:7575551234?&body=a%20b');
   });
   it('trims long comments on a word', () => {

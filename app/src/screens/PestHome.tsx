@@ -123,7 +123,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
                 <span className="pest-stop-main"><strong>{short(s)}</strong><span className="small muted">{s.address}</span></span>
                 <span className="pest-stop-go">{rev === s.id ? 'Close' : 'Ask ›'}</span>
               </button>
-              {rev === s.id && <ReviewAsk appointmentId={s.id} from={`${data.tech.split(' ')[0]} at Talent Pest Control`} preview={reviewPreview} />}
+              {rev === s.id && <ReviewAsk appointmentId={s.id} preview={reviewPreview} />}
             </div>
           ))}
         </section>

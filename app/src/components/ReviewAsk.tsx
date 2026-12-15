@@ -7,7 +7,7 @@ import { askReview, reviewText, smsHref, type ReviewLink } from '../lib/reviews'
  * scans right there, and a Text button that opens a message to the customer's phone (from FieldRoutes). When the review
  * shows up on Google it's credited to whoever asked.
  */
-export default function ReviewAsk({ appointmentId, from, preview }: { appointmentId: string; from: string; preview?: ReviewLink }) {
+export default function ReviewAsk({ appointmentId, preview }: { appointmentId: string; preview?: ReviewLink }) {
   const [open, setOpen] = useState(!!preview);
   const [r, setR] = useState<ReviewLink | null>(preview ?? null);
   const [qr, setQr] = useState('');
@@ -28,7 +28,7 @@ export default function ReviewAsk({ appointmentId, from, preview }: { appointmen
       {r && <>
         <p className="small" style={{ margin: '4px 0' }}>Show this to the customer to scan with their phone camera:</p>
         {qr && <img className="review-qr" src={qr} alt="QR code for the review link" />}
-        <a className="primary review-text" href={smsHref(r.phone, reviewText(r.first, r.link, from))}>📱 Text it{r.first ? ` to ${r.first}` : ''}</a>
+        <a className="primary review-text" href={smsHref(r.phone, reviewText(r))}>📱 Text it{r.first ? ` to ${r.first}` : ''}</a>
         {!r.phone && <p className="small muted">No phone on file in FieldRoutes. Type their number in the text.</p>}
         <button className="link small" onClick={() => { navigator.clipboard?.writeText(r.link).then(() => setCopied(true)); }}>{copied ? 'Link copied ✓' : 'Copy link'}</button>
         <p className="small muted" style={{ marginBottom: 0 }}>A 4-5 star review from this customer counts for you: shout-out on the board and bonus points.</p>

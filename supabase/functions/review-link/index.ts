@@ -3,7 +3,7 @@
 // the review to the crew or pest tech who asked (see migration 20261215000095).
 //
 //   POST { appointment_id }  (signed in: the crew lead of that job's crew, the pest tech on that stop, or the office)
-//        -> { link, phone, first }   phone from FieldRoutes customer/get (READ-ONLY), may be null
+//        -> { link, phone, first, sender, brand, team }   phone from FieldRoutes customer/get (READ-ONLY), may be null
 //   GET  ?t=<token>          (the customer, no sign-in) -> 302 to the Google review page
 //
 // Deployed with verify_jwt = false: the GET is public; the POST checks the caller itself.
@@ -78,7 +78,21 @@ Deno.serve(async req => {
       ask = ins.data;
     }
     const cust = s.customer_id ? await frCustomer(String(s.customer_id)) : { phone: null, first: null };
-    return json({ link: `${url}/functions/v1/review-link?t=${ask!.token}`, phone: cust.phone, first: cust.first });
+    // The text is signed by a person (Nathan 2026-12-15: "come from Nelson, not Talent"): the pest tech on the stop, or
+    // the crew's lead (the caller when they lead this crew, else the first lead on file for it).
+    let sender: string | null = null;
+    if (kind === 'pest') sender = String(s.tech_name).split(' ')[0];
+    else {
+      const { data: leads } = await admin.from('crew_leads').select('user_id').eq('crew', who);
+      const ids = (leads ?? []).map(l => l.user_id as string);
+      const pick = ids.includes(u.user.id) ? u.user.id : ids[0];
+      if (pick) {
+        const { data: lp } = await admin.from('profiles').select('full_name').eq('id', pick).maybeSingle();
+        sender = lp?.full_name ? String(lp.full_name).split(' ')[0] : null;
+      }
+    }
+    return json({ link: `${url}/functions/v1/review-link?t=${ask!.token}`, phone: cust.phone, first: cust.first, sender,
+      brand: kind === 'pest' ? 'Talent Pest Control' : 'Talent Foundation Solutions', team: kind === 'crew' ? who : null });
   } catch (e) {
     return json({ error: (e as Error).message }, 500);
   }

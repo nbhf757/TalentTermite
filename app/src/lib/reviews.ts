@@ -14,7 +14,11 @@ export async function loadShoutouts(from: string, to: string): Promise<Shoutouts
   return data as Shoutouts;
 }
 
-export type ReviewLink = { link: string; phone: string | null; first: string | null };
+export type ReviewLink = {
+  link: string; phone: string | null; first: string | null;
+  /** First name the text is signed with (crew lead or pest tech), brand, and crew name (null for pest). */
+  sender?: string | null; brand?: string; team?: string | null;
+};
 export async function askReview(appointmentId: string): Promise<ReviewLink> {
   if (!supabase) throw new Error('The app is not connected to the server.');
   const { data, error } = await supabase.functions.invoke('review-link', { body: { appointment_id: appointmentId } });
@@ -24,8 +28,13 @@ export async function askReview(appointmentId: string): Promise<ReviewLink> {
 }
 
 /** The text the customer gets. */
-export function reviewText(first: string | null, link: string, from: string): string {
-  return `Hi${first ? ` ${first}` : ''}, thanks for having Talent out today! If we earned it, would you leave us a quick Google review? It means a lot to the guys. ${link} - ${from}`;
+/** The text the lead/tech sends from their own phone (Nathan 2026-12-15: from Nelson by name, not "Talent"). */
+export function reviewText(r: Pick<ReviewLink, 'first' | 'link' | 'sender' | 'brand' | 'team'>): string {
+  const brand = r.brand ?? 'Talent';
+  const me = r.sender ? r.sender : r.team ? `the ${r.team} crew` : 'your Talent team';
+  const who = r.team ? 'my crew' : 'me';
+  return `Hi${r.first ? ` ${r.first}` : ''}, this is ${me} with ${brand}. Thanks for having us out today! `
+    + `If we did a great job, would you leave us a quick Google review? It means a lot to ${who}. ${r.link}`;
 }
 export const smsHref = (phone: string | null, body: string) => `sms:${phone ?? ''}?&body=${encodeURIComponent(body)}`;
 
