@@ -155,7 +155,18 @@ export async function loadToday(tech?: string): Promise<Today> {
 }
 
 /** asTech: office or the lead sees the board exactly as that tech does ("View as tech"). */
-export async function loadBoard(from: string, to: string, asTech?: string): Promise<Board> {
+/** The tech page shows the board in two places (game on top, More stats at the bottom); share one request. */
+const boardInFlight = new Map<string, { at: number; p: Promise<Board> }>();
+export function loadBoard(from: string, to: string, asTech?: string): Promise<Board> {
+  const key = `${from}|${to}|${asTech ?? ''}`;
+  const hit = boardInFlight.get(key);
+  if (hit && Date.now() - hit.at < 30_000) return hit.p;
+  const p = fetchBoard(from, to, asTech);
+  boardInFlight.set(key, { at: Date.now(), p });
+  p.catch(() => boardInFlight.delete(key));
+  return p;
+}
+async function fetchBoard(from: string, to: string, asTech?: string): Promise<Board> {
   const { data, error } = asTech
     ? await sb().rpc('pest_scoreboard_as', { p_from: from, p_to: to, p_as: asTech })
     : await sb().rpc('pest_scoreboard', { p_from: from, p_to: to });
