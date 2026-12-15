@@ -86,7 +86,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
         return (
           <section className="card suggest">
             <h3>Minimum to pass the WDI</h3>
-            <p className="small">Price only what's needed to pass. Usually: a new 10 mil vapor barrier, staked (not taped seams); a termite treatment (Termidor liquid or Sentricon RE); and a fungus treatment. Real estate prices are used, and everything here goes under Must fix on the report.</p>
+            <p className="small">Price only what's needed to pass. Usually: a new 10 mil vapor barrier, staked (not taped seams); a termite treatment (Termidor liquid, the slab version on slab homes, or Sentricon RE); and a fungus treatment. Real estate prices are used, and everything here goes under Must fix on the report.</p>
             <span className="chips">{min.filter(i => allowed(i) && !work.lines.some(l => l.itemId === i.id)).map(i =>
               <button key={i.id} className="chip" onClick={() => addItem(i)}>+ {i.name}</button>)}</span>
           </section>

@@ -30,6 +30,14 @@ select 'pest', 'Sentricon Real Estate (install + 1 year)',
   'lump', 'manual', 1400, true, coalesce((select max(sort_order) from public.price_items where section = 'pest'), 0) + 1, true,
   'Real estate only (with termites). After closing, sell the buyer the ongoing Sentricon renewal.'
 where not exists (select 1 from public.price_items where name = 'Sentricon Real Estate (install + 1 year)');
+-- Termidor on a slab home (Nathan 2026-12-15): slab is a foundation type and takes less product
+-- (Termidor HE = 2 gal finished per 10 ln ft), $6.60/lf RE, $425 minimum. Real estate only until a regular price is set.
+insert into public.price_items (section, name, description, unit, qty_source, unit_price, re_unit_price, min_price, active, sort_order, re_only, rep_notes)
+select 'pest', 'Termidor HE Termite Treatment (slab)',
+  'Termidor HE liquid termite treatment around a slab foundation.',
+  'lf', 'exterior_lf', 6.60, 6.60, 425, true, coalesce((select sort_order from public.price_items where name = 'Termidor HE Termite Treatment'), 0), true,
+  'Slab homes only: less product than a crawl space (Termidor HE = 2 gal finished per 10 ln ft).'
+where not exists (select 1 from public.price_items where name = 'Termidor HE Termite Treatment (slab)');
 
 -- 2. Fungus treatment goes under Moisture on the Work step.
 update public.price_items set section = 'moisture' where name = 'Fungus/Beetle Treatment';
