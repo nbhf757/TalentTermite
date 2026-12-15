@@ -43,16 +43,14 @@ describe('must fix matches the prices', () => {
     expect(mustCheck(w, answers, [fungus, joist]).problems).toEqual([]);
   });
 
-  it('a must-fix price with no item is flagged; picking it for an item clears it', () => {
+  it('a must-fix price that no item calls for is fine (Nathan 2026-12-15: don\'t require the match)', () => {
     const w = prelisting(); w.listing.termiteWhy = 'x';
     const sump = line('s', 'Sump Pump (no electrician)', 'moisture');
     w.listing.moves = { s: 'must' }; w.listing.why = {};
-    w.listing.cover = { fungi: 's' };   // wrong pick: fungi now "fixed by" the sump, fungus treatment is orphaned
-    let c = mustCheck(w, answers, [fungus, joist, sump]);
-    expect(c.problems.some(p => p.startsWith('"Fungus/Beetle Treatment" is priced under Must fix'))).toBe(true);
-    w.listing.cover = { standing_water: 's' };
-    c = mustCheck(w, answers, [fungus, joist, sump]);
-    expect(c.problems).toEqual([]);
+    w.listing.cover = { fungi: 's' };   // fungus treatment is now not picked for any item
+    const c = mustCheck(w, answers, [fungus, joist, sump]);
+    expect(c.orphans.map(l => l.key)).toContain(fungus.key);
+    expect(c.problems.some(p => p.includes('is priced under Must fix'))).toBe(false);
   });
 
   it('only items not on the official forms can be left off', () => {

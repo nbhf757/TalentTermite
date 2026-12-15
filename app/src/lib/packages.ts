@@ -57,7 +57,7 @@ export function scopeText(l: PkgLine): string {
   let q = '';
   if (item.section !== 'recurring') {
     if (item.unit === 'sf' || item.unit === 'lf' || item.unit === 'hour') q = `${fmtQty(qty)} ${UNIT[item.unit]}`;
-    else if (item.unit === 'each' && qty !== 1) q = `qty ${fmtQty(qty)}`;
+    else if (item.unit === 'each' && (qty !== 1 || /joist|sill|band board|beam|girder|subfloor/i.test(item.name))) q = `qty ${fmtQty(qty)}`; // woodwork always says how many (Nathan 2026-12-15)
   }
   // Hourly work prints the rep's own description of the work (Nathan 2026-12-04).
   const desc = (item.unit === 'hour' && l.note?.trim() ? l.note.trim().replace(/([^.!?])$/, '$1.') : null) ?? variantDescription(item.name, l.variant) ?? item.description;

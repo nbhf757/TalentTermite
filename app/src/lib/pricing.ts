@@ -17,7 +17,7 @@ export type Line = { item: PriceItem; qty: number };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Default quantity for an item, taken from the drawing totals. Manual items start at 1. */
+/** Default quantity for an item, taken from the drawing totals. Manual items start at 1, or the count marked on the drawing. */
 export function defaultQty(item: PriceItem, t: Totals): number {
   const wf = item.waste_factor || 1;
   switch (item.qty_source) {
@@ -25,7 +25,8 @@ export function defaultQty(item: PriceItem, t: Totals): number {
     case 'exterior_lf': return r2(t.exteriorLf * wf);
     case 'interior_sf': return r2(t.interiorSf * wf);
     case 'attic_sf': return r2(t.atticSf * wf);
-    default: return 1;
+    // Woodwork follows the drawing's marks: 2 joist marks of 2x8x8 = qty 2 (Nathan 2026-12-15).
+    default: return t.counts?.[item.name] ?? 1;
   }
 }
 
@@ -62,7 +63,7 @@ export type Quote = {
   discountAmount: number;
   total: number;
   discountStatus: DiscountStatus;
-  requiredDownPct: number;   // 25% on jobs over $4,000, else 0
+  requiredDownPct: number;   // 25% on jobs over $4,000, else 0 (0 when financed or paid at closing)
   requiredDown: number;
 };
 
@@ -71,12 +72,13 @@ export type Quote = {
 export const MILITARY_PCT = 10;
 
 /** military: a military discount up to 10% doesn't flag the manager or need approval (Nathan 2026-11-23, 2026-12-04). */
-export function quote(lines: Line[], discountPct: number, opts: { military?: boolean } = {}): Quote {
+export function quote(lines: Line[], discountPct: number, opts: { military?: boolean; noDown?: boolean } = {}): Quote {
   const subtotal = r2(lines.reduce((s, l) => s + lineTotal(l), 0));
   const pct = Math.max(0, discountPct);
   const discountAmount = r2(subtotal * pct / 100);
   const total = r2(subtotal - discountAmount);
-  const requiredDownPct = total > DEPOSIT_THRESHOLD ? DEPOSIT_PCT : 0;
+  // No down payment is required when the whole job is financed or it is paid at closing (Nathan 2026-12-15).
+  const requiredDownPct = total > DEPOSIT_THRESHOLD && !opts.noDown ? DEPOSIT_PCT : 0;
   return {
     subtotal, discountPct: pct, discountAmount, total,
     discountStatus: opts.military && pct > 0 && pct <= MILITARY_PCT ? 'ok' : discountStatus(pct),

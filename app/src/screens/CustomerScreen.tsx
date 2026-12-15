@@ -22,9 +22,11 @@ const FIELDS: [keyof Customer, string, string?][] = [
   ['address', 'Street address'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP', 'numeric'],
 ];
 
-export default function CustomerScreen({ brand, onBrand, customer, onChange, top, hideBrand }: {
+export default function CustomerScreen({ brand, onBrand, customer, onChange, top, hideBrand, afterAddress }: {
   brand: Brand; onBrand: (b: Brand) => void; customer: Customer; onChange: (c: Customer) => void;
   top?: ReactNode; hideBrand?: boolean;
+  /** Shown right after the customer and address (the WDI agent, Nathan 2026-12-15). */
+  afterAddress?: ReactNode;
 }) {
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,6 +85,7 @@ export default function CustomerScreen({ brand, onBrand, customer, onChange, top
         )}
         {!customerReady(customer) && <p className="muted small">Last name, address, and a phone or email are required.</p>}
       </section>
+      {afterAddress}
     </div>
   );
 }

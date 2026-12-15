@@ -11,7 +11,7 @@ const ready = (): Wdi => {
 };
 
 describe('wdiSteps', () => {
-  it('buyer side is forms only', () => expect(wdiSteps('buyer')).toEqual(['Customer', 'NPMA-33', 'Moisture', 'Report']));
+  it('buyer side is the drawing plus the forms', () => expect(wdiSteps('buyer')).toEqual(['Customer', 'Drawing', 'NPMA-33', 'Moisture', 'Report']));
   it('pre-listing adds the 27-point and pricing', () => expect(wdiSteps('prelisting')).toEqual(['Customer', 'Drawing', 'Inspection', 'NPMA-33', 'Moisture', 'Work', 'Report']));
 });
 
@@ -71,11 +71,9 @@ describe('moisture readings', () => {
 });
 
 describe('defaultBucket', () => {
-  it('termite and wood repair must be fixed; moisture is borderline; the rest is home-inspector', () => {
+  it('everything the inspector adds on the Work step goes under Must fix (Nathan 2026-12-15)', () => {
     expect(defaultBucket({ section: 'pest', name: 'Termidor HE Termite Treatment' })).toBe('must');
-    expect(defaultBucket({ section: 'foundation', name: 'Floor Joist' })).toBe('must');
-    expect(defaultBucket({ section: 'moisture', name: 'Dehumidifier (with electrician)' })).toBe('borderline');
-    expect(defaultBucket({ section: 'moisture', name: 'Screen Crawl Vents' })).toBe('home');
-    expect(defaultBucket({ section: 'recurring', name: 'Talent Plus' })).toBe('home');
+    expect(defaultBucket({ section: 'moisture', name: 'Vapor Barrier (10 mil), staked' })).toBe('must');
+    expect(defaultBucket({ section: 'moisture', name: 'Screen Crawl Vents' })).toBe('must');
   });
 });

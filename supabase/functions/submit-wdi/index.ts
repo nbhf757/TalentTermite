@@ -19,10 +19,13 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 type Db = ReturnType<typeof createClient>;
 
 type Payload = {
+  /** CompanyCam: a job link or id the inspector pasted (else found by address), and all photos instead of today's (Nathan 2026-12-15). */
+  companycam?: { project?: string | null; all?: boolean } | null;
   client_ref: string; kind: 'prelisting' | 'buyer'; customer: Record<string, string | null>; inspected_on: string;
   inspector_license: string; ordered_by: 'buyer' | 'seller' | null;
   agent: { name: string | null; email: string | null; phone: string | null };
   fee: number; fee_note: string | null; npma: Npma; moisture: Moisture; report: ReportDoc | null;
+  drawing?: ReportDoc | null; // buyer side: the inspector's drawing as its own PDF (Nathan 2026-12-15)
   answers: { point_key: string; answer: string; notes: string | null }[] | null;
   email_to: string[]; signature: string | null; app_draft?: Record<string, unknown>;
   price_sections?: string[] | null;   // report sections that show prices (Nathan 2026-12-11)
@@ -267,6 +270,7 @@ Deno.serve(async req => {
       { key: 'moisture', filename: `Moisture_Report_${slug}${tag}.pdf`, label: lbl(`Moisture report #${number}`), bytes: await renderMoisture(p.moisture, info) },
     ];
     if (p.kind === 'prelisting' && p.report) files.push({ key: 'report', filename: `Pre-Listing_Report_${slug}${tag}.pdf`, label: lbl(`Pre-listing report #${number}`), bytes: await withEducation(db, await renderReport(p.report, number, revised, await loadBlockPhotos(db, p.report.blocks)), 'Talent Pest Control', p.education) });
+    if (p.kind === 'buyer' && p.drawing?.blocks?.length) files.push({ key: 'drawing', filename: `Drawing_${slug}${tag}.pdf`, label: lbl(`Inspection drawing #${number}`), bytes: await renderReport({ ...p.drawing, title: 'Inspection Drawing' }, number, revised) });
 
     // Photo report from CompanyCam: the job at this address, photos taken on the inspection day.
     const notes: string[] = [];
@@ -275,24 +279,25 @@ Deno.serve(async req => {
     if (ccToken) {
       try {
         const get = ccGet(ccToken);
-        const proj = await findProject(get, street, cust.city);
-        if (!proj) photoNote = 'No CompanyCam job found for this address, so no photo report was attached.';
+        const picked = /(\d{5,})/.exec(p.companycam?.project ?? '')?.[1];
+        const proj = picked ? { id: picked } : await findProject(get, street, cust.city);
+        if (!proj) photoNote = 'No CompanyCam job found for this address, so no photo report was attached. Paste the CompanyCam job link on the Report step to pick it.';
         else {
-          const photos = await dayPhotos(get, proj.id, inspectedOn);
+          const photos = await dayPhotos(get, proj.id, p.companycam?.all ? null : inspectedOn);
           const items: { bytes: Uint8Array; caption: string }[] = [];
           for (const ph of photos) {
             const url = photoUrl(ph); if (!url) continue;
             const r = await fetch(url);
             if (r.ok) items.push({ bytes: new Uint8Array(await r.arrayBuffer()), caption: caption(ph) });
           }
-          if (!items.length) photoNote = `No CompanyCam photos from ${inspectedOn} at this address, so no photo report was attached.`;
+          if (!items.length) photoNote = p.companycam?.all ? 'That CompanyCam job has no photos, so no photo report was attached.' : `No CompanyCam photos from ${inspectedOn} at this address, so no photo report was attached.`;
           else {
             files.push({ key: 'photos', filename: `Photo_Report_${slug}${tag}.pdf`, label: lbl(`Photo report #${number} (${items.length} photos)`), bytes: await renderPhotos(items, { ...info }, number) });
             photoNote = `Photo report attached (${items.length} CompanyCam photos).`;
           }
         }
       } catch (e) { photoNote = `CompanyCam photos could not be added (${(e as Error).message}).`; }
-    }
+    } else photoNote = 'CompanyCam is not connected yet, so no photo report was attached.';
 
     const paths: Record<string, string> = {};
     for (const f of files) {
@@ -347,12 +352,13 @@ Deno.serve(async req => {
         const frFlag = t === 'clear' && cust.fr_customer_id && frBase() ? await frCondo(db, id, cust.fr_customer_id) : null;
         const condo = frFlag ?? !!p.condo;
         if (t === 'clear' && condo) draftNotes.push('Condo: the buyer\'s warranty paragraph was left out.');
-        tmr = tmrBody(t, { condo, sentricon, blocksRepairs: !!(p.moisture as { blocksRepairs?: boolean }).blocksRepairs });
+        tmr = tmrBody(t, { condo, sentricon, blocksRepairs: !!(p.moisture as { blocksRepairs?: boolean }).blocksRepairs,
+          repairBlocks: (p.moisture as { repair_blocks?: string | null }).repair_blocks ?? null });
       }
       const html = `<p>${hello}</p>` + (tmr ? tmr : rev
         ? `<p>Attached are the revised ${what} for ${where}, inspected ${esc(inspectedOn)} by ${esc(inspector)}. These replace the reports we sent earlier.</p>`
         : `<p>Attached are the ${what} for ${where}, inspected ${esc(inspectedOn)} by ${esc(inspector)}.</p>` +
-          (pre ? (p.listing_email ? listingParagraphs(p.listing_email) : `<p>${listingSentence(p.price_sections)} We are glad to schedule any of the work before the home goes on the market.</p>`) : '')) +
+          (pre ? (p.listing_email ? listingParagraphs(p.listing_email, (p.moisture as { repair_blocks?: string | null }).repair_blocks ?? null) : `<p>${listingSentence(p.price_sections)} We are glad to schedule any of the work before the home goes on the market.</p>`) : '')) +
         (tmr ? '' : `<p>The inspection fee is $${(Number(p.fee) || 0).toFixed(2)}, due at closing. Questions? Call us at ${COMPANY.phone}.</p>`) +
         `<p>Talent Pest Control<br>${COMPANY.street}, ${COMPANY.city}<br>${COMPANY.phone}</p>`;
       const r = await draftEmail(emails, subject, html, files.map(f => ({ filename: f.filename, bytes: f.bytes })), street, [p.agent?.email ?? '', ...emails]);

@@ -1,7 +1,8 @@
 // WDI inspections (Nathan 2026-12-03). The inspector fills in the NPMA-33 and the Moisture form here and signs once;
 // the server makes the PDFs, uploads them to FieldRoutes and emails them. Pre-listing also gets the 27-point and a
 // report for the listing agent: must fix for the WDI, borderline, and things a home inspector may flag, with prices.
-// Always Talent Pest Control. Fee $110 unless discounted (e.g. Corry), billed to whoever ordered it, paid at closing.
+// Always Talent Pest Control. Fee $110 buyer side, $55 pre-listing (Nathan 2026-12-15), unless discounted (e.g. Corry),
+// billed to whoever ordered it, paid at closing. Pre-listing is always ordered by the seller.
 import type { Answers } from './inspection';
 import { ALL_POINTS, MOISTURE_KEYS, WOOD_MOISTURE_PCT } from './inspection';
 import type { BookItem } from './priceBook';
@@ -10,6 +11,9 @@ import { lineTotal } from './pricing';
 export type WdiKind = 'prelisting' | 'buyer';
 export const WDI_KIND_LABEL: Record<WdiKind, string> = { prelisting: 'Pre-listing inspection', buyer: 'Buyer side inspection' };
 export const WDI_FEE = 110;
+/** Standard fee by kind (Nathan 2026-12-15: pre-listing is $55). */
+export const WDI_FEES: Record<WdiKind, number> = { prelisting: 55, buyer: WDI_FEE };
+export const wdiFee = (k: WdiKind | '') => (k ? WDI_FEES[k] : WDI_FEE);
 
 export const AREAS = [
   ['basement', 'Basement'], ['crawlspace', 'Crawlspace'], ['main', 'Main Level'], ['attic', 'Attic'], ['garage', 'Garage'],
@@ -26,6 +30,22 @@ export const OBSTRUCTIONS = [
   'Spray foam insulation', 'Equipment',
 ];
 
+/** Obstructions to potential repairs (Nathan 2026-12-15): we see the problem but can't fix it until this is remedied. */
+export const REPAIR_BLOCKS = [
+  'Low clearance', 'No access', 'Plumbing through or next to joists', 'Electrical wiring', 'HVAC ductwork or equipment',
+  'Standing water', 'Safety hazard (for example asbestos)', 'Other',
+];
+/** Picks that mean the office's wiring, plumbing or ductwork notice goes in the email. */
+const RELOCATE = /plumbing|electrical|hvac/i;
+export const blocksRelocation = (m: Pick<Moisture, 'repairBlocks'>) => (m.repairBlocks ?? []).some(x => RELOCATE.test(x));
+/** One sentence for the forms, report and email; '' when nothing is in the way. */
+export function repairBlocksSentence(m: Pick<Moisture, 'repairBlocks' | 'repairBlocksText'>) {
+  const picks = (m.repairBlocks ?? []).filter(x => x !== 'Other').map(x => x.replace(/ \(for example asbestos\)/, '').toLowerCase());
+  const extra = (m.repairBlocksText ?? '').trim();
+  if (!picks.length && !extra) return '';
+  return `Obstructions to repairs (must be remedied before repairs can be made): ${[...picks, ...(extra ? [extra] : [])].join('; ')}.`;
+}
+
 export type Check = { on: boolean; text: string };
 export type Area = { on: boolean; codes: number[]; text: string };
 export type Npma = {
@@ -41,8 +61,11 @@ export type Moisture = {
   fungi: YesNo; excessive: YesNo; damaged: YesNo;
   correction: '' | 'this' | 'another' | 'not';
   obstructed: YesNo;
-  /** Wiring, plumbing or ductwork in the way of repairs: adds the obstruction notice to the office email (Nathan 2026-12-11). */
+  /** Wiring, plumbing or ductwork in the way of repairs: adds the obstruction notice to the office email (Nathan 2026-12-11).
+   *  Set from repairBlocks when one of those is picked. */
   blocksRepairs?: boolean;
+  /** Obstructions to potential repairs, both WDI kinds (Nathan 2026-12-15): we see it but can't fix it until it's remedied. */
+  repairBlocks?: string[]; repairBlocksText?: string;
   readingLow: string; readingHigh: string;   // wood moisture %, printed in the comments
   comments: string;
 };
@@ -74,6 +97,11 @@ export type Wdi = {
   npma: Npma; moisture: Moisture; listing: Listing;
   emailAgent: boolean; emailCustomer: boolean;
   sig: string | null; clientRef?: string; send?: WdiSend;
+  /** CompanyCam photo report (Nathan 2026-12-15): a job link to use instead of the address match, and all of its photos
+   *  instead of only today's. */
+  companycam?: { project: string; all: boolean };
+  /** Pre-listing: the inspector went back to the drawing before sending (Nathan 2026-12-15). */
+  graphChecked?: boolean;
   /** Set when the office is correcting a saved WDI: the report keeps its number, inspector, date and signature. */
   revise?: WdiRevise;
 };
@@ -95,13 +123,15 @@ export const emptyWdi = (): Wdi => ({
   emailAgent: true, emailCustomer: false, sig: null,
 });
 
-export const fee = (w: Wdi) => { const n = Number(w.fee); return Number.isFinite(n) && n >= 0 ? n : WDI_FEE; };
+export const fee = (w: Wdi) => { const n = Number(w.fee); return Number.isFinite(n) && n >= 0 ? n : wdiFee(w.kind); };
+/** Who ordered it: pre-listing is always the seller (Nathan 2026-12-15). */
+export const orderedBy = (w: Pick<Wdi, 'kind' | 'orderedBy'>) => (w.kind === 'prelisting' ? 'seller' : w.orderedBy);
 export const agentLabel = (k: WdiKind | '') => (k === 'buyer' ? "Buyer's agent" : 'Listing agent');
 
 /** The steps for a WDI inspection, in order. */
 export const wdiSteps = (k: WdiKind | '') => (k === 'prelisting'
   ? ['Customer', 'Drawing', 'Inspection', 'NPMA-33', 'Moisture', 'Work', 'Report'] as const
-  : ['Customer', 'NPMA-33', 'Moisture', 'Report'] as const);
+  : ['Customer', 'Drawing', 'NPMA-33', 'Moisture', 'Report'] as const); // buyer side gets the drawing too (Nathan 2026-12-15)
 
 /** Highest and lowest of the 27-point moisture readings, as strings for the moisture form. */
 export function readingsFromAnswers(a: Answers) {
@@ -121,9 +151,9 @@ export function wdiProblems(w: Wdi, c: { last_name: string; address: string }) {
   const out: string[] = [];
   if (!w.kind) out.push('Pick pre-listing or buyer side on the Customer step.');
   if (!c.last_name.trim() || !c.address.trim()) out.push('Enter the customer name and property address.');
-  if (!w.orderedBy) out.push('Say who ordered the inspection (buyer or seller).');
+  if (!orderedBy(w)) out.push('Say who ordered the inspection (buyer or seller).');
   if (w.fee.trim() === '' || !(Number(w.fee) >= 0)) out.push('Enter the inspection fee.');
-  else if (Number(w.fee) !== WDI_FEE && !w.feeNote.trim()) out.push('Say why the fee is not $110 (for example Corry discount).');
+  else if (Number(w.fee) !== wdiFee(w.kind) && !w.feeNote.trim()) out.push(`Say why the fee is not $${wdiFee(w.kind)} (for example Corry discount).`);
   if (!w.license.trim()) out.push('Enter your inspector license number.');
   const n = w.npma;
   if (n.visible === null) out.push('NPMA-33 Section II: check A (no visible evidence) or B (visible evidence).');
@@ -143,6 +173,7 @@ export function wdiProblems(w: Wdi, c: { last_name: string; address: string }) {
   if (m.damaged && !m.correction) out.push('Moisture form: say who will correct the damage.');
   if (m.obstructed === null) out.push('Moisture form: say whether any areas were obstructed.');
   if (m.obstructed && !m.comments.trim()) out.push('Moisture form: describe the obstructed areas under comments.');
+  if (m.repairBlocks?.includes('Other') && !(m.repairBlocksText ?? '').trim()) out.push('Moisture form: describe the "Other" obstruction to repairs.');
   for (const v of [m.readingLow, m.readingHigh]) if (v.trim() && !(Number(v) >= 0 && Number(v) <= 100)) out.push('Moisture readings must be numbers (percent).');
   if (w.emailAgent && w.agent.email.trim() && !/^\S+@\S+\.\S+$/.test(w.agent.email.trim())) out.push("The agent's email doesn't look right.");
   if (w.revise) { if (!w.revise.reason.trim()) out.push('Say what was corrected.'); }
@@ -199,8 +230,26 @@ export type MustFinding = {
   fixes: ((name: string) => boolean) | null;
 };
 
-/** The must-fix items, each with an id that stays put while the forms don't change. */
-export function mustFindings(w: Wdi, a: Answers): MustFinding[] {
+/** Crawl space findings that are borderline unless the inspector put work that fixes them under Must fix: then they
+ *  move to Must fix with that work, so nothing is listed in both sections (Nathan 2026-12-15). */
+export function borderFindings(w: Wdi, a: Answers): { id: string; text: string; fixes: (name: string) => boolean }[] {
+  const m = w.moisture, out: { id: string; text: string; fixes: (name: string) => boolean }[] = [];
+  const dry = (x: string) => /vapor barrier|encapsulation|dehumid/i.test(x);
+  const hi = Number(m.readingHigh);
+  if (m.readingHigh.trim() && Number.isFinite(hi) && !m.excessive) {
+    if (hi >= WOOD_MOISTURE_PCT) out.push({ id: 'b_readings', text: `Wood moisture readings up to ${hi}%`, fixes: dry });
+    else if (hi >= BORDERLINE_FROM_PCT) out.push({ id: 'b_readings', text: `Wood moisture readings up to ${hi}%, close to the ${WOOD_MOISTURE_PCT}% level`, fixes: dry });
+  }
+  if (a.crawl_vapor_barrier?.value === 'Needs Attention') out.push({ id: 'b_vapor', text: withNote('Vapor barrier needs attention', a, 'crawl_vapor_barrier'), fixes: x => /vapor barrier|encapsulation/i.test(x) });
+  if (no(a, 'crawl_ventilation')) out.push({ id: 'b_vent', text: withNote('Crawl space ventilation is poor', a, 'crawl_ventilation'), fixes: x => /vent|dehumid|encapsulation/i.test(x) });
+  if (yes(a, 'crawl_musty')) out.push({ id: 'b_musty', text: withNote('Musty smell in the crawl space', a, 'crawl_musty'), fixes: dry });
+  if (yes(a, 'crawl_fungus') && !m.fungi) out.push({ id: 'b_fungus', text: withNote('Some fungus in the crawl space', a, 'crawl_fungus'), fixes: x => /fungus|encapsulation/i.test(x) });
+  return out;
+}
+
+/** The must-fix items, each with an id that stays put while the forms don't change. mustNames = names of the priced
+ *  work under Must fix, which pulls the borderline findings it fixes into Must fix. */
+export function mustFindings(w: Wdi, a: Answers, mustNames: string[] = []): MustFinding[] {
   const n = w.npma, m = w.moisture, L = w.listing;
   const out: MustFinding[] = [];
   const insect = (id: string, text: string, wood: boolean) => {
@@ -224,6 +273,7 @@ export function mustFindings(w: Wdi, a: Answers): MustFinding[] {
   if (m.damaged) out.push({ id: 'fungi_damage', text: 'Wood members damaged by fungi below the first floor', official: true, termite: false, fixes: x => WOOD_REPAIR.test(x) });
   if (yes(a, 'crawl_standing_water')) out.push({ id: 'standing_water', text: withNote('Standing water in the crawl space', a, 'crawl_standing_water'), official: false, termite: false, fixes: x => /sump|french drain|encapsulation/i.test(x) });
   if (yes(a, 'crawl_damaged_wood')) out.push({ id: 'damaged_wood', text: withNote('Damaged wood members in the crawl space', a, 'crawl_damaged_wood'), official: false, termite: false, fixes: x => WOOD_REPAIR.test(x) });
+  for (const b of borderFindings(w, a)) if (mustNames.some(b.fixes)) out.push({ id: b.id, text: b.text, official: false, termite: false, fixes: b.fixes });
   for (const t of lines(L.must)) out.push({ id: `typed:${t}`, text: t, official: false, termite: false, fixes: null });
   return out;
 }
@@ -235,7 +285,7 @@ export type MustRow = { f: MustFinding; by: PricedLine[]; why: string; dropped: 
 export function mustCheck(w: Wdi, a: Answers, priced: PricedLine[]) {
   const L = w.listing;
   const mustLines = bucketLines(priced, L.moves).must;
-  const findings = mustFindings(w, a);
+  const findings = mustFindings(w, a, mustLines.map(l => l.item.name));
   const termiteLines = mustLines.filter(l => isTermiteTreatment(l.item.name));
   const termiteFound = findings.some(f => f.termite);
   const termiteWhy = (L.termiteWhy ?? '').trim();
@@ -249,6 +299,7 @@ export function mustCheck(w: Wdi, a: Answers, priced: PricedLine[]) {
     return { f, by, why, dropped, ok };
   });
   const used = new Set(rows.flatMap(r => r.by.map(l => l.key)));
+  // Priced must-fix work that no item calls for is fine (Nathan 2026-12-15: "don't require this"); it still prints.
   const orphans = mustLines.filter(l => !used.has(l.key));
   const problems: string[] = [];
   const short = (t: string) => (t.length > 60 ? `${t.slice(0, 57)}...` : t);
@@ -256,25 +307,15 @@ export function mustCheck(w: Wdi, a: Answers, priced: PricedLine[]) {
     problems.push('The NPMA-33 lists termites: add a termite treatment on the Work step, or explain why none is needed (for example, proof of an earlier treatment).');
   for (const r of rows) if (!r.ok && !(r.f.termite && !termiteLines.length))
     problems.push(`Must fix "${short(r.f.text)}" has no price: pick the work that fixes it, or explain why there is no price.`);
-  for (const l of orphans)
-    problems.push(`"${l.item.name}" is priced under Must fix, but no must-fix item calls for it: pick it for the item it fixes, add the item under "Anything else that must be fixed", or move it to another section.`);
   return { rows, orphans, termiteFound, termiteTreated: termiteLines.length > 0, termiteWhy, problems };
 }
 
-/** Findings for each section of the pre-listing report, from the forms, the 27-point, and the inspector's notes. */
-export function listingFindings(w: Wdi, a: Answers) {
-  const m = w.moisture, L = w.listing;
-  const must = mustFindings(w, a).map(f => f.text), borderline: string[] = [], home: string[] = [];
-
-  const hi = Number(m.readingHigh);
-  if (m.readingHigh.trim() && Number.isFinite(hi) && !m.excessive) {
-    if (hi >= WOOD_MOISTURE_PCT) borderline.push(`Wood moisture readings up to ${hi}%`);
-    else if (hi >= BORDERLINE_FROM_PCT) borderline.push(`Wood moisture readings up to ${hi}%, close to the ${WOOD_MOISTURE_PCT}% level`);
-  }
-  if (a.crawl_vapor_barrier?.value === 'Needs Attention') borderline.push(withNote('Vapor barrier needs attention', a, 'crawl_vapor_barrier'));
-  if (no(a, 'crawl_ventilation')) borderline.push(withNote('Crawl space ventilation is poor', a, 'crawl_ventilation'));
-  if (yes(a, 'crawl_musty')) borderline.push(withNote('Musty smell in the crawl space', a, 'crawl_musty'));
-  if (yes(a, 'crawl_fungus') && !m.fungi) borderline.push(withNote('Some fungus in the crawl space', a, 'crawl_fungus'));
+/** Findings for each section of the pre-listing report, from the forms, the 27-point, and the inspector's notes.
+ *  mustNames: priced work under Must fix (its borderline findings move to Must fix). */
+export function listingFindings(w: Wdi, a: Answers, mustNames: string[] = []) {
+  const L = w.listing;
+  const must = mustFindings(w, a, mustNames).map(f => f.text), home: string[] = [];
+  const borderline = borderFindings(w, a).filter(b => !mustNames.some(b.fixes)).map(b => b.text);
   borderline.push(...lines(L.borderline));
 
   const rodent = ['crawl_rodents', 'attic_rodents', 'int_rodents', 'int_droppings'].filter(k => yes(a, k));
@@ -296,12 +337,11 @@ export function listingFindings(w: Wdi, a: Answers) {
   return { must, borderline, home };
 }
 
-/** Which report section a priced line belongs in, unless the inspector moved it. */
-export function defaultBucket(item: Pick<BookItem, 'section' | 'name'>): Bucket {
-  if (/termi|fungus|beetle|sentricon|soil pre/i.test(item.name)) return 'must';
-  if (item.section === 'foundation') return 'must';
-  if (item.section === 'moisture') return /screen crawl vents|drip edge|siding shield/i.test(item.name) ? 'home' : 'borderline';
-  return 'home';
+/** Which report section a priced line belongs in, unless the inspector moved it. Everything the inspector adds on
+ *  the Work step is Must fix (Nathan 2026-12-15: a staked vapor barrier had gone to Borderline). */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function defaultBucket(_item?: Pick<BookItem, 'section' | 'name'>): Bucket {
+  return 'must';
 }
 export const BUCKET_LABEL: Record<Bucket, string> = { must: 'Must fix', borderline: 'Borderline', home: 'Home inspector', none: 'Leave off report' };
 
@@ -315,5 +355,9 @@ export function bucketLines(priced: PricedLine[], moves: Record<string, Bucket>)
  *  never does, so it becomes a conversation (Nathan 2026-12-15). Home-inspector items only when ticked (2026-12-11). */
 export const priceShown = (key: string, bucket: Exclude<Bucket, 'none'>, show: Record<string, boolean> | undefined) =>
   bucket === 'must' ? true : bucket === 'borderline' ? false : !!show?.[key];
+
+/** Line name with its count, e.g. "Floor Joist 2x8x8 (2)": every woodwork line shows how many (Nathan 2026-12-15). */
+export const lineLabel = (l: Pick<PricedLine, 'item' | 'qty'>) =>
+  l.item.unit === 'each' && (l.qty !== 1 || WOOD_REPAIR.test(l.item.name)) ? `${l.item.name} (${l.qty})` : l.item.name;
 
 export const linePrice = (item: BookItem, qty: number) => (item.recurring_price != null ? (item.initial_price ?? 0) : lineTotal({ item, qty }));
