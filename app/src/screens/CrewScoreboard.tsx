@@ -88,6 +88,7 @@ export default function CrewScoreboard({ onFull, preview, previewTime }: { onFul
     <div className="screen sb">
       {err && <p className="warn-text small">{err}</p>}
       <div className="small muted sb-date">{fmtDay(data.today)}</div>
+      <div className="sb-label pts">⭐ Points today</div>
       <svg className="sb-ring" viewBox="0 0 84 84" aria-label={`${net} of ${goal} points`}>
         <circle cx="42" cy="42" r={r} fill="none" stroke="#eceef1" strokeWidth="10" />
         <circle cx="42" cy="42" r={r} fill="none" stroke={met ? '#16a34a' : '#7ab929'} strokeWidth="10" strokeLinecap="round" strokeDasharray={`${c * p} ${c}`} transform="rotate(-90 42 42)" />
@@ -138,17 +139,19 @@ function OnSiteDial({ t, crew, today }: { t: TimeData; crew: string; today: stri
   const tot = sum([d]), pct = pctOnSite(tot);
   const from = new Date(`${today}T12:00:00Z`); from.setUTCDate(from.getUTCDate() - 7);
   const wk = onSiteByCrew(t, from.toISOString().slice(0, 10), today)[crew];
-  const r = 34, c = 2 * Math.PI * r, col = pct >= 0.7 ? '#16a34a' : pct >= 0.55 ? '#7ab929' : '#d97706';
+  // Blue, not green: points are green, truck time is blue, so the two dials never read as the same thing (Nathan 2026-12-15).
+  const r = 34, c = 2 * Math.PI * r, col = '#2563eb';
   const stopped = tot.other + tot.approved + tot.break;
   return (
     <section className="card sb-site">
       <svg viewBox="0 0 84 84" className="sb-site-dial" aria-label={`${Math.round(pct * 100)}% of truck time on a job site`}>
-        <circle cx="42" cy="42" r={r} fill="none" stroke="#eceef1" strokeWidth="10" />
+        <circle cx="42" cy="42" r={r} fill="none" stroke="#e3ebfb" strokeWidth="10" />
         <circle cx="42" cy="42" r={r} fill="none" stroke={col} strokeWidth="10" strokeLinecap="round" strokeDasharray={`${c * pct} ${c}`} transform="rotate(-90 42 42)" />
-        <text x="42" y="47" textAnchor="middle" fontSize="18" fontWeight="800" fill="#1f2328">{Math.round(pct * 100)}%</text>
+        <text x="42" y="44" textAnchor="middle" fontSize="18" fontWeight="800" fill="#1e3a8a">{Math.round(pct * 100)}%</text>
+        <text x="42" y="55" textAnchor="middle" fontSize="7" fill="#5b6470">on site</text>
       </svg>
       <div className="sb-site-text">
-        <b>🚚 On site {d.day === today ? 'today' : 'last workday'}</b>
+        <div className="sb-label time">🚚 Truck time on site {d.day === today ? 'today' : 'last workday'}</div>
         <div><b>{fmtMin(tot.job)}</b> on job sites of {fmtMin(tot.span)} {d.trucks > 1 ? `truck time (${d.trucks} trucks)` : 'out'}</div>
         <div className="small muted">Driving {fmtMin(driving(tot))}{stopped > 0 ? ` · stops ${fmtMin(stopped)}` : ''}</div>
         {wk != null && <div className="small muted">Last 7 days: {Math.round(wk * 100)}%</div>}

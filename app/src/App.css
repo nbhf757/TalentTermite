@@ -599,3 +599,7 @@ button.sb-row.muted { color: var(--muted); }
 .sb-site { display: flex; gap: 14px; align-items: center; padding: 12px 14px; }
 .sb-site-dial { width: 100px; height: 100px; flex: none; }
 .sb-site-text { display: grid; gap: 3px; font-size: 15px; }
+.sb-label { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.sb-label.pts { text-align: center; color: #3f6d10; margin-top: 4px; }
+.sb-label.time { color: #1d4ed8; }
+.sb-site { border-color: #c7d7f5; background: #f7faff; }
