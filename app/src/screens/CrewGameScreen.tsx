@@ -304,7 +304,7 @@ const fmtPhone = (n: string) => { const d = n.replace(/\D/g, '').slice(-10); ret
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
 const fmtClock = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}${h < 12 ? 'a' : 'p'}`; };
 
-function Ring({ pct, met }: { pct: number; met: boolean }) {
+export function Ring({ pct, met }: { pct: number; met: boolean }) {
   const r = 34, c = 2 * Math.PI * r, p = Math.min(1, pct);
   return (
     <svg className="ring" viewBox="0 0 84 84" width="84" height="84" aria-hidden="true">
@@ -363,7 +363,7 @@ function CallbacksCard({ cb, list, rules }: {
   );
 }
 
-function VisitCard({ v, d, t, open, onOpen, onSave }: {
+export function VisitCard({ v, d, t, open, onOpen, onSave }: {
   v: Visit; d: GameData; t?: TimeData | null; open: boolean; onOpen: () => void;
   onSave: (v: Visit, r: CheckResult | null, did?: string[], reason?: string, note?: string) => void;
 }) {

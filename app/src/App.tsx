@@ -32,6 +32,7 @@ import BoardScreen from './screens/BoardScreen';
 import SalesScreen from './screens/SalesScreen';
 import MarginScreen from './screens/MarginScreen';
 import CrewGameScreen from './screens/CrewGameScreen';
+import CrewLeadHome from './screens/CrewLeadHome';
 import { myCrew } from './lib/crewGame';
 import OwnersScreen from './screens/OwnersScreen';
 import MonthStrip from './components/MonthStrip';
@@ -283,7 +284,7 @@ export default function App() {
         </span>
       </header>
       <UpdateBanner />
-      <main><CrewGameScreen /></main>
+      <main><CrewLeadHome /></main>
       <FeedbackButton screen="My crew" proposalRef={null} />
     </div>
   );
@@ -340,7 +341,7 @@ export default function App() {
       {v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
       : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
-      : v === 'crew' ? <main><CrewGameScreen canPickCrew={['admin', 'manager', 'office'].includes(role)} /></main>
+      : v === 'crew' ? <main>{['admin', 'manager', 'office'].includes(role) ? <CrewGameScreen canPickCrew /> : <CrewLeadHome />}</main>
       : v === 'sales' ? <main><SalesScreen onClose={back}
           openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} /><OutsideProposals /></>} /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
