@@ -27,12 +27,21 @@ export function cleanBlockPhotos(raw: unknown): { path: string; caption: string 
     .map((p: { path: string; caption?: string }) => ({ path: p.path, caption: clean(p.caption ?? '').slice(0, 70) }));
 }
 
-/** Downloads every photo the blocks use (at most 30). Missing or unreadable photos are left out. */
+/** Rep photos (Nathan 2026-12-15): the rep's own photos of this home in the private 'rep-photos' bucket, at most 12,
+ *  each with the rep's note (up to 200 characters). Keep REP_PATH in step with app/src/lib/repPhotos.ts. */
+const REP_PATH = /^rep\/[0-9a-f-]{36}\/\d{10,16}-\d{1,6}\.jpg$/;
+export function cleanSeen(raw: unknown): { path: string; caption: string }[] {
+  return (Array.isArray(raw) ? raw : []).filter((p: { path?: string }) => REP_PATH.test(String(p?.path ?? ''))).slice(0, 12)
+    .map((p: { path: string; caption?: string }) => ({ path: p.path, caption: String(p.caption ?? '').replace(/[\x00-\x1F]/g, ' ').slice(0, 200) }));
+}
+
+/** Downloads every photo the blocks use (at most 30 past-work + 12 rep photos). Missing or unreadable photos are left out. */
 export async function loadBlockPhotos(db: Db, blocks: { kind: string; photos?: unknown }[]): Promise<Map<string, Uint8Array>> {
   const paths = [...new Set(blocks.filter(b => b.kind === 'photo').flatMap(b => cleanBlockPhotos(b.photos).map(p => p.path)))].slice(0, 30);
+  const rep = [...new Set(blocks.filter(b => b.kind === 'seen').flatMap(b => cleanSeen(b.photos).map(p => p.path)))].slice(0, 12);
   const out = new Map<string, Uint8Array>();
-  await Promise.all(paths.map(async path => {
-    try { const { data } = await db.storage.from('past-work').download(path); if (data) out.set(path, new Uint8Array(await data.arrayBuffer())); }
+  await Promise.all([...paths.map(path => ['past-work', path, path]), ...rep.map(path => ['rep-photos', path.slice(4), path])].map(async ([bucket, key, path]) => {
+    try { const { data } = await db.storage.from(bucket).download(key); if (data) out.set(path, new Uint8Array(await data.arrayBuffer())); }
     catch { /* leave it out */ }
   }));
   return out;

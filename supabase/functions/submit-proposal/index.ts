@@ -16,7 +16,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm
 import { buildBom, type Bom, type Recipe } from './bom.ts';
 import { signedEmail, viewEmail } from './notify.ts';
 import { BOX_FILL, cleanMap, cleanPlan, fitter, gridStep, labelAt, lineMid, rgbOf, textLines, wallLabels, type CrewMap } from './crewmap.ts';
-import { cleanBlockPhotos, loadBlockPhotos, withPastWork } from './pastwork.ts';
+import { cleanBlockPhotos, cleanSeen, loadBlockPhotos, withPastWork } from './pastwork.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -167,6 +167,26 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
             if (cap) page.drawText(cap, { x: x + cellW / 2 - reg.widthOfTextAtSize(cap, sz) / 2, y: y - cellH - 10, size: sz, font: reg, color: muted });
           }
           y -= cellH + 18;
+        }
+        break;
+      }
+      case 'seen': {
+        // The rep's own photos of this home (Nathan 2026-12-15): two per row, larger than past-work photos, the rep's note under each.
+        const imgs = [];
+        for (const ph of cleanSeen(b.photos).filter(q => photos.has(q.path))) {
+          try { imgs.push({ img: await pdf.embedJpg(photos.get(ph.path)!), note: ph.caption }); } catch { /* skip */ }
+        }
+        const GAP = 14, cellW = (CW - GAP) / 2, cellH = Math.round(cellW * 0.75);
+        for (let i = 0; i < imgs.length; i += 2) {
+          const row = imgs.slice(i, i + 2).map(it => ({ ...it, lines: wrap(it.note, reg, 9.5, cellW).filter(Boolean).slice(0, 5) }));
+          const tall = cellH + 8 + Math.max(...row.map(r => r.lines.length)) * 12 + 10;
+          ensure(tall); y -= 6;
+          for (const [j, it] of row.entries()) {
+            const sc = Math.min(cellW / it.img.width, cellH / it.img.height), w = it.img.width * sc, h = it.img.height * sc, x = M + j * (cellW + GAP);
+            page.drawImage(it.img, { x, y: y - cellH, width: w, height: h }); // left and bottom: the note starts under the photo
+            it.lines.forEach((l, k) => page.drawText(clean(l), { x, y: y - cellH - 14 - k * 12, size: 9.5, font: reg, color: ink }));
+          }
+          y -= tall - 6;
         }
         break;
       }

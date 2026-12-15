@@ -46,6 +46,7 @@ function Block({ b, pick }: { b: DocBlock; pick?: Pick }) {
     case 'row': return <div className="row-between" style={{ fontWeight: b.bold ? 700 : 400 }}><span>{b.text}</span><span>{b.right}</span></div>;
     case 'plan': return <>{b.text && <p className="small muted">{b.text}</p>}<PlanPreview map={b.map} /></>;
     case 'photo': return null; // private photos: they are in the attached PDF
+    case 'seen': return <><ul>{b.photos.filter(p => p.caption).map(p => <li key={p.path}>{p.caption}</li>)}</ul><p className="small muted">The photos are in the attached PDF.</p></>;
     case 'qr': return <figure className="qr"><img src={`data:image/png;base64,${b.png}`} alt={b.text} width={130} height={130} /><figcaption className="small">{b.text}</figcaption></figure>;
   }
 }
