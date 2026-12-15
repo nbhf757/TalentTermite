@@ -2,9 +2,9 @@
 // Labels must match app/src/lib/pest.ts FINDINGS.
 export const FINDING_LABELS: Record<string, string> = {
   standing_water: 'Standing water', wet_soil: 'Wet or muddy soil', barrier_torn: 'Vapor barrier torn, missing or wet',
-  mold: 'Mold or fungus on wood', wood_rot: 'Rotted, sagging or damaged wood', insulation_down: 'Insulation falling down or wet',
+  mold: 'Fungus on wood', wood_rot: 'Rotted, sagging or damaged wood', insulation_down: 'Insulation falling down or wet',
   dehu_off: 'Dehumidifier off or not draining', musty: 'Musty smell / high humidity', termites: 'Termite signs (tubes, damage)',
-  attic_insulation: 'Attic insulation thin or matted', attic_moisture: 'Attic moisture, mold or roof leak stains',
+  attic_insulation: 'Attic insulation thin or matted', attic_moisture: 'Attic moisture, fungus or roof leak stains',
   attic_pests: 'Rodent or wildlife signs in attic', yard_water: 'Water pooling at the foundation', gutters: 'Gutters or downspouts dumping at the house',
   wood_outside: 'Rotted trim, siding or deck', other: 'Other',
 };

@@ -42,7 +42,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
         <strong>Which home?</strong>
         <span />
       </div>
-      <p className="small muted">Tap the home where you saw it. Pop the crawl door or attic hatch and look: wet, moldy, rotten, sagging?</p>
+      <p className="small muted">Tap the home where you saw it. Pop the crawl door or attic hatch and look: wet, fungus, rotten, sagging?</p>
       <section className="card">
         {data.stops.length === 0 && <p className="small muted">No jobs on your route today.</p>}
         {data.stops.map(s => (
@@ -77,7 +77,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
       {/* Nathan 2026-12-15: the game is the first thing a tech sees */}
       <PestBoard part="top" today={data.day} preview={previewBoard} asTech={asTech ? data.tech : undefined} />
 
-      <p className="small muted" style={{ marginTop: 8 }}>At each home, pop the crawl door or attic hatch and look. Wet, moldy, rotten, sagging? Tap that home below, snap it, send it.</p>
+      <p className="small muted" style={{ marginTop: 8 }}>At each home, pop the crawl door or attic hatch and look. Wet, fungus, rotten, sagging? Tap that home below, snap it, send it.</p>
 
       {data.earned && (
         <section className="card pest-earned">
