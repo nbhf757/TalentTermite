@@ -1,7 +1,7 @@
 // PDF layouts for the NPMA-33 WDI report (Nathan cleared reproducing it, 2026-12-03), the Moisture Inspection Report,
 // and the pre-listing report. Laid out to match the forms Talent fills in through FieldRoutes today.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
-import { cleanBlockPhotos } from './extras.ts';
+import { cleanBlockPhotos, cleanSeen } from './extras.ts';
 import { cleanPlan, drawPlan, legendLines } from './plan.ts';
 
 export const COMPANY = {
@@ -304,7 +304,7 @@ export async function renderMoisture(m: Moisture, f: FormInfo): Promise<Uint8Arr
 }
 
 // ---------- pre-listing report (blocks built by the app, laid out like the proposal) ----------
-export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'alert' | 'li' | 'row' | 'photo' | 'plan'; text: string; right?: string; bold?: boolean; photos?: unknown; map?: unknown };
+export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'alert' | 'li' | 'row' | 'photo' | 'seen' | 'plan'; text: string; right?: string; bold?: boolean; photos?: unknown; map?: unknown };
 /** title: PDF title and footer (default the pre-listing report; the buyer-side drawing uses its own). */
 export type ReportDoc = { brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string; title?: string };
 
@@ -383,6 +383,26 @@ export async function renderReport(doc: ReportDoc, number: number, revised?: str
         y -= h + 8;
         for (const l of legendLines(map, false)) p(l.text, 9, l.bold ? bold : reg, ink2, 4, 0);
         y -= 4; break;
+      }
+      case 'seen': {
+        // The rep's own photos of this home (Nathan 2026-12-15): two per row, larger than past-work photos, the rep's note under each.
+        const imgs = [];
+        for (const ph of cleanSeen(b.photos).filter(q => photos.has(q.path))) {
+          try { imgs.push({ img: await pdf.embedJpg(photos.get(ph.path)!), note: ph.caption }); } catch { /* skip */ }
+        }
+        const GAP = 14, cellW = (CW - GAP) / 2, cellH = Math.round(cellW * 0.75);
+        for (let i = 0; i < imgs.length; i += 2) {
+          const row = imgs.slice(i, i + 2).map(it => ({ ...it, lines: wrap(it.note, reg, 9.5, cellW).filter(Boolean).slice(0, 5) }));
+          const tall = cellH + 8 + Math.max(...row.map(r => r.lines.length)) * 12 + 10;
+          ensure(tall); y -= 6;
+          for (const [j, it] of row.entries()) {
+            const sc = Math.min(cellW / it.img.width, cellH / it.img.height), w = it.img.width * sc, h = it.img.height * sc, x = M + j * (cellW + GAP);
+            page.drawImage(it.img, { x, y: y - cellH, width: w, height: h }); // left and bottom: the note starts under the photo
+            it.lines.forEach((l, k) => page.drawText(clean(l), { x, y: y - cellH - 14 - k * 12, size: 9.5, font: reg, color: ink2 }));
+          }
+          y -= tall - 6;
+        }
+        break;
       }
       case 'photo': {
         // Past-work photos the inspector picked for this item (Nathan 2026-12-11), two per row, caption under each.

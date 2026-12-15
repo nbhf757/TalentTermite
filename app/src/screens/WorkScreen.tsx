@@ -7,6 +7,8 @@ import {
 import type { Suggestion } from '../lib/suggestions';
 import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, TOP_DOWN_SUBFLOOR, VARIANTS } from '../lib/variants';
 import ProposalExtras from '../components/ProposalExtras';
+import RepPhotos from '../components/RepPhotos';
+import type { RepPhoto } from '../lib/repPhotos';
 import type { Photo } from '../lib/pastWork';
 import { buildPackages, defaultPackaging, PACKAGE_DEFS, type PackageKey, type Packaging } from '../lib/packages';
 
@@ -19,6 +21,7 @@ export type Work = {
   pastWorkPicks?: Record<string, string[]>; // past-work photos the rep picked, by line key (none by default; Nathan 2026-12-10)
   /** Real estate repairs: real estate prices, due at closing, no down payment (Nathan 2026-12-15). */
   closing?: boolean;
+  repPhotos?: RepPhoto[]; // rep's own photos of this home with a note, on the customer's copy (Nathan 2026-12-15)
 };
 export const emptyWork = (): Work => ({ lines: [], discountPct: 0, approver: '', down: {}, packaging: defaultPackaging() });
 
@@ -267,6 +270,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
       <ProposalExtras items={lines.map(l => ({ key: l.key, name: l.item.name }))} photos={photos}
         education={work.education} onEducation={ids => set({ education: ids })}
         picks={work.pastWorkPicks} onPicks={p => set({ pastWorkPicks: p })} what={extrasFor} />
+      <RepPhotos list={work.repPhotos ?? []} onChange={l => set({ repPhotos: l })} what={extrasFor} />
     </div>
   );
 }

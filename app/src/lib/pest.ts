@@ -15,14 +15,14 @@ export const FINDINGS: Finding[] = [
   { key: 'standing_water', label: 'Standing water', spot: 'crawl' },
   { key: 'wet_soil', label: 'Wet or muddy soil', spot: 'crawl' },
   { key: 'barrier_torn', label: 'Vapor barrier torn, missing or wet', spot: 'crawl' },
-  { key: 'mold', label: 'Mold or fungus on wood', spot: 'crawl' },
+  { key: 'mold', label: 'Fungus on wood', spot: 'crawl' },
   { key: 'wood_rot', label: 'Rotted, sagging or damaged wood', spot: 'crawl' },
   { key: 'insulation_down', label: 'Insulation falling down or wet', spot: 'crawl' },
   { key: 'dehu_off', label: 'Dehumidifier off or not draining', spot: 'crawl' },
   { key: 'musty', label: 'Musty smell / high humidity', spot: 'crawl' },
   { key: 'termites', label: 'Termite signs (tubes, damage)', spot: 'crawl' },
   { key: 'attic_insulation', label: 'Attic insulation thin or matted', spot: 'attic' },
-  { key: 'attic_moisture', label: 'Attic moisture, mold or roof leak stains', spot: 'attic' },
+  { key: 'attic_moisture', label: 'Attic moisture, fungus or roof leak stains', spot: 'attic' },
   { key: 'attic_pests', label: 'Rodent or wildlife signs in attic', spot: 'attic' },
   { key: 'yard_water', label: 'Water pooling at the foundation', spot: 'outside' },
   { key: 'gutters', label: 'Gutters or downspouts dumping at the house', spot: 'outside' },
@@ -155,7 +155,18 @@ export async function loadToday(tech?: string): Promise<Today> {
 }
 
 /** asTech: office or the lead sees the board exactly as that tech does ("View as tech"). */
-export async function loadBoard(from: string, to: string, asTech?: string): Promise<Board> {
+/** The tech page shows the board in two places (game on top, More stats at the bottom); share one request. */
+const boardInFlight = new Map<string, { at: number; p: Promise<Board> }>();
+export function loadBoard(from: string, to: string, asTech?: string): Promise<Board> {
+  const key = `${from}|${to}|${asTech ?? ''}`;
+  const hit = boardInFlight.get(key);
+  if (hit && Date.now() - hit.at < 30_000) return hit.p;
+  const p = fetchBoard(from, to, asTech);
+  boardInFlight.set(key, { at: Date.now(), p });
+  p.catch(() => boardInFlight.delete(key));
+  return p;
+}
+async function fetchBoard(from: string, to: string, asTech?: string): Promise<Board> {
   const { data, error } = asTech
     ? await sb().rpc('pest_scoreboard_as', { p_from: from, p_to: to, p_as: asTech })
     : await sb().rpc('pest_scoreboard', { p_from: from, p_to: to });

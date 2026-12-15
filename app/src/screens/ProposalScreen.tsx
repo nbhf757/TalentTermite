@@ -17,6 +17,7 @@ import { LOGOS } from '../lib/logos';
 import { usePortalUrl } from '../lib/portal';
 import { itemOptions, type Photo } from '../lib/pastWork';
 import { ItemPhotoPick, PastWorkPick } from '../components/PastWork';
+import { HEADING, useRepPhotoUrl, type RepPhoto } from '../lib/repPhotos';
 
 export type { PaymentMethod };
 export type SaveState =
@@ -84,6 +85,10 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
         {comments.trim() && (<>
           <h3>Inspector's Notes</h3>
           <p style={{ whiteSpace: 'pre-wrap' }}>{comments.trim()}</p>
+        </>)}
+        {(work.repPhotos ?? []).length > 0 && (<>
+          <h3>{HEADING.proposal}</h3>
+          <div className="seen-grid">{(work.repPhotos ?? []).map(p => <SeenPhoto key={p.id} p={p} />)}</div>
         </>)}
         {totals.perimeterLf > 0 && <p className="muted small">Measured: {totals.exteriorLf} lf exterior perimeter, {totals.perimeterLf} lf foundation wall, {totals.interiorSf} sq ft crawlspace{totals.atticSf ? `, ${totals.atticSf} sq ft attic` : ''}.</p>}
       </section>
@@ -256,4 +261,10 @@ function UnsignedSave({ state, disabled, onSave, emailBlock, email }: { state: S
       {state?.status === 'error' && <p className="small warn">Not saved: {state.note}</p>}
     </div>
   );
+}
+
+/** One of the rep's photos as the customer sees it (Nathan 2026-12-15). */
+function SeenPhoto({ p }: { p: RepPhoto }) {
+  const url = useRepPhotoUrl(p);
+  return <figure>{url ? <img src={url} alt={p.note} /> : <div className="seen-ph" />}{p.note.trim() && <figcaption>{p.note.trim()}</figcaption>}</figure>;
 }

@@ -11,6 +11,7 @@ import { BUCKET_LABEL, REPORT_TEXT, bucketLines, fee, lineLabel, linePrice, orde
 import { supabase } from './supabase';
 import { pickedForItem, type Photo } from './pastWork';
 import type { CrewMap } from './crewMarks';
+import { HEADING, repPhotoBlocks } from './repPhotos';
 
 export type WdiInput = { wdi: Wdi; customer: Customer; answers: Answers; comments: string; book: PriceBook; totals: Totals; work: Work; inspector: string;
   photos?: Photo[];
@@ -98,6 +99,7 @@ export function buildListingReport(i: WdiInput, now = new Date(), priced = price
 
   if (i.plan) { b.push({ kind: 'h', text: 'Inspection Drawing' }); b.push({ kind: 'plan', text: i.plan.marks.length ? 'Marks show what we found and where.' : '', map: i.plan }); }
 
+  b.push(...repPhotoBlocks(i.work.repPhotos, HEADING.report)); // the inspector's own photos with notes (Nathan 2026-12-15)
   if (i.comments.trim()) { b.push({ kind: 'h', text: "Inspector's Notes" }); b.push({ kind: 'p', text: i.comments.trim() }); }
   if (byBucket.must.length || homePriced.length) b.push({ kind: 'small', text: REPORT_TEXT.prices });
   b.push({ kind: 'h', text: 'Please Note' });
