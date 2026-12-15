@@ -1,6 +1,6 @@
 -- Google review shout-outs + an attributable review link (Nathan 2026-12-15: "search google reviews and see if anyone
 -- in their crew is shouted out" / "quickly send a customer a review link that's attributable"; then "a similar review
--- or shout out for the pest technicians"). HELD with PR 67 until Nathan ships everything at once.
+-- or shout out for the pest technicians"). APPLIED live Dec 15 4:30 PM ET (Nathan: "credit the team for reviews found in windsor"); app UI held with PR 67.
 --
 -- Reviews come from Google Business Profile (both locations) through Windsor.ai, nightly (edge fn review-sync).
 -- Google review links can't carry a tag, so a review is credited, in this order:
