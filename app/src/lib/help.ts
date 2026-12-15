@@ -38,7 +38,7 @@ export const HELP: HelpSection[] = [
   ]},
   { title: 'Open proposals', roles: STAFF, topics: [
     { title: 'What is listed', text: 'Proposals saved but not signed yet, oldest first. Reps see their own; managers and the office see everyone\'s. Ones open more than 30 days are marked.' },
-    { title: 'Open to sign and Mark lost', text: 'Open to sign loads the proposal on your device so the customer can sign it. Mark lost takes it off the list with a reason.' },
+    { title: 'Open to sign and Mark lost', text: 'Open to sign loads the proposal on your device so the customer can sign it. Mark lost takes it off the list with a reason. Void is for tests and proposals you are redoing: it comes off the list and out of the numbers, and the customer\'s signing link stops working.' },
   ]},
   { title: 'WDI inspections', roles: STAFF, topics: [
     { title: 'Doing a WDI', text: 'On the Customer step, turn on WDI inspection and pick pre-listing or buyer side. Fill in the NPMA-33 and Moisture steps, then Report. Sending puts an email draft in office@ for a CSR to send and adds the PDFs to FieldRoutes.' },
@@ -61,6 +61,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-14-void', date: 'Dec 14, 2026', title: 'Void a proposal', roles: STAFF,
+    text: 'Open proposals now have a Void button for tests and proposals you are redoing. A voided proposal comes off the list and out of the numbers, and its signing link stops working.' },
   { id: '2026-12-14-tabs2', date: 'Dec 14, 2026', title: 'Materials on the Board', roles: ['admin', 'manager', 'office'],
     text: 'New Board > Materials: what scheduled jobs need, by day or added up for the week, with a crew filter. Tapping a job on the Calendar or Pipeline now shows its materials too. Work FieldRoutes has no size for is listed under Measure first.' },
   { id: '2026-12-14-tabs1', date: 'Dec 14, 2026', title: 'Fewer tabs', roles: ['admin', 'manager', 'office'],

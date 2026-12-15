@@ -555,3 +555,7 @@ input.note.needs { border-color: #e67e22; }
 .plan-wrap .plan-fit { position: absolute; top: 8px; right: 8px; padding: 4px 10px; font-size: 13px; }
 .footprint.zoomable { touch-action: none; user-select: none; -webkit-user-select: none; }
 .fp-name.name-tap { cursor: pointer; text-decoration: underline dotted; }
+
+/* Void a proposal (2026-12-14) */
+.void-btn { color: #b91c1c; border-color: #fca5a5; }
+button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
