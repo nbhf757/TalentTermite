@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type MouseEvent, type MutableRefObject, ty
 import { fitBox, placedVertices, type Point, type Section } from '../lib/footprint';
 import { gridStep, kindInfo, labelAt, lineMid, numberedMarks, snapPoint, textExtent, textLines, TEXT_FT, wallLabels, type MarkKind } from '../lib/crewMarks';
 import { corners } from '../lib/shapeEdit';
+import { isPanWheel } from './DragDraw';
 
 type Grab = { type: 'mark'; id: string; idx: number } | { type: 'corner'; idx: number } | { type: 'resize'; id: string };
 
@@ -178,7 +179,10 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   const wheel = useRef<(e: WheelEvent) => void>(() => {});
   wheel.current = e => {
     const f = toPt(e), fpp = ftPerPx(); if (!f || !fpp) return;
-    e.preventDefault(); setZoomBox(zoomBy(box, f, e.deltaY < 0 ? 1 / 1.15 : 1.15, fpp));
+    e.preventDefault();
+    // touchpad two-finger slide moves the drawing; a mouse wheel or pinch zooms (John 2026-12-15)
+    if (isPanWheel(e)) setZoomBox({ ...box, x: box.x + e.deltaX * fpp, y: box.y + e.deltaY * fpp });
+    else setZoomBox(zoomBy(box, f, Math.pow(1.15, Math.max(-3, Math.min(3, e.deltaY / (e.ctrlKey ? 10 : 100)))), fpp));
   };
   useEffect(() => {
     const el = ref.current; if (!el) return;
@@ -200,7 +204,15 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
     setGrab(g);
   };
   // Two fingers zoom and slide the drawing (Nathan 2026-12-14); they never place or move anything.
+  const [moveMode, setMoveMode] = useState(false);
+  const sliding = useRef<{ x: number; y: number; b0: Box; fpp: number } | null>(null);
   const fingerDown = (e: PointerEvent<SVGSVGElement>) => {
+    // Move mode, or the right / middle mouse button: slide the drawing (John 2026-12-15)
+    if ((moveMode && fingers.current.size === 0) || e.button === 1 || e.button === 2) {
+      e.stopPropagation(); try { ref.current?.setPointerCapture?.(e.pointerId); } catch { /* not an active pointer */ }
+      sliding.current = { x: e.clientX, y: e.clientY, b0: box, fpp: ftPerPx() }; justDragged.current = true;
+      return;
+    }
     fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (fingers.current.size < 2) return;
     e.stopPropagation(); try { ref.current?.setPointerCapture?.(e.pointerId); } catch { /* not an active pointer */ }
@@ -221,6 +233,8 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
     frozen.current = box; ref.current?.setPointerCapture?.(e.pointerId); setBox1({ a, b: a, line: placing === 'line' });
   };
   const move = (e: PointerEvent<SVGSVGElement>) => {
+    const sl = sliding.current;
+    if (sl) { setZoomBox({ ...sl.b0, x: sl.b0.x - (e.clientX - sl.x) * sl.fpp, y: sl.b0.y - (e.clientY - sl.y) * sl.fpp }); return; }
     if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const pz = pinch.current;
     if (pz && fingers.current.size >= 2) {
@@ -237,6 +251,7 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
     if (grab.type === 'mark') onMove?.(grab.id, grab.idx, p); else if (grab.type === 'resize') onResize?.(grab.id, p); else onCorner?.(grab.idx, p);
   };
   const end = (e: PointerEvent<SVGSVGElement>) => {
+    if (sliding.current) { sliding.current = null; justDragged.current = true; return; }
     fingerUp(e);
     if (pinched.current) return;
     if (rub.current) {
@@ -272,7 +287,7 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   return (
     <div className="plan-wrap">
     <svg ref={ref} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className={`footprint zoomable${mode !== 'view' ? ' marking' : ''}`} role="img" aria-label="Foundation drawing"
-      onClick={click} onPointerDownCapture={fingerDown} onPointerDown={boxDown} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
+      onClick={click} onContextMenu={e => e.preventDefault()} onPointerDownCapture={fingerDown} onPointerDown={boxDown} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
       <defs>
         <pattern id="hatch" width={sw * 6} height={sw * 6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1="0" y1="0" x2="0" y2={sw * 6} stroke="#9ca3af" strokeWidth={sw} />
@@ -382,7 +397,10 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
           className="mark-handle" onPointerDown={start({ type: 'corner', idx: i })} />
       ))}
     </svg>
-    {zoomBox && !grab && !box1 && <button className="plan-fit" onClick={() => setZoomBox(null)}>Fit drawing</button>}
+    <div className="plan-tools">
+      <button className={moveMode ? 'active' : undefined} onClick={() => setMoveMode(m => !m)} title="Drag to slide the drawing">✋ Move</button>
+      {zoomBox && !grab && !box1 && <button onClick={() => setZoomBox(null)}>Fit drawing</button>}
+    </div>
     </div>
   );
 }

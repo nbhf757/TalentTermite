@@ -39,3 +39,13 @@ describe('ending on a corner or wall', () => {
     expect(snapEnd({ x: 60, y: 60 }, { lengthFt: 5, dirDeg: 0 }, 'square', [house], 2)).toEqual({ wall: { lengthFt: 5, dirDeg: 0 }, at: null });
   });
 });
+
+import { isPanWheel } from './DragDraw';
+describe('computer wheel (John 2026-12-15)', () => {
+  it('touchpad slides move, mouse wheel and pinch zoom', () => {
+    expect(isPanWheel({ ctrlKey: false, deltaMode: 0, deltaX: 3, deltaY: 12 })).toBe(true);
+    expect(isPanWheel({ ctrlKey: false, deltaMode: 0, deltaX: 0, deltaY: 100 })).toBe(false);
+    expect(isPanWheel({ ctrlKey: true, deltaMode: 0, deltaX: 0, deltaY: 4 })).toBe(false);
+    expect(isPanWheel({ ctrlKey: false, deltaMode: 1, deltaX: 0, deltaY: 3 })).toBe(false);
+  });
+});

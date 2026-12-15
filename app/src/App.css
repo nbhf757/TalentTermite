@@ -141,7 +141,7 @@ button.wide { width: 100%; padding: 12px; }
 .price-row textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .save-bar { position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 10px 0; display: flex; gap: 10px; align-items: center; justify-content: flex-end; }
 .dragdraw { margin-bottom: 8px; }
-.dd-canvas { width: 100%; aspect-ratio: 340 / 300; background: #fff; border: 1px solid var(--line); border-radius: 10px; touch-action: none; user-select: none; }
+.dd-canvas { width: 100%; height: min(62vh, 88vw); display: block; background: #fff; border: 1px solid var(--line); border-radius: 10px; touch-action: none; user-select: none; }
 .dd-grid { stroke: #e5e7eb; stroke-width: 0.15; }
 .fp-grid line { stroke: #e8ebef; }
 .fp-scale { stroke: #6b7280; fill: #6b7280; }
@@ -552,7 +552,10 @@ input.note.needs { border-color: #e67e22; }
 .dd-branch { fill: #16a34a; }
 .angle-chips { margin: 0; }
 .plan-wrap { position: relative; }
-.plan-wrap .plan-fit { position: absolute; top: 8px; right: 8px; padding: 4px 10px; font-size: 13px; }
+.plan-wrap .plan-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+.plan-wrap .plan-tools button { padding: 4px 10px; font-size: 13px; }
+.plan-wrap .plan-tools button.active, .dd-canvas.moving { cursor: grab; }
+.plan-wrap .plan-tools button.active { background: #e0f2fe; border-color: #0284c7; }
 .footprint.zoomable { touch-action: none; user-select: none; -webkit-user-select: none; }
 .fp-name.name-tap { cursor: pointer; text-decoration: underline dotted; }
 
