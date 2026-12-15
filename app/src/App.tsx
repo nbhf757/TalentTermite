@@ -27,6 +27,7 @@ import { MoistureScreen, NpmaScreen, WdiSetup } from './screens/WdiForms';
 import WdiReportScreen from './screens/WdiReportScreen';
 import FeedbackButton from './components/FeedbackButton';
 import { usePastWork } from './lib/pastWork';
+import { ensureUploaded } from './lib/repPhotos';
 import ScheduleScreen from './screens/ScheduleScreen';
 import BoardScreen from './screens/BoardScreen';
 import SalesScreen from './screens/SalesScreen';
@@ -155,7 +156,8 @@ export default function App() {
     const id = cloud?.id ?? crypto.randomUUID(), at = snap;
     setCloud({ id, status: 'saving', at: cloud?.at, snap: cloud?.snap });
     try {
-      await saveProposalDraft(id, customer, shownStep, { step: shownStep, sections, answers, comments, work, brand, customer });
+      const w = await withRepPhotos().catch(() => work); // photos that can't upload yet stay on this iPad
+      await saveProposalDraft(id, customer, shownStep, { step: shownStep, sections, answers, comments, work: w, brand, customer });
       setCloud({ id, status: 'saved', at: new Date().toISOString(), snap: at });
     } catch (e) {
       setCloud({ id, status: 'error', note: navigator.onLine ? (e as Error).message : 'No signal. It is still on this device; try again when you have signal.' });
@@ -211,6 +213,15 @@ export default function App() {
   const sum = useMemo(() => totals(sections), [sections]);
   const suggestions = useMemo(() => suggest(answers), [answers]);
 
+  // The rep's photos for the customer upload before anything is sent; the paths are saved with the work.
+  const workRef = useRef(work); workRef.current = work;
+  const withRepPhotos = useCallback(async () => {
+    const w = workRef.current, up = await ensureUploaded(w.repPhotos);
+    if (up === w.repPhotos) return w;
+    const next = { ...w, repPhotos: up };
+    setWork(next); return next;
+  }, []);
+
   // Send a signed proposal to the office; retried on sign-in, coming back online, and "Try now".
   const photos = usePastWork(); // past-work photos synced from SharePoint (Nathan 2026-12-10)
   const sending = useRef(false);
@@ -220,6 +231,7 @@ export default function App() {
     sending.current = true;
     setSignoff({ ...so, save: { status: 'sending' } });
     try {
+      const work = await withRepPhotos(); // the rep's photos upload first, or this waits for signal (Nathan 2026-12-15)
       const payload = buildSubmission({
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
         clientRef: so.clientRef, sections, answers, customerSig: so.customerSig, repSig: so.repSig, signedAt: so.signedAt, customerPrintName: so.customerPrintName, photos,
@@ -236,6 +248,7 @@ export default function App() {
     const so = { ...signoff, clientRef: signoff.clientRef ?? crypto.randomUUID() };
     setSignoff({ ...so, unsigned: { status: 'sending', email: emailToSign } });
     try {
+      const work = await withRepPhotos();
       const r = await submitProposal({ ...buildSubmission({
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
         clientRef: so.clientRef, sections, answers, customerSig: null, repSig: null, signedAt: null, photos,
@@ -252,6 +265,7 @@ export default function App() {
     const w = { ...wdi, clientRef: wdi.clientRef ?? crypto.randomUUID() };
     setWdi({ ...w, send: { status: 'sending' } });
     try {
+      const work = await withRepPhotos();
       const payload = buildWdiSubmission({ wdi: w, customer, answers, comments, book, totals: sum, work, photos, inspector: w.revise?.inspector ?? fullName });
       const r = await submitWdi({ ...payload, app_draft: { ...payload.app_draft, sections } });
       setWdi({ ...w, send: { status: 'sent', number: r.number, at: new Date().toISOString(), emailedTo: r.draft_to ?? [], frDocs: r.fr_docs,
@@ -259,7 +273,7 @@ export default function App() {
     } catch (e) {
       setWdi({ ...w, send: { status: 'error', note: (e as Error).message } });
     }
-  }, [wdi, customer, answers, comments, book, sum, work, fullName, sections]);
+  }, [wdi, customer, answers, comments, book, sum, fullName, sections, photos, withRepPhotos]);
 
   const waiting = !!signoff.signedAt && signoff.save?.status !== 'saved' && signoff.save?.status !== 'sending';
   useEffect(() => { if (waiting && session) trySend(); }, [waiting, session]); // eslint-disable-line react-hooks/exhaustive-deps
