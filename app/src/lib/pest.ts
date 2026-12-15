@@ -59,6 +59,8 @@ export const money = (n?: number | null) => `$${Math.round(Number(n ?? 0)).toLoc
 export type Row = {
   tech: string; me?: boolean; of: number;
   rank_per_hour: number; rank_stops: number; rank_followups: number; rank_leads: number;
+  /** Time on site accuracy (visible for every tech): GPS minutes vs FieldRoutes allotted, % of GPS-scored visits on target */
+  time_pct?: number | null; time_scored?: number | null; time_on?: number | null; time_rushed?: number | null; rank_time?: number;
   // Only on your own row, or every row for the lead and the office:
   routed?: number; done?: number; days?: number; stops_per_day?: number; followups?: number; followup_pct?: number;
   sen_routed?: number; sen_done?: number; leads?: number; leads_sold?: number; hours?: number; gps_days?: number;
@@ -69,7 +71,18 @@ export type Row = {
   /** 20% of what their leads sold for in the range; shown for every tech (leaderboard) */
   sales_credit?: number;
 };
-export type Board = { from: string; to: string; today: string; full: boolean; dollars: boolean; me: string | null; rows: Row[] };
+/** Tolerance (%) in force today, the next tightening step, the goal (% of visits on target) and the rushed line (% of allotted). */
+export type TimeRule = { tol: number; next_tol?: number | null; next_from?: string | null; goal: number; rushed_pct: number };
+export type Board = { from: string; to: string; today: string; full: boolean; dollars: boolean; me: string | null; rows: Row[]; time_rule?: TimeRule };
+
+/** "Within 50% of the FieldRoutes time (35% from Jan 15). Goal: 80% of visits." */
+export function timeRuleText(r?: TimeRule) {
+  if (!r) return '';
+  const next = r.next_tol && r.next_from
+    ? ` (${r.next_tol}% from ${new Date(`${r.next_from}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })})`
+    : '';
+  return `On target = GPS time on site within ${r.tol}% of the time FieldRoutes allots${next}. Goal: ${r.goal}% of visits. Rushed = under ${r.rushed_pct}% of the allotted time.`;
+}
 
 export type Lead = {
   id: string; created_at: string; tech_name: string | null; customer_name: string | null; address: string | null;

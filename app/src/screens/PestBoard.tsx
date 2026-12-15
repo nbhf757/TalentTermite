@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { boardRange, loadBoard, rankText, type Board, type Row } from '../lib/pest';
+import { boardRange, loadBoard, rankText, timeRuleText, type Board, type Row } from '../lib/pest';
 
 const $ = (v?: number) => (v == null ? '–' : v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }));
 const n = (v?: number) => (v == null ? '–' : String(v));
@@ -44,6 +44,8 @@ function MyStanding({ b }: { b: Board }) {
     { label: 'Stops per day', value: n(me.stops_per_day), rank: me.rank_stops, sub: `${n(me.done)} done` },
     { label: 'Follow-ups', value: `${n(me.followups)}`, rank: me.rank_followups, sub: me.followup_pct != null ? `${me.followup_pct}% of your stops (fewer is better)` : undefined },
     { label: 'Leads sent', value: n(me.leads), rank: me.rank_leads, sub: me.leads_sold ? `${me.leads_sold} sold` : undefined },
+    ...(me.time_pct != null && me.rank_time ? [{ label: 'Time on site accuracy', value: `${me.time_pct}%`, rank: me.rank_time,
+      sub: `${n(me.time_on ?? undefined)} of ${n(me.time_scored ?? undefined)} visits on target${me.time_rushed ? `, ${me.time_rushed} rushed` : ''}` }] : []),
   ];
   return (
     <>
@@ -59,6 +61,7 @@ function MyStanding({ b }: { b: Board }) {
       </div>
       {me.sen_routed ? <p className="small">Sentricon checks: {me.sen_done} of {me.sen_routed} done.</p> : null}
       <Standings rows={b.rows} />
+      <TimeBoard b={b} />
       <LeadBoard rows={b.rows} />
       <CreditBoard rows={b.rows} />
     </>
@@ -104,13 +107,33 @@ function CreditBoard({ rows }: { rows: Row[] }) {
   );
 }
 
+/** Time on site accuracy scorecard, every tech's score (Nathan 2026-12-15: all techs see each other's scores). */
+function TimeBoard({ b }: { b: Board }) {
+  const rows = b.rows.filter(r => r.time_pct != null);
+  if (!rows.length) return null;
+  const order = [...rows].sort((a, c) => (c.time_pct ?? 0) - (a.time_pct ?? 0) || a.tech.localeCompare(c.tech));
+  const goal = b.time_rule?.goal ?? 80;
+  return (
+    <div className="pest-standings">
+      <div className="small muted">Time on site accuracy (goal {goal}%)</div>
+      <ol>{order.map(r => (
+        <li key={r.tech} className={r.me ? 'me' : ''}>
+          {r.tech}{r.me ? ' (you)' : ''}: {r.time_pct}%{(r.time_pct ?? 0) >= goal ? ' ✓' : ''}
+          <span className="muted">{r.time_rushed ? ` · ${r.time_rushed} rushed` : ''}</span>
+        </li>
+      ))}</ol>
+      <div className="small muted">{timeRuleText(b.time_rule)}</div>
+    </div>
+  );
+}
+
 function FullTable({ b }: { b: Board }) {
   const total = b.rows.reduce((a, r) => ({ rev: a.rev + (r.revenue ?? 0), done: a.done + (r.done ?? 0), leads: a.leads + (r.leads ?? 0) }), { rev: 0, done: 0, leads: 0 });
   return (
     <div style={{ overflowX: 'auto' }}>
       <table className="results pest-table">
         <thead><tr>
-          <th>Tech</th>{b.dollars && <th>$/hr</th>}<th>Stops/day</th><th>Done</th><th>Follow-ups</th><th>Sentricon</th><th>Leads (sold)</th><th>Sales credit</th><th>Referral pay</th>{b.dollars && <th>Revenue</th>}<th>Hours</th>
+          <th>Tech</th>{b.dollars && <th>$/hr</th>}<th>Stops/day</th><th>Done</th><th>Follow-ups</th><th>Time on target</th><th>Rushed</th><th>Sentricon</th><th>Leads (sold)</th><th>Sales credit</th><th>Referral pay</th>{b.dollars && <th>Revenue</th>}<th>Hours</th>
         </tr></thead>
         <tbody>
           {b.rows.map(r => (
@@ -120,6 +143,8 @@ function FullTable({ b }: { b: Board }) {
               <td>{n(r.stops_per_day)}</td>
               <td>{n(r.done)}{r.routed && r.routed > (r.done ?? 0) ? <span className="muted"> / {r.routed}</span> : null}</td>
               <td>{n(r.followups)}{r.followup_pct != null ? <span className="muted"> ({r.followup_pct}%)</span> : null}</td>
+              <td>{r.time_pct != null ? `${r.time_pct}% (${r.time_on}/${r.time_scored})` : '–'}</td>
+              <td>{r.time_rushed ?? '–'}</td>
               <td>{r.sen_routed ? `${r.sen_done}/${r.sen_routed}` : '–'}</td>
               <td>{n(r.leads)}{r.leads_sold ? ` (${r.leads_sold})` : ''}</td>
               <td>{$(r.sales_credit ?? 0)}</td>
@@ -129,8 +154,9 @@ function FullTable({ b }: { b: Board }) {
             </tr>
           ))}
         </tbody>
-        <tfoot><tr><td><strong>Team</strong></td>{b.dollars && <td />}<td /><td>{total.done}</td><td /><td /><td>{total.leads}</td>{b.dollars && <td>{$(total.rev)}</td>}<td /></tr></tfoot>
+        <tfoot><tr><td><strong>Team</strong></td>{b.dollars && <td />}<td /><td>{total.done}</td><td /><td /><td /><td /><td>{total.leads}</td><td /><td />{b.dollars && <td>{$(total.rev)}</td>}<td /></tr></tfoot>
       </table>
+      <p className="small muted">{timeRuleText(b.time_rule)}</p>
     </div>
   );
 }
