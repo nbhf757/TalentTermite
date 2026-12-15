@@ -18,7 +18,7 @@ const short = (v: Visit) => (v.customer ?? '').replace(/^\d{5} /, ''); // FieldR
  * Tapping a job opens its card (layout A, Nathan 2026-12-15): address to navigate, the job's items, the clock, and an
  * optional Done.
  */
-export default function CrewScoreboard({ onFull, preview, previewTime, previewPhotos }: { onFull: () => void; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData }) {
+export default function CrewScoreboard({ onFull, crew, preview, previewTime, previewPhotos }: { onFull: () => void; crew?: string; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData }) {
   const [data, setData] = useState<GameData | null>(preview ?? null);
   const [time, setTime] = useState<TimeData | null>(previewTime ?? null);
   const [photos, setPhotos] = useState<PhotoData | null>(previewPhotos ?? null); // CompanyCam check; the page works without it
@@ -27,8 +27,8 @@ export default function CrewScoreboard({ onFull, preview, previewTime, previewPh
   const [more, setMore] = useState(false);
   const load = useCallback(() => {
     if (preview) return;
-    loadGame().then(d => { setData(d); loadTime(d.crew).then(setTime).catch(() => setTime(null)); loadPhotos().then(setPhotos).catch(() => setPhotos(null)); }).catch(e => setErr((e as Error).message));
-  }, [preview]);
+    loadGame(crew).then(d => { setData(d); loadTime(d.crew).then(setTime).catch(() => setTime(null)); loadPhotos(crew).then(setPhotos).catch(() => setPhotos(null)); }).catch(e => setErr((e as Error).message));
+  }, [preview, crew]);
   useEffect(() => { load(); }, [load]);
 
   const ask = (day: string) => {
