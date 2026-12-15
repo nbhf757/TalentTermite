@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crewDays, leaderboard, nextMultText, streakBonus, streakMult, teamWins, weekChallenge, type GameData, type Visit } from './crewGame';
+import { crewDays, leaderboard, nextMultText, onTime, streakBonus, streakMult, teamWins, weekChallenge, type GameData, type Visit } from './crewGame';
 
 const rules = { met_pct: 100, callback_penalty: 25, gps_min_minutes: 45, checkoff_days_back: 3 };
 const v = (p: Partial<Visit>): Visit => ({ id: Math.random().toString(36), day: '2026-12-14', crew: 'Sonic', status: 1, points: 100, reservice: false, charged: false, ...p });
@@ -13,15 +13,20 @@ const wd = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07'
 describe('streak multiplier', () => {
   it('steps like the pest game', () => {
     expect([1, 4, 5, 9, 10, 19, 20, 40].map(streakMult)).toEqual([1, 1, 1.2, 1.2, 1.35, 1.35, 1.5, 1.5]);
-    expect(nextMultText(3)).toBe('2 more days at goal for 1.2× points');
+    expect(nextMultText(3)).toBe('2 more days at goal for 1.2× bonus points');
     expect(nextMultText(25)).toBeNull();
   });
-  it('adds bonus points from the 5th met day in a row, and a miss resets it', () => {
-    const d = game([...days(wd.slice(0, 6), 110), v({ day: '2026-12-09', points: 50 }), v({ day: '2026-12-09', points: 50, status: 0 }), ...days(wd.slice(7), 100)], { today: '2026-12-12' });
-    const b = streakBonus(crewDays(d, 'Sonic'));
-    expect(b.get('2026-12-07')).toBe(22); // 5th day: 110 x 0.2
-    expect(b.get('2026-12-08')).toBe(22);
+  it('multiplies on-time points from the 5th met day in a row, never the revenue points, and a miss resets it', () => {
+    const vis = [...days(wd.slice(0, 6), 110), v({ day: '2026-12-09', points: 50 }), v({ day: '2026-12-09', points: 50, status: 0 }), ...days(wd.slice(7), 100)];
+    const early = wd.map(day => ({ day, crew: 'Sonic', arrive: '08:20' }));
+    const d = game(vis, { today: '2026-12-12', ontime: early });
+    const b = streakBonus(crewDays(d, 'Sonic'), onTime(d, 'Sonic'));
+    expect(b.get('2026-12-04')).toBeUndefined(); // 4th day
+    expect(b.get('2026-12-07')).toBe(2); // 5th day: +10 on time x 0.2
     expect(b.has('2026-12-10')).toBe(false); // reset by the 12-09 miss
+    const board = leaderboard(d, '2026-12-07').find(x => x.crew === 'Sonic')!;
+    expect(board.base).toBe(110 * 2 + 50 + 200); // revenue points untouched
+    expect(board.points).toBe(board.base + board.onTime + board.streakPts + board.challengePts);
   });
 });
 
@@ -36,7 +41,7 @@ describe('weekly challenge', () => {
   });
   it('adds the bonus to the week board', () => {
     const b = leaderboard(game(wk, { ontime: early })).find(x => x.crew === 'Sonic')!;
-    expect(b).toMatchObject({ base: 400, challengePts: 50, points: 450 });
+    expect(b).toMatchObject({ base: 400, onTime: 30, challengePts: 50, points: 480 });
   });
 });
 

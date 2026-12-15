@@ -181,16 +181,19 @@ export function nextMultText(n: number): string | null {
   const next = STREAK_MULT.find(([k]) => n < k);
   if (!next) return null;
   const left = next[0] - n;
-  return `${left} more day${left === 1 ? '' : 's'} at goal for ${next[1]}× points`;
+  return `${left} more day${left === 1 ? '' : 's'} at goal for ${next[1]}× bonus points`;
 }
-/** Extra points a met day earns from the streak it extends (the streak counted through that day). Off, excused, light
- *  and in-progress days are skipped, like streaks(); a missed day resets it. */
-export function streakBonus(days: Day[]): Map<string, number> {
+/** Extra points the streak adds to a day's BEHAVIOR points (Nathan 2026-12-15: never multiply the 100-point revenue
+ *  points). Behavior points per day = the on-time score when it's positive (on site by the target). The streak counted
+ *  through that day sets the multiplier; off, excused, light and in-progress days are skipped and a miss resets it. */
+export function streakBonus(days: Day[], ot: OnTime[] = []): Map<string, number> {
   const out = new Map<string, number>();
+  const early = new Map(ot.filter(o => o.score > 0).map(o => [o.day, o.score]));
   let run = 0;
   for (const x of days) {
-    if (x.state === 'met') { run++; const m = streakMult(run); if (m > 1 && x.net > 0) out.set(x.day, Math.round(x.net * (m - 1))); }
-    else if (x.state === 'missed') run = 0;
+    if (x.state === 'met') run++; else if (x.state === 'missed') run = 0;
+    const m = streakMult(run), pts = early.get(x.day) ?? 0;
+    if (m > 1 && pts > 0 && x.day) out.set(x.day, Math.round(pts * (m - 1)));
   }
   return out;
 }
@@ -208,7 +211,8 @@ export function weekChallenge(d: GameData, crew: string, week = weekStart(d.toda
 }
 
 /** prev = the same crew's points in the previous week (or month, for the month board). points = base (job points net
- *  of callbacks) + streak bonus + challenge bonus; pct stays base / goal. */
+ *  of callbacks, never multiplied) + behavior points: on-time score, its streak multiplier, and the weekly challenge.
+ *  pct stays base / goal. */
 export type Board = { crew: string; points: number; base: number; streakPts: number; challengePts: number; goal: number; pct: number; prev: number; streak: number; callbacks: number; onTime: number };
 
 /** Crews ranked by points so far in a period, net of callbacks (each crew's points scale to its own goal, so it's fair). */
@@ -216,18 +220,20 @@ function board(d: GameData, from: string, to: string, prevFrom: string, prevTo: 
   const month = d.today.slice(0, 7);
   return d.crews.map(crew => {
     const days = crewDays(d, crew);
-    const bonus = streakBonus(days);
+    const ot = onTime(d, crew);
+    const bonus = streakBonus(days, ot);
     const total = (a: string, b: string) => {
       const xs = days.filter(x => x.day >= a && x.day <= b && x.day <= d.today);
       const base = xs.reduce((s, x) => s + x.net, 0), streakPts = xs.reduce((s, x) => s + (bonus.get(x.day) ?? 0), 0);
+      const onTimePts = ot.filter(o => o.day >= a && o.day <= b && o.day <= d.today).reduce((s, o) => s + o.score, 0);
       let challengePts = 0; // each week whose Monday falls in the period
       for (let wk = weekStart(a) < a ? addDays(weekStart(a), 7) : a; wk <= b && wk <= d.today; wk = addDays(wk, 7))
         if (weekChallenge(d, crew, wk, days).won) challengePts += CHALLENGE.bonus;
-      return { base, streakPts, challengePts, goal: xs.reduce((s, x) => s + x.goal, 0) };
+      return { base, onTimePts, streakPts, challengePts, goal: xs.reduce((s, x) => s + x.goal, 0) };
     };
-    const cur = total(from, to), points = cur.base + cur.streakPts + cur.challengePts;
-    const p = total(prevFrom, prevTo), prev = p.base + p.streakPts + p.challengePts;
-    const onTimeP = onTime(d, crew).filter(o => o.day >= from && o.day <= to).reduce((a, o) => a + o.score, 0);
+    const cur = total(from, to), points = cur.base + cur.onTimePts + cur.streakPts + cur.challengePts;
+    const p = total(prevFrom, prevTo), prev = p.base + p.onTimePts + p.streakPts + p.challengePts;
+    const onTimeP = cur.onTimePts;
     return { crew, points, base: cur.base, streakPts: cur.streakPts, challengePts: cur.challengePts, goal: cur.goal, pct: cur.goal ? cur.base / cur.goal : 0, prev, streak: streaks(days).current, onTime: onTimeP,
       callbacks: days.filter(x => x.day.startsWith(month)).reduce((a, x) => a + x.callbacks, 0) };
   }).sort((a, b) => b.points - a.points || b.prev - a.prev);

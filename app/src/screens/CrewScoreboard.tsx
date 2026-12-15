@@ -142,7 +142,7 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
           <span className="f">{view.streak > 0 ? '🔥' : '🧊'}</span>
           <div>
             <b>{view.streak > 0 ? `${view.streak}-day streak` : 'Start a streak today'}</b>
-            <div className="small muted">Days at goal{mult > 1 ? <> · <b className="game-mult">{mult}× points</b></> : ''}</div>
+            <div className="small muted">Days at goal{mult > 1 ? <> · <b className="game-mult">{mult}× bonus points</b></> : ''}</div>
             {next && <div className="small muted">{next}</div>}
           </div>
           <div className="game-week" aria-label="This week">
@@ -248,9 +248,10 @@ function PointsCard({ b, rules }: { b: Board & { lost: number }; rules: Rules })
       <h3 className="game-h">How points work</h3>
       <p className="game-sub">Your points this week</p>
       <div className="game-pts">
-        {line(<>✅ Finished work <span className="small muted">(100 pts = a full day's goal)</span></>, b.base + b.lost)}
+        {line(<>✅ Finished work <span className="small muted">(100 pts = a full day's goal, never multiplied)</span></>, b.base + b.lost)}
         {b.lost > 0 && line(<>🔁 Callbacks <span className="small muted">({rules.callback_penalty} each)</span></>, -b.lost)}
-        {line(<>🔥 Streak multiplier <span className="small muted">(5+ days 1.2×, 10+ 1.35×, 20+ 1.5×)</span></>, b.streakPts)}
+        {line(<>⏰ On site by {fmtTime(rules.ontime_target ?? '08:30')} <span className="small muted">(+{rules.ontime_points ?? 10} on time, −{rules.ontime_points ?? 10} late)</span></>, b.onTime)}
+        {line(<>🔥 Streak multiplier on on-time points <span className="small muted">(5+ days 1.2×, 10+ 1.35×, 20+ 1.5×)</span></>, b.streakPts)}
         {line(<>🎯 Weekly challenge</>, b.challengePts)}
         <span><b>Total</b></span><span className="p">{b.points}</span>
       </div>
