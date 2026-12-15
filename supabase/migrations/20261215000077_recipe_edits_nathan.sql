@@ -9,7 +9,7 @@ insert into public.materials (key, name, unit, unit_cost, supplier, sort_order) 
   ('rock', 'Drainage rock, bag', 'bag', null, null, 166)
 on conflict (key) do nothing;
 update public.materials set name = 'Tyvek coverall suit', unit_cost = 12.00, supplier = 'Nathan estimate (Dec 2026)' where key = 'coverall';
-update public.materials set name = 'Sentricon stations, case (covers a home under 400 ln ft)', unit = 'case' where key = 'sentricon';
+update public.materials set name = 'Sentricon stations, case (covers a home under 400 ln ft)', unit = 'case', unit_cost = 200.00, supplier = 'Nathan (Dec 2026, per case)' where key = 'sentricon';
 
 with fix(item, mkey, per, fx) as (values
   ('Pier Rebuild (with footer)', 'block', 4, 0),
