@@ -625,3 +625,6 @@ button.sb-row.muted { color: var(--muted); }
 .sb-wbar b { position: absolute; left: 0; right: 0; bottom: 0; background: #2563eb; border-radius: 6px 6px 0 0; }
 .sb-wbar b.met { background: #1e40af; }
 .sb-wgoal { position: absolute; left: 0; right: 0; bottom: 80%; height: 2px; background: #16a34a; z-index: 1; }
+/* Void a proposal (2026-12-14) */
+.void-btn { color: #b91c1c; border-color: #fca5a5; }
+button.primary.danger { background: #b91c1c; border-color: #b91c1c; }

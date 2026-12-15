@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ageDays, loadOpenProposals, viewText, markLost, STALE_DAYS, summarize, type OpenRow } from '../lib/openProposals';
+import { ageDays, loadOpenProposals, viewText, markLost, STALE_DAYS, summarize, VOID_REASONS, voidProposal, type OpenRow } from '../lib/openProposals';
 import { money as $ } from '../lib/proposalDoc';
 import { deleteProposalDraft, loadProposalDrafts, type DraftRow } from '../lib/proposalDrafts';
 
@@ -10,6 +10,8 @@ export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen
   const [err, setErr] = useState('');
   const [losing, setLosing] = useState<string | null>(null);
   const [reason, setReason] = useState('');
+  const [voiding, setVoiding] = useState<string | null>(null);
+  const [voidWhy, setVoidWhy] = useState('');
 
   const load = () => {
     setErr(''); loadOpenProposals().then(setRows).catch(e => setErr((e as Error).message));
@@ -23,6 +25,11 @@ export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen
 
   const lose = async (id: string) => {
     try { await markLost(id, reason); setLosing(null); setReason(''); load(); }
+    catch (e) { setErr((e as Error).message); }
+  };
+
+  const doVoid = async (id: string) => {
+    try { await voidProposal(id, voidWhy); setVoiding(null); setVoidWhy(''); load(); }
     catch (e) { setErr((e as Error).message); }
   };
 
@@ -78,8 +85,19 @@ export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen
               <button disabled={!r.app_draft} title={r.app_draft ? '' : 'Saved before reopening was available'} onClick={() => onOpen(r)}>
                 Open to sign
               </button>
-              <button onClick={() => { setLosing(losing === r.id ? null : r.id); setReason(''); }}>Mark lost</button>
+              <button onClick={() => { setLosing(losing === r.id ? null : r.id); setReason(''); setVoiding(null); }}>Mark lost</button>
+              <button className="void-btn" onClick={() => { setVoiding(voiding === r.id ? null : r.id); setVoidWhy(''); setLosing(null); }}>Void</button>
             </div>
+            {voiding === r.id && (
+              <div className="lost-box">
+                <div className="small">Void #{r.number}? It comes off this list and out of the numbers, and the customer's signing link stops working. It is kept for history.</div>
+                <div className="chips">
+                  {VOID_REASONS.map(v => <button key={v} className={voidWhy === v ? 'chip on' : 'chip'} onClick={() => setVoidWhy(v)}>{v}</button>)}
+                </div>
+                <input placeholder="Or type why (optional)" value={VOID_REASONS.includes(voidWhy) ? '' : voidWhy} onChange={e => setVoidWhy(e.target.value)} />
+                <button className="primary danger" onClick={() => doVoid(r.id)}>Void #{r.number}</button>
+              </div>
+            )}
             {losing === r.id && (
               <div className="lost-box">
                 <input placeholder="Why? (price, went with someone else, no answer…)" value={reason} onChange={e => setReason(e.target.value)} />
