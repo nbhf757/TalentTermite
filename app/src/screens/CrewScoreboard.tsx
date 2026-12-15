@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { askForWork, checkOff, crewDays, leaderboard, loadGame, onTime, smsLink, streaks, weekStart, type CheckResult, type GameData, type Visit } from '../lib/crewGame';
-import { loadTime, type TimeData } from '../lib/crewTime';
+import { driving, fmtMin, loadTime, onSiteByCrew, pctOnSite, sum, workdays, type TimeData } from '../lib/crewTime';
 import { cleanWeek, clockToday, todayJobs, weekRace } from '../lib/crewToday';
 import CrewJobCard from './CrewJobCard';
 import { VisitCard } from './CrewGameScreen';
@@ -107,6 +107,8 @@ export default function CrewScoreboard({ onFull, preview, previewTime }: { onFul
       {view.race && <div className="sb-race"><b>{view.race.medal} {view.race.place} this week.</b> {view.race.text}<br />
         <span className={`small ${view.week.clean ? 'ok-text' : 'cb-text'}`}>{view.week.clean ? '🧹 Clean week: no callbacks' : `⚠️ ${view.week.callbacks} callback${view.week.callbacks === 1 ? '' : 's'} this week: −${view.week.lost} pts`}</span></div>}
 
+      {time && <OnSiteDial t={time} crew={data.crew} today={data.today} />}
+
       <div className="sb-stats">
         <div className="sb-stat"><b>🔥 {view.streak}</b><span className="small">day streak</span></div>
         <div className="sb-stat"><b>⏰ {view.ontime ? signed(view.ontime.score) : '–'}</b><span className="small">{view.ontime && view.ontime.day === data.today ? 'on time today' : 'on time last day'}</span></div>
@@ -124,5 +126,33 @@ export default function CrewScoreboard({ onFull, preview, previewTime }: { onFul
 
       <button className="ct-full" onClick={onFull}>📊 Full scoreboard</button>
     </div>
+  );
+}
+
+/** Truck time on a job site (Nathan 2026-12-15: "displayed clearly, perhaps in a dial % chart"). Today's GPS (pulled
+ *  hourly), else the last workday, with the last 7 days for context. */
+function OnSiteDial({ t, crew, today }: { t: TimeData; crew: string; today: string }) {
+  const days = workdays(t, crew);
+  const d = days.find(x => x.day === today) ?? days[0];
+  if (!d) return null;
+  const tot = sum([d]), pct = pctOnSite(tot);
+  const from = new Date(`${today}T12:00:00Z`); from.setUTCDate(from.getUTCDate() - 7);
+  const wk = onSiteByCrew(t, from.toISOString().slice(0, 10), today)[crew];
+  const r = 34, c = 2 * Math.PI * r, col = pct >= 0.7 ? '#16a34a' : pct >= 0.55 ? '#7ab929' : '#d97706';
+  const stopped = tot.other + tot.approved + tot.break;
+  return (
+    <section className="card sb-site">
+      <svg viewBox="0 0 84 84" className="sb-site-dial" aria-label={`${Math.round(pct * 100)}% of truck time on a job site`}>
+        <circle cx="42" cy="42" r={r} fill="none" stroke="#eceef1" strokeWidth="10" />
+        <circle cx="42" cy="42" r={r} fill="none" stroke={col} strokeWidth="10" strokeLinecap="round" strokeDasharray={`${c * pct} ${c}`} transform="rotate(-90 42 42)" />
+        <text x="42" y="47" textAnchor="middle" fontSize="18" fontWeight="800" fill="#1f2328">{Math.round(pct * 100)}%</text>
+      </svg>
+      <div className="sb-site-text">
+        <b>🚚 On site {d.day === today ? 'today' : 'last workday'}</b>
+        <div><b>{fmtMin(tot.job)}</b> on job sites of {fmtMin(tot.span)} {d.trucks > 1 ? `truck time (${d.trucks} trucks)` : 'out'}</div>
+        <div className="small muted">Driving {fmtMin(driving(tot))}{stopped > 0 ? ` · stops ${fmtMin(stopped)}` : ''}</div>
+        {wk != null && <div className="small muted">Last 7 days: {Math.round(wk * 100)}%</div>}
+      </div>
+    </section>
   );
 }

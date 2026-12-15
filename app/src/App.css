@@ -596,3 +596,6 @@ button.sb-row.muted { color: var(--muted); }
 .sb-back { font-size: 16px; padding: 4px 0 10px; }
 .sb-of { margin-bottom: 6px; }
 .sb-then { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; color: var(--muted); }
+.sb-site { display: flex; gap: 14px; align-items: center; padding: 12px 14px; }
+.sb-site-dial { width: 100px; height: 100px; flex: none; }
+.sb-site-text { display: grid; gap: 3px; font-size: 15px; }
