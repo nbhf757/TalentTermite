@@ -687,3 +687,51 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .pest-homeowner .pest-spots { margin-top: 4px; }
 /* Total points on the schedule today (Nathan 2026-12-15: show what's possible, not just the 100 goal) */
 .sb-possible { text-align: center; font-size: 15px; color: #166534; margin: 2px 0 4px; }
+.pest-standings { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line, #e5e7eb); }
+.pest-standings-h { margin: 0 0 4px; font-size: 16px; font-weight: 800; color: #1f2937; }
+.pest-rule { margin: 4px 0 0; }
+
+/* Pest tech game (Dec 15 2026) */
+.game-h { margin: 8px 0 2px; font-size: 17px; font-weight: 800; color: #111827; }
+.game-sub { margin: 0 0 8px; font-size: 12px; color: #6b7280; }
+.game-hero { display: flex; gap: 14px; align-items: center; margin-top: 10px; }
+.game-ring { position: relative; width: 132px; height: 132px; flex: none; }
+.game-ring svg { transform: rotate(-90deg); }
+.game-ring circle { transition: stroke-dashoffset .6s ease; }
+.game-ring .c { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.game-ring .big { font-size: 32px; font-weight: 900; line-height: 1; }
+.game-ring .lbl { font-size: 11px; color: #6b7280; font-weight: 600; }
+.game-legend > div { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+.game-legend b { font-size: 15px; }
+.game-legend .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.game-rank { display: inline-block; background: #fffbea; border: 1px solid #d4a514; color: #7a5a00; font-weight: 800; font-size: 12px; border-radius: 999px; padding: 3px 9px; margin-top: 6px; }
+.game-streak { display: flex; align-items: center; gap: 10px; background: linear-gradient(90deg, #fff7ed, #fff); border: 1px solid #fed7aa; border-radius: 12px; padding: 10px 12px; margin-top: 12px; }
+.game-streak .f { font-size: 26px; }
+.game-streak b { font-size: 15px; }
+.game-mult { color: #c2410c; }
+.game-week { display: flex; gap: 4px; margin-left: auto; }
+.game-week i { width: 20px; height: 20px; border-radius: 5px; background: #e5e7eb; font-style: normal; font-size: 10px; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; }
+.game-week i.ok { background: #6aa121; } .game-week i.miss { background: #fca5a5; } .game-week i.live { background: #fbbf24; }
+.game-pts { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 13px; margin-bottom: 8px; }
+.game-pts .p { font-weight: 800; text-align: right; } .game-pts .neg { color: #c2410c; }
+.game-quest { border: 1px dashed #6aa121; background: #f7fbef; }
+.game-bar { height: 10px; border-radius: 5px; background: #e5e7eb; overflow: hidden; margin: 6px 0 4px; }
+.game-bar span { display: block; height: 100%; background: #6aa121; transition: width .6s ease; }
+.game-lb { width: 100%; border-collapse: collapse; }
+.game-lb td { padding: 8px 4px; border-bottom: 1px solid #e5e7eb; font-size: 13px; vertical-align: middle; }
+.game-lb tr.me td { background: #f3faea; font-weight: 800; }
+.game-lb .pos { width: 28px; font-weight: 900; font-size: 15px; text-align: center; }
+.game-lb .race { width: 100%; }
+.game-lb .race .game-bar { margin: 3px 0 0; height: 7px; }
+.game-lb .race .game-bar span { background: #2563eb; }
+.game-lb tr.me .race .game-bar span { background: #6aa121; }
+.game-lb .pt { text-align: right; font-weight: 900; font-size: 15px; white-space: nowrap; }
+.game-lb .meta { font-size: 11px; color: #6b7280; font-weight: 500; }
+.game-feed > div { font-size: 13px; padding: 6px 0; border-bottom: 1px solid #e5e7eb; }
+.game-feed b { color: #3f6d10; }
+.game-badges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
+.game-badge { font-size: 11px; color: #6b7280; }
+.game-badge .i { font-size: 26px; display: block; width: 50px; height: 50px; line-height: 50px; margin: 0 auto 3px; border-radius: 50%; background: #f3f4f6; filter: grayscale(1); opacity: .5; }
+.game-badge.got { color: #111827; font-weight: 700; }
+.game-badge.got .i { background: #fffbea; border: 2px solid #d4a514; filter: none; opacity: 1; }
+.pest-more summary { cursor: pointer; padding: 6px 0; }

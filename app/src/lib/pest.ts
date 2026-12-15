@@ -225,3 +225,72 @@ export function leadFunnel(leads: Lead[]) {
   return { total: leads.length, new: by('new'), booked: by('booked'), sold: by('sold'), no_sale: by('no_sale'),
     sold_amount: leads.reduce((a, l) => a + (l.status === 'sold' ? Number(l.sold_amount ?? 0) : 0), 0) };
 }
+
+// ---- The game (Nathan 2026-12-15: gamify the tech screen around time on site + leads; weekly lead goal 5,
+// booked inspection +100, streak multiplier). Server: pest_game RPC (migration 71). Points are bragging rights only.
+export type GameRules = { on_target: number; rushed: number; lead: number; booked: number; weekly_leads: number;
+  streak_pct: number; challenge_bonus: number; mult: [number, number][] };
+export type GameRow = { tech: string; me: boolean; pos: number; of: number; points: number; on_pct: number | null;
+  scored: number; on_target: number; rushed: number; leads: number; booked: number; credit: number; streak: number;
+  mult: number; challenge_wins: number };
+export type GameMine = { on_target: number; on_target_pts: number; rushed: number; rushed_pts: number; leads: number;
+  leads_pts: number; booked: number; booked_pts: number; streak_pts: number };
+export type GameChallenge = { leads: number; goal_leads: number; scored: number; on_target: number; on_pct: number | null;
+  goal_pct: number; bonus: number; ends: string };
+export type GameBadges = Record<'first_lead' | 'dialed_in' | 'streak5' | 'eagle_eye' | 'first_sale' | 'week_winner' | 'streak20' | 'credit10k', boolean>;
+export type GameEvent = { at: string; kind: 'sold' | 'booked' | 'streak'; tech: string; credit?: number | null; amount?: number | null; what?: string | null };
+export type Game = { from: string; to: string; today: string; me: string | null; full: boolean; rules: GameRules; rows: GameRow[];
+  mine?: GameMine | null; challenge?: GameChallenge | null; week_days?: { day: string; pct: number | null }[] | null;
+  badges?: GameBadges | null; feed: GameEvent[] };
+
+export async function loadGame(from: string, to: string, asTech?: string): Promise<Game> {
+  const { data, error } = await sb().rpc('pest_game', { p_from: from, p_to: to, ...(asTech ? { p_as: asTech } : {}) });
+  if (error) throw new Error(error.message);
+  return data as Game;
+}
+
+export const BADGES: { key: keyof GameBadges; icon: string; label: string; sub?: string }[] = [
+  { key: 'first_lead', icon: '👀', label: 'First Lead' },
+  { key: 'dialed_in', icon: '🎯', label: 'Dialed In', sub: 'week at 90%' },
+  { key: 'streak5', icon: '🔥', label: '5-Day Streak' },
+  { key: 'eagle_eye', icon: '🦅', label: 'Eagle Eye', sub: '5 leads in a month' },
+  { key: 'first_sale', icon: '💰', label: 'First Sale' },
+  { key: 'week_winner', icon: '🏆', label: 'Week Winner' },
+  { key: 'streak20', icon: '⚡', label: '20-Day Streak' },
+  { key: 'credit10k', icon: '💎', label: '$10K Credit' },
+];
+
+/** The multiplier for a streak length (rules.mult is [[days, x], ...] biggest first). */
+export function multFor(streak: number, rules: GameRules): number {
+  const hit = [...rules.mult].sort((a, b) => b[0] - a[0]).find(([d]) => streak >= d);
+  return hit ? hit[1] : 1;
+}
+/** "3 more days to 1.2× points" or null when maxed. */
+export function nextMultText(streak: number, rules: GameRules): string | null {
+  const next = [...rules.mult].sort((a, b) => a[0] - b[0]).find(([d]) => streak < d);
+  if (!next) return null;
+  const left = next[0] - streak;
+  return `${left} more day${left === 1 ? '' : 's'} at ${rules.streak_pct}%+ for ${next[1]}× points`;
+}
+/** The line under the leaderboard: how far you are from the person ahead, in stops and leads. */
+export function gapText(rows: GameRow[], rules: GameRules): string | null {
+  const me = rows.find(r => r.me);
+  if (!me) return null;
+  if (me.pos === 1) {
+    const second = rows.find(r => r.pos === 2 && !r.me);
+    return second ? `You're in 1st, ${me.points - second.points} points ahead of ${second.tech.split(' ')[0]}. Keep it up.` : "You're in 1st.";
+  }
+  const ahead = [...rows].filter(r => r.points > me.points).sort((a, b) => a.points - b.points)[0];
+  if (!ahead) return null;
+  const gap = ahead.points - me.points;
+  const stops = Math.ceil(gap / rules.on_target), leads = Math.ceil(gap / rules.lead);
+  return `${gap} points behind ${ahead.tech.split(' ')[0]} = ${stops} more on-target stop${stops === 1 ? '' : 's'} or ${leads} counted lead${leads === 1 ? '' : 's'}.`;
+}
+export const medal = (pos: number) => (pos === 1 ? '🥇' : pos === 2 ? '🥈' : pos === 3 ? '🥉' : String(pos));
+/** One line for the team wins feed. */
+export function feedText(e: GameEvent): { icon: string; who: string; rest: string } {
+  const who = e.tech.split(' ')[0];
+  if (e.kind === 'sold') return { icon: '💰', who: `${who}'s lead sold`, rest: e.amount ? `: ${money(e.amount)} job → ${money(e.credit)} sales credit` : '' };
+  if (e.kind === 'booked') return { icon: '📅', who: `${who}'s lead booked`, rest: ' an inspection' };
+  return { icon: '🔥', who, rest: ` hit a ${e.amount}-day on-target streak` };
+}
