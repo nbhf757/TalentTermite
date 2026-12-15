@@ -1,3 +1,4 @@
+import CrewScoreboard from './CrewScoreboard';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BLOCK_REASONS, OTHER, didChoices, onTime, onTimeStreak, weekStart, smsLink, askForWork, needsDetail, badges, callbackCost, callbackList, monthBoard, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
@@ -32,6 +33,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview, previewTi
   const [crew, setCrew] = useState<string | undefined>(preview?.crew);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const [leadView, setLeadView] = useState(false); // office: see exactly what the picked crew's lead sees
   const [period, setPeriod] = useState<'week' | 'month'>('week'); // leaderboard (Nathan 2026-12-14: week and month)
   const load = useCallback((c?: string) => {
     if (preview) return;
@@ -88,10 +90,16 @@ export default function CrewGameScreen({ canPickCrew = false, preview, previewTi
   const onSite = !time ? {} : period === 'week' ? onSiteByCrew(time, addDay(data.today, -7), data.today)
     : (m => Object.keys(m).length ? m : onSiteByCrew(time, `${addDay(`${data.today.slice(0, 7)}-01`, -1).slice(0, 7)}-01`, data.today))(onSiteByCrew(time, `${data.today.slice(0, 7)}-01`, data.today));
 
+  if (leadView && crew) return <>
+    <button className="link small" onClick={() => setLeadView(false)}>← Back to office view</button>
+    <CrewScoreboard key={crew} crew={crew} onFull={() => setLeadView(false)} />
+  </>;
+
   return (
     <div className="screen game">
       <div className="row-between">
         <h2>{crew}</h2>
+        {canPickCrew && <button className="small" onClick={() => setLeadView(true)}>👷 Lead view</button>}
         {canPickCrew && (
           <select value={crew} onChange={e => { setCrew(e.target.value); load(e.target.value); }} aria-label="Crew">
             {data.crews.map(c => <option key={c}>{c}</option>)}
