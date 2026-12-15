@@ -49,8 +49,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
         )}
       </div>
 
-      <button className="primary pest-big" onClick={() => setSheet({})}>👀 I saw something</button>
-      <p className="small muted center" style={{ marginTop: 4 }}>Pop the crawl door or attic hatch and look. Wet, moldy, rotten, sagging? Tap it, snap it, send it.</p>
+      <p className="small muted" style={{ marginTop: 8 }}>At each home, pop the crawl door or attic hatch and look. Wet, moldy, rotten, sagging? Tap that home below, snap it, send it.</p>
 
       {data.earned && (
         <section className="card pest-earned">
@@ -58,6 +57,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
           <div className="pest-earned-row">
             <div><div className="pest-earned-big">{money(data.earned.month.total)}</div><div className="small muted">this month</div></div>
             <div><div className="pest-earned-big">{money(data.earned.year.total)}</div><div className="small muted">this year</div></div>
+            <div><div className="pest-earned-big">{money(data.earned.year.sales_credit)}</div><div className="small muted">sales credit this year</div></div>
           </div>
           <div className="pest-progress" aria-label={towardNextText(data.earned.month, data.pay)}>
             {Array.from({ length: data.earned.month.set_size }, (_, i) => <span key={i} className={i < data.earned!.month.toward_next ? 'on' : ''} />)}
@@ -88,7 +88,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
             <div key={l.id} className="line small">
               <span className="line-name">{l.customer ?? 'Customer'}<span className="muted"> · {l.findings.map(findingLabel).join(', ')}</span>
                 {l.counts === false && <span className="warn-text"> · Doesn't count: {l.not_counted}</span>}</span>
-              <span className={`pest-status ${l.status}`}>{statusLabel(l.status)}{l.status === 'sold' && l.earned ? ` · ${money(l.earned)}` : ''}</span>
+              <span className={`pest-status ${l.status}`}>{statusLabel(l.status)}{l.status === 'sold' && l.sales_credit ? ` · ${money(l.sales_credit)} credit, ${money(l.earned)} pay` : ''}</span>
             </div>
           ))}
         </section>

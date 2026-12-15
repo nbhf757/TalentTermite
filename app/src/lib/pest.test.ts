@@ -48,9 +48,9 @@ describe('pest techs', () => {
 describe('referral pay text', () => {
   it('states the rule and progress', async () => {
     const { payRuleText, towardNextText, money } = await import('./pest');
-    const rules = { set_size: 5, set_pay: 50, sold_pay: 100 };
-    expect(payRuleText(rules)).toBe('$50 for every 5 new leads, $100 when one sells');
-    expect(towardNextText({ sets: 1, set_pay: 50, sold: 0, sold_pay: 0, total: 50, toward_next: 3, set_size: 5 }, rules)).toBe('3 of 5 toward your next $50');
+    const rules = { set_size: 5, set_pay: 50, credit_pct: 20, commission_pct: 10 };
+    expect(payRuleText(rules)).toBe('$50 for every 5 new leads, plus 10% of your 20% sales credit when one sells');
+    expect(towardNextText({ sets: 1, set_pay: 50, sold: 0, sales_credit: 0, sold_pay: 0, total: 50, toward_next: 3, set_size: 5 }, rules)).toBe('3 of 5 toward your next $50');
     expect(money(1250)).toBe('$1,250');
   });
 });

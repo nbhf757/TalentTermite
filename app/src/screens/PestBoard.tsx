@@ -60,6 +60,7 @@ function MyStanding({ b }: { b: Board }) {
       {me.sen_routed ? <p className="small">Sentricon checks: {me.sen_done} of {me.sen_routed} done.</p> : null}
       <Standings rows={b.rows} />
       <LeadBoard rows={b.rows} />
+      <CreditBoard rows={b.rows} />
     </>
   );
 }
@@ -90,13 +91,26 @@ function LeadBoard({ rows }: { rows: Row[] }) {
   );
 }
 
+/** Sales credit leaderboard (Nathan 2026-12-15): 20% of what each tech's leads sold for, visible to every tech. */
+function CreditBoard({ rows }: { rows: Row[] }) {
+  const order = [...rows].sort((a, b) => (b.sales_credit ?? 0) - (a.sales_credit ?? 0) || a.tech.localeCompare(b.tech));
+  return (
+    <div className="pest-standings">
+      <div className="small muted">Sales credit this period (20% of what your leads sold)</div>
+      <ol>{order.map(r => (
+        <li key={r.tech} className={r.me ? 'me' : ''}>{r.tech}{r.me ? ' (you)' : ''}: {$(r.sales_credit ?? 0)}</li>
+      ))}</ol>
+    </div>
+  );
+}
+
 function FullTable({ b }: { b: Board }) {
   const total = b.rows.reduce((a, r) => ({ rev: a.rev + (r.revenue ?? 0), done: a.done + (r.done ?? 0), leads: a.leads + (r.leads ?? 0) }), { rev: 0, done: 0, leads: 0 });
   return (
     <div style={{ overflowX: 'auto' }}>
       <table className="results pest-table">
         <thead><tr>
-          <th>Tech</th>{b.dollars && <th>$/hr</th>}<th>Stops/day</th><th>Done</th><th>Follow-ups</th><th>Sentricon</th><th>Leads (sold)</th><th>Referral pay</th>{b.dollars && <th>Revenue</th>}<th>Hours</th>
+          <th>Tech</th>{b.dollars && <th>$/hr</th>}<th>Stops/day</th><th>Done</th><th>Follow-ups</th><th>Sentricon</th><th>Leads (sold)</th><th>Sales credit</th><th>Referral pay</th>{b.dollars && <th>Revenue</th>}<th>Hours</th>
         </tr></thead>
         <tbody>
           {b.rows.map(r => (
@@ -108,6 +122,7 @@ function FullTable({ b }: { b: Board }) {
               <td>{n(r.followups)}{r.followup_pct != null ? <span className="muted"> ({r.followup_pct}%)</span> : null}</td>
               <td>{r.sen_routed ? `${r.sen_done}/${r.sen_routed}` : '–'}</td>
               <td>{n(r.leads)}{r.leads_sold ? ` (${r.leads_sold})` : ''}</td>
+              <td>{$(r.sales_credit ?? 0)}</td>
               <td>{r.bonus != null ? `$${Math.round(r.bonus).toLocaleString('en-US')}` : '–'}</td>
               {b.dollars && <td>{$(r.revenue)}</td>}
               <td>{n(r.hours)}{r.gps_days != null && r.days ? <span className="muted small"> {r.gps_days < r.days ? `(${r.days - r.gps_days}d no GPS)` : ''}</span> : null}</td>
