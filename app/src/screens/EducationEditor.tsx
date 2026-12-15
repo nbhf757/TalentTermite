@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabase';
 export const EDU_TOPICS = [
   'Wood moisture and dehumidifiers', 'Vapor barrier and encapsulation', 'Insulation and attic',
   'Structural repairs (joists, beams, piers)', 'Termites and wood destroying insects', 'Drainage and standing water',
-  'Mold, fungus and air quality', 'Rodents and exclusion',
+  'Fungus and air quality', 'Rodents and exclusion',
 ];
 type Row = { id: string; title: string; source: string; topic: string; item_names: string[]; file_path: string; kind: 'pdf' | 'image'; active: boolean; sort: number };
 
