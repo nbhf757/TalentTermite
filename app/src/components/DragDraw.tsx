@@ -5,15 +5,20 @@ import { fitBox, vertices, type Point, type Wall } from '../lib/footprint';
 import { labelAt, wallLabels } from '../lib/crewMarks';
 
 const GRID_FT = 5;
-/** Smallest view across (ft) so a rep can drag a 50-60 ft wall from the start (Nathan 2026-12-11). */
+/** Smallest view (ft, average of across and down) so a rep can drag a 50-60 ft wall from the start (Nathan 2026-12-11). */
 export const MIN_VIEW_FT = 80;
-/** Pointer this close to an edge (share of the canvas) scrolls the view while dragging. */
-const EDGE = 0.12;
+/** Pointer this close to an edge scrolls the view while dragging: a share of the canvas, at most EDGE_PX screen pixels
+ *  (a landscape iPad's big canvas made the old 12% zone huge and the scroll race, Nathan 2026-12-15). */
+const EDGE = 0.1, EDGE_PX = 48;
+/** Edge scrolling eases in over this long, so brushing the edge doesn't send the wall flying. */
+const EDGE_RAMP_MS = 600;
 
 /** Where the view centers: on the drawing, but when the drawing is smaller than the minimum view its top-left sits
  *  near the view's top-left, so there is room to drag right and down (the usual way reps draw). */
 export function viewFit(b: { x: number; y: number; w: number; h: number }, W: number, H: number) {
-  const px = Math.min(W / b.w, H / b.h, W / MIN_VIEW_FT, H / MIN_VIEW_FT);
+  // MIN_VIEW_FT is the view's average of width and height, so a wide, short canvas (sideways iPad) isn't zoomed far out
+  // to show 80 ft of height, which made every small drag a huge wall (Nathan 2026-12-15).
+  const px = Math.min(W / b.w, H / b.h, (W + H) / 2 / MIN_VIEW_FT);
   const vw = W / px, vh = H / px;
   const at = (lo: number, size: number, view: number) => lo - Math.min(view * 0.1, (view - size) / 2) + view / 2;
   return { cx: at(b.x, b.w, vw), cy: at(b.y, b.h, vh), px };
@@ -159,10 +164,18 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
   const pts = useMemo(() => vertices(walls).map(p => ({ x: p.x + o.x, y: p.y + o.y })), [walls, o.x, o.y]);
   const dims = useMemo(() => wallLabels(pts), [pts]);
   const last = pts[pts.length - 1];
-  const W = 340, H = 300;
+  // The canvas keeps a sensible height on any screen (at most 62% of the screen's height, so there is always page to
+  // scroll past it on a sideways iPad) and the drawing's units follow its real shape.
+  const [aspect, setAspect] = useState(300 / 340);
+  useEffect(() => {
+    const el = svgRef.current; if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); if (r.width > 0 && r.height > 0) setAspect(r.height / r.width); });
+    ro.observe(el); return () => ro.disconnect();
+  }, []);
+  const W = 340, H = Math.round(340 * aspect);
   const fit = useMemo(() => {
     return viewFit(fitBox([...pts, ...others.flatMap(x => x.pts)], 0.12, 6), W, H);
-  }, [pts, others]);
+  }, [pts, others, H]);
   const shapes = useMemo(() => [...(walls.length ? [pts] : []), ...others.map(x => x.pts)], [pts, others, walls.length]);
   const clampPx = (px: number) => Math.min(Math.max(px, 0.5), 40);
   const cx = frozen?.cx ?? fit.cx + pan.x, cy = frozen?.cy ?? fit.cy + pan.y;
@@ -185,24 +198,29 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
   // Scroll while dragging (Nathan 2026-12-11): with the finger near an edge the view slides that way and the wall
   // keeps growing, so a long wall never runs off the screen.
   const ptr = useRef<{ x: number; y: number } | null>(null);
-  const live = useRef({ drag, frozen, angle, wallFor });
-  live.current = { drag, frozen, angle, wallFor };
+  const live = useRef({ drag, frozen, angle, wallFor, H });
+  live.current = { drag, frozen, angle, wallFor, H };
+  const inZoneSince = useRef(0);
   const dragging = drag != null;
   useEffect(() => {
     if (!dragging) return;
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      const { frozen: f, angle: a, wallFor: wf } = live.current, d = dragNow.current, el = svgRef.current, q = ptr.current;
+      const { frozen: f, angle: a, wallFor: wf, H: h } = live.current, d = dragNow.current, el = svgRef.current, q = ptr.current;
       if (!d || !f || !el || !q) return;
       const r = el.getBoundingClientRect();
       const fx = (q.x - r.left) / r.width, fy = (q.y - r.top) / r.height;
-      const push = (t: number) => Math.max(-1.5, Math.min(1.5, t < EDGE ? (t - EDGE) / EDGE : t > 1 - EDGE ? (t - 1 + EDGE) / EDGE : 0));
-      const dx = push(fx), dy = push(fy);
-      if (!dx && !dy) return;
-      const step = (W / f.px) * 0.012; // about 1% of the view per frame at the very edge
+      // how far into the edge zone, 0..1 (past the edge counts as 1)
+      const push = (px: number, size: number) => { const z = Math.min(EDGE * size, EDGE_PX); return px < z ? -Math.min(1, (z - px) / z) : px > size - z ? Math.min(1, (px - size + z) / z) : 0; };
+      const dx = push(q.x - r.left, r.width), dy = push(q.y - r.top, r.height);
+      if (!dx && !dy) { inZoneSince.current = 0; return; }
+      const now = performance.now();
+      if (!inZoneSince.current) inZoneSince.current = now;
+      const ease = Math.min(1, (now - inZoneSince.current) / EDGE_RAMP_MS);
+      const step = (W / f.px) * 0.006 * ease; // at most about half a percent of the view per frame
       const nf = { ...f, cx: f.cx + dx * step, cy: f.cy + dy * step };
-      const vw = W / nf.px, vh = H / nf.px;
+      const vw = W / nf.px, vh = h / nf.px;
       const p = { x: nf.cx - vw / 2 + fx * vw, y: nf.cy - vh / 2 + fy * vh };
       setFrozen(nf);
       setDrag({ ...d, ...wf(d, p, a, nf.px) });

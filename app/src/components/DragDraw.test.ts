@@ -41,9 +41,15 @@ describe('opening view (Nathan 2026-12-11)', () => {
   it('starts zoomed out far enough for a 50-60 ft wall, with room to the right and down', () => {
     const f = viewFit({ x: -6, y: -6, w: 22, h: 22 }, 340, 300);
     const vw = 340 / f.px, vh = 300 / f.px;
-    expect(Math.min(vw, vh)).toBeGreaterThanOrEqual(MIN_VIEW_FT - 0.01);
+    expect((vw + vh) / 2).toBeGreaterThanOrEqual(MIN_VIEW_FT - 0.01);
+    expect(Math.min(vw, vh)).toBeGreaterThan(60);
     expect(f.cx + vw / 2).toBeGreaterThan(60); // right edge of the view past 60 ft from the start corner
     expect(f.cy + vh / 2).toBeGreaterThan(60);
+  });
+  it('a wide, short canvas (sideways iPad) keeps a close view instead of zooming way out', () => {
+    const f = viewFit({ x: -6, y: -6, w: 22, h: 22 }, 340, 152);
+    expect(340 / f.px).toBeLessThan(115);
+    expect(152 / f.px).toBeGreaterThan(45);
   });
   it('still fits a big drawing', () => {
     const f = viewFit({ x: 0, y: 0, w: 200, h: 100 }, 340, 300);
