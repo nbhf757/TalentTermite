@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import PestGame from './PestGame';
 import { boardRange, loadBoard, rankText, timeRuleText, type Board, type Row } from '../lib/pest';
 
 const $ = (v?: number) => (v == null ? '–' : v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }));
@@ -18,7 +19,26 @@ export default function PestBoard({ today, preview, asTech }: { today: string; p
     loadBoard(r.from, r.to, asTech).then(setData).catch(e => setErr((e as Error).message));
   }, [range, today, preview, asTech]);
 
+  const chips = (
+    <div className="chips" style={{ marginTop: 6 }}>
+      {RANGES.map(r => <button key={r.key} className={range === r.key ? 'primary' : ''} onClick={() => setRange(r.key)}>{r.label}</button>)}
+    </div>
+  );
+  // Techs (and "View as tech") get the game; the older stat tiles stay one tap away (Nathan 2026-12-15 redesign).
+  if (data && !data.full && !preview) return (
+    <>
+      <PestGame today={today} asTech={asTech} />
+      <section className="card">
+        <details className="pest-more">
+          <summary><strong>More stats</strong> <span className="small muted">production, follow-ups, Sentricon</span></summary>
+          {chips}
+          <MyStanding b={data} />
+        </details>
+      </section>
+    </>
+  );
   return (
+    <>
     <section className="card">
       <div style={{ marginTop: 8 }}>
         <strong>Scoreboard</strong>
@@ -33,6 +53,8 @@ export default function PestBoard({ today, preview, asTech }: { today: string; p
         {data?.dollars ? ' Revenue per hour = value of completed visits (plan visits at their yearly value ÷ visits a year) ÷ hours from leaving home to getting back (GPS; FieldRoutes check-ins when there is no GPS). Today is left out of $/hr until the day is over.' : ''}
       </p>
     </section>
+    {data?.full && !preview && <PestGame today={today} leaderboardOnly />}
+    </>
   );
 }
 
