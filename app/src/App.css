@@ -628,3 +628,13 @@ button.sb-row.muted { color: var(--muted); }
 /* Void a proposal (2026-12-14) */
 .void-btn { color: #b91c1c; border-color: #fca5a5; }
 button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
+/* Before/after photos in CompanyCam (Nathan 2026-12-15) */
+.ct-photos { margin: 10px 0 4px; padding: 10px 12px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; display: grid; gap: 6px; }
+.ct-photos.ok { background: #f0fdf4; border-color: #bbf7d0; }
+.ct-photos.ask { background: #fffbeb; border-color: #f59e0b; }
+.ct-photo-steps { display: flex; gap: 14px; align-items: baseline; font-weight: 700; color: var(--muted); }
+.ct-photo-steps .on { color: #15803d; }
+.ct-cam { display: block; text-align: center; padding: 11px; border-radius: 10px; background: #1f2328; color: #fff; font-weight: 700; text-decoration: none; }
+.sb-cam { margin-right: 8px; font-size: 13px; opacity: .55; }
+.sb-cam.ok { opacity: 1; color: #15803d; }
+.sb-cam.miss { opacity: 1; color: var(--warn); }

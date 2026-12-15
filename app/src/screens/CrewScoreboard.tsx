@@ -3,6 +3,7 @@ import { askForWork, checkOff, crewDays, leaderboard, loadGame, onTime, smsLink,
 import { busiestTruck, fmtMin, jobByHour, loadTime, siteBar, weekSite, type TimeData } from '../lib/crewTime';
 import { cleanWeek, clockToday, todayJobs, weekRace } from '../lib/crewToday';
 import CrewJobCard from './CrewJobCard';
+import { loadPhotos, photoState, type PhotoData } from '../lib/crewPhotos';
 import { VisitCard } from './CrewGameScreen';
 
 const fmtTime = (t?: string) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
@@ -17,15 +18,16 @@ const short = (v: Visit) => (v.customer ?? '').replace(/^\d{5} /, ''); // FieldR
  * Tapping a job opens its card (layout A, Nathan 2026-12-15): address to navigate, the job's items, the clock, and an
  * optional Done.
  */
-export default function CrewScoreboard({ onFull, preview, previewTime }: { onFull: () => void; preview?: GameData; previewTime?: TimeData }) {
+export default function CrewScoreboard({ onFull, preview, previewTime, previewPhotos }: { onFull: () => void; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData }) {
   const [data, setData] = useState<GameData | null>(preview ?? null);
   const [time, setTime] = useState<TimeData | null>(previewTime ?? null);
+  const [photos, setPhotos] = useState<PhotoData | null>(previewPhotos ?? null); // CompanyCam check; the page works without it
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const load = useCallback(() => {
     if (preview) return;
-    loadGame().then(d => { setData(d); loadTime(d.crew).then(setTime).catch(() => setTime(null)); }).catch(e => setErr((e as Error).message));
+    loadGame().then(d => { setData(d); loadTime(d.crew).then(setTime).catch(() => setTime(null)); loadPhotos().then(setPhotos).catch(() => setPhotos(null)); }).catch(e => setErr((e as Error).message));
   }, [preview]);
   useEffect(() => { load(); }, [load]);
 
@@ -75,13 +77,21 @@ export default function CrewScoreboard({ onFull, preview, previewTime }: { onFul
         <div className="small muted sb-of">Job {i + 1} of {view.all.length}</div>
         {more ? <><VisitCard v={job} d={data} t={time} open onOpen={() => setMore(false)} onSave={save} />
           <button className="link small" onClick={() => setMore(false)}>← Back to the job</button></>
-          : <CrewJobCard n={i + 1} v={job} d={data} t={time} onSave={save} onMore={() => setMore(true)} />}
+          : <CrewJobCard n={i + 1} v={job} d={data} t={time} onSave={save} onMore={() => setMore(true)} photos={job.reservice ? undefined : photos?.jobs[job.id]} />}
         {rest.length > 0 && <div className="sb-then small"><b>Then:</b> {rest.map(v => (
           <button key={v.id} className="link" onClick={() => go(v.id)}>{fmtTime(v.start)} {short(v)}</button>))}</div>}
       </div>
     );
   }
 
+  // Before/after photos (CompanyCam): a camera mark on each row, and how many finished jobs have both.
+  const ps = (v: Visit) => (v.reservice ? null : photoState(photos?.jobs[v.id], isDone(v)));
+  const camBadge = (v: Visit) => { const x = ps(v); if (!x) return null;
+    return <span className={`sb-cam ${x.after ? 'ok' : isDone(v) ? 'miss' : ''}`} title={x.text}>📷{x.after ? '✓' : x.before ? '½' : ''}</span>; };
+  const finished = done.filter(v => photos?.jobs[v.id]);
+  const withBoth = finished.filter(v => ps(v)?.after).length;
+  const photoLine = photos && finished.length ? { all: withBoth === finished.length,
+    text: withBoth === finished.length ? `📷 Before & after photos on all ${finished.length} finished job${finished.length === 1 ? '' : 's'}` : `📷 ${finished.length - withBoth} finished job${finished.length - withBoth === 1 ? '' : 's'} still need${finished.length - withBoth === 1 ? 's' : ''} before & after photos` } : null;
   const r = 34, c = 2 * Math.PI * r, p = Math.min(1, goal ? Math.max(0, net / goal) : 0);
 
   return (
@@ -120,10 +130,11 @@ export default function CrewScoreboard({ onFull, preview, previewTime }: { onFul
         {[...done, ...left, ...view.all.filter(v => v.reservice)].map(v => (
           <button key={v.id} className={`sb-row${isDone(v) ? '' : ' muted'}`} onClick={() => go(v.id)}>
             <span>{isDone(v) ? `✓ ${short(v)}` : `${fmtTime(v.start)} ${short(v)}`}{v.reservice ? <span className={v.charged ? 'cb-text' : 'muted'}> · {v.charged ? 'callback' : 'return visit'}</span> : ''}</span>
-            <span className={isDone(v) ? 'ok-text' : ''}>{isDone(v) ? 'Done' : v.points > 0 ? `${v.points} pts` : ''} ›</span>
+            <span className={isDone(v) ? 'ok-text' : ''}>{camBadge(v)}{isDone(v) ? 'Done' : v.points > 0 ? `${v.points} pts` : ''} ›</span>
           </button>))}
       </section>}
-      {view.all.length > 0 && <div className="small muted sb-center">Tap a job for the address, the work and the clock.</div>}
+      {photoLine && <div className={`small sb-center ${photoLine.all ? 'ok-text' : 'warn-text'}`}>{photoLine.text}</div>}
+      {view.all.length > 0 && <div className="small muted sb-center">Tap a job for the address, the work, the clock and photos.</div>}
 
       <button className="ct-full" onClick={onFull}>📊 Full scoreboard</button>
     </div>
