@@ -738,3 +738,26 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 
 .game-streak { flex-wrap: wrap; }
 .game-streak > div:not(.game-week) { flex: 1; min-width: 150px; }
+
+/* Crew lead: materials used on the job card (Nathan 2026-12-15) */
+.cm-card { padding: 12px 14px; }
+.cm-closed { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cm-closed.ok { color: #15803d; }
+.cm-open { width: 100%; padding: 13px; border-radius: 12px; border: 2px dashed #94a3b8; background: #f8fafc; font-size: 17px; font-weight: 700; color: #1f2328; }
+.cm-sheet { display: grid; gap: 10px; }
+.cm-item { border-top: 1px solid #eceef1; padding-top: 8px; }
+.cm-item-name { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+.cm-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; }
+.cm-row.zero .cm-mat { color: var(--muted); }
+.cm-mat { flex: 1; min-width: 0; font-size: 15px; }
+.cm-step { display: flex; align-items: center; gap: 4px; }
+.cm-step button { width: 42px; height: 42px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; font-size: 22px; font-weight: 700; line-height: 1; }
+.cm-step input { width: 52px; height: 42px; text-align: center; font-size: 18px; font-weight: 700; border: 1px solid #cbd5e1; border-radius: 10px; }
+.cm-add { margin-top: 2px; }
+.cm-add-box { display: grid; gap: 8px; padding: 10px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; }
+.cm-add-box select, .cm-add-box input { font-size: 16px; padding: 8px; border-radius: 8px; border: 1px solid #cbd5e1; }
+.cm-other { display: flex; gap: 6px; }
+.cm-other input { flex: 1; min-width: 0; }
+.cm-qty { width: 64px; margin-left: 6px; }
+.cm-save { display: grid; gap: 8px; justify-items: center; margin-top: 4px; }
+.cm-go { width: 100%; font-size: 18px; padding: 14px; border-radius: 12px; }
