@@ -21,6 +21,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
   const [err, setErr] = useState('');
   const [sheet, setSheet] = useState<{ stop?: Stop } | null>(null);
   const [flash, setFlash] = useState('');
+  const [picker, setPicker] = useState(false);
   const load = useCallback(() => {
     if (preview) return;
     loadToday(pick).then(setData).catch(e => setErr((e as Error).message));
@@ -28,11 +29,33 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
   useEffect(() => { load(); }, [load]);
 
   if (sheet) return <PestLeadSheet stop={sheet.stop} onClose={() => setSheet(null)}
-    onSent={m => { setSheet(null); setFlash(m); load(); window.scrollTo(0, 0); }} />;
+    onSent={m => { setSheet(null); setPicker(false); setFlash(m); load(); window.scrollTo(0, 0); }} />;
   if (err && !data) return <div className="screen"><p className="warn-text">{err}</p></div>;
   if (!data) return <div className="screen"><p className="muted">Loading your route…</p></div>;
 
   const homes = promptStops(data.stops);
+  // "See something, say something" (Nathan 2026-12-15): the big button opens today's jobs; tap the one you're at.
+  if (picker) return (
+    <div className="screen pest-home">
+      <div className="row-between">
+        <button onClick={() => setPicker(false)}>‹ Back</button>
+        <strong>Which home?</strong>
+        <span />
+      </div>
+      <p className="small muted">Tap the home where you saw it. Pop the crawl door or attic hatch and look: wet, moldy, rotten, sagging?</p>
+      <section className="card">
+        {data.stops.length === 0 && <p className="small muted">No jobs on your route today.</p>}
+        {data.stops.map(s => (
+          <button key={s.id} className="pest-stop" onClick={() => setSheet({ stop: s })}>
+            <span className={`pest-dot${s.status === 1 ? ' done' : ''}`}>{s.status === 1 ? '✓' : fmtStart(s.start)}</span>
+            <span className="pest-stop-main"><strong>{short(s)}</strong><span className="small muted">{s.address} · {s.type}</span></span>
+            <span className="pest-stop-go">{s.leads ? 'Sent ✓' : 'This one ›'}</span>
+          </button>
+        ))}
+      </section>
+      <button className="link" onClick={() => setSheet({})}>Not on my route today</button>
+    </div>
+  );
   const left = data.stops.filter(s => s.status !== 1).length;
   return (
     <div className="screen pest-home">
@@ -48,6 +71,11 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
           </select>
         )}
       </div>
+
+      <button className="primary pest-big" onClick={() => { setPicker(true); window.scrollTo(0, 0); }}>👀 See something, say something</button>
+
+      {/* Nathan 2026-12-15: the game is the first thing a tech sees */}
+      <PestBoard part="top" today={data.day} preview={previewBoard} asTech={asTech ? data.tech : undefined} />
 
       <p className="small muted" style={{ marginTop: 8 }}>At each home, pop the crawl door or attic hatch and look. Wet, moldy, rotten, sagging? Tap that home below, snap it, send it.</p>
 
@@ -79,7 +107,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
         {data.stops.some(s => s.leads) && <p className="small ok" style={{ marginBottom: 0 }}>Lead sent from {data.stops.filter(s => s.leads).length} stop{data.stops.filter(s => s.leads).length > 1 ? 's' : ''} today.</p>}
       </section>
 
-      <PestBoard today={data.day} preview={previewBoard} asTech={asTech ? data.tech : undefined} />
+      <PestBoard part="more" today={data.day} preview={previewBoard} asTech={asTech ? data.tech : undefined} />
 
       {data.recent.length > 0 && (
         <section className="card">

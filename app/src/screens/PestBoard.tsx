@@ -8,7 +8,8 @@ const RANGES = [{ key: 'week', label: 'This week' }, { key: 'month', label: 'Thi
 type RangeKey = typeof RANGES[number]['key'];
 
 /** The pest scoreboard. Lead/office: every tech in full. Tech: own numbers + rank only against the others. */
-export default function PestBoard({ today, preview, asTech }: { today: string; preview?: Board; asTech?: string }) {
+/** part: on a tech's page the game goes first ('top') and the older stat tiles go last ('more'). Default: both. */
+export default function PestBoard({ today, preview, asTech, part }: { today: string; preview?: Board; asTech?: string; part?: 'top' | 'more' }) {
   const [range, setRange] = useState<RangeKey>('month');
   const [data, setData] = useState<Board | null>(preview ?? null);
   const [err, setErr] = useState('');
@@ -25,18 +26,20 @@ export default function PestBoard({ today, preview, asTech }: { today: string; p
     </div>
   );
   // Techs (and "View as tech") get the game; the older stat tiles stay one tap away (Nathan 2026-12-15 redesign).
+  if (part === 'more' && (!data || data.full || preview)) return null;
   if (data && !data.full && !preview) return (
     <>
-      <PestGame today={today} asTech={asTech} />
-      <section className="card">
+      {part !== 'more' && <PestGame today={today} asTech={asTech} />}
+      {part !== 'top' && <section className="card">
         <details className="pest-more">
-          <summary><strong>More stats</strong> <span className="small muted">production, follow-ups, Sentricon</span></summary>
+          <summary><strong>More stats</strong> <span className="small muted">follow-ups, Sentricon, leads</span></summary>
           {chips}
           <MyStanding b={data} />
         </details>
-      </section>
+      </section>}
     </>
   );
+  if (!data && part) return part === 'top' ? <section className="card"><p className="muted small">Loading your scoreboard…</p>{err && <p className="warn-text small">{err}</p>}</section> : null;
   return (
     <>
     <section className="card">
@@ -62,7 +65,7 @@ function MyStanding({ b }: { b: Board }) {
   const me = b.rows.find(r => r.me);
   if (!me) return <p className="muted small">No stops on your route in this period yet.</p>;
   const tiles: { label: string; value: string; rank: number; sub?: string }[] = [
-    { label: b.dollars ? 'Revenue per hour' : 'Production per hour', value: b.dollars ? $(me.per_hour) : '', rank: me.rank_per_hour },
+    // No production/revenue per hour for techs (Nathan 2026-12-15: don't reward rushing; the goal is time-on-site accuracy)
     { label: 'Follow-ups', value: `${n(me.followups)}`, rank: me.rank_followups, sub: me.followup_pct != null ? `${me.followup_pct}% of your stops (fewer is better)` : undefined },
     { label: 'Leads sent', value: n(me.leads), rank: me.rank_leads, sub: me.leads_sold ? `${me.leads_sold} sold` : undefined },
     ...(me.time_pct != null && me.rank_time ? [{ label: 'Time on site accuracy', value: `${me.time_pct}%`, rank: me.rank_time,
@@ -81,22 +84,10 @@ function MyStanding({ b }: { b: Board }) {
         ))}
       </div>
       {me.sen_routed ? <p className="small">Sentricon checks: {me.sen_done} of {me.sen_routed} done.</p> : null}
-      <Standings rows={b.rows} />
       <TimeBoard b={b} />
       <LeadBoard rows={b.rows} />
       <CreditBoard rows={b.rows} />
     </>
-  );
-}
-
-/** Where everyone falls, names and order only (Nathan 2026-12-15: "the high level of where they fall"). */
-function Standings({ rows }: { rows: Row[] }) {
-  const order = [...rows].sort((a, b) => a.rank_per_hour - b.rank_per_hour || a.tech.localeCompare(b.tech));
-  return (
-    <div className="pest-standings">
-      <h4 className="pest-standings-h">Team standings (production per hour)</h4>
-      <ol>{order.map(r => <li key={r.tech} className={r.me ? 'me' : ''}>{r.tech}{r.me ? ' (you)' : ''}</li>)}</ol>
-    </div>
   );
 }
 
