@@ -41,7 +41,6 @@ function MyStanding({ b }: { b: Board }) {
   if (!me) return <p className="muted small">No stops on your route in this period yet.</p>;
   const tiles: { label: string; value: string; rank: number; sub?: string }[] = [
     { label: b.dollars ? 'Revenue per hour' : 'Production per hour', value: b.dollars ? $(me.per_hour) : '', rank: me.rank_per_hour },
-    { label: 'Stops per day', value: n(me.stops_per_day), rank: me.rank_stops, sub: `${n(me.done)} done` },
     { label: 'Follow-ups', value: `${n(me.followups)}`, rank: me.rank_followups, sub: me.followup_pct != null ? `${me.followup_pct}% of your stops (fewer is better)` : undefined },
     { label: 'Leads sent', value: n(me.leads), rank: me.rank_leads, sub: me.leads_sold ? `${me.leads_sold} sold` : undefined },
     ...(me.time_pct != null && me.rank_time ? [{ label: 'Time on site accuracy', value: `${me.time_pct}%`, rank: me.rank_time,
@@ -73,7 +72,7 @@ function Standings({ rows }: { rows: Row[] }) {
   const order = [...rows].sort((a, b) => a.rank_per_hour - b.rank_per_hour || a.tech.localeCompare(b.tech));
   return (
     <div className="pest-standings">
-      <div className="small muted">Team standings (production per hour)</div>
+      <h4 className="pest-standings-h">Team standings (production per hour)</h4>
       <ol>{order.map(r => <li key={r.tech} className={r.me ? 'me' : ''}>{r.tech}{r.me ? ' (you)' : ''}</li>)}</ol>
     </div>
   );
@@ -84,7 +83,7 @@ function LeadBoard({ rows }: { rows: Row[] }) {
   const order = [...rows].sort((a, b) => (b.leads ?? 0) - (a.leads ?? 0) || (b.leads_sold ?? 0) - (a.leads_sold ?? 0) || a.tech.localeCompare(b.tech));
   return (
     <div className="pest-standings">
-      <div className="small muted">Leads sent this period</div>
+      <h4 className="pest-standings-h">Leads sent this period</h4>
       <ol>{order.map(r => (
         <li key={r.tech} className={r.me ? 'me' : ''}>
           {r.tech}{r.me ? ' (you)' : ''}: {r.leads ?? 0} sent{r.leads_sold ? `, ${r.leads_sold} sold` : ''}
@@ -99,7 +98,7 @@ function CreditBoard({ rows }: { rows: Row[] }) {
   const order = [...rows].sort((a, b) => (b.sales_credit ?? 0) - (a.sales_credit ?? 0) || a.tech.localeCompare(b.tech));
   return (
     <div className="pest-standings">
-      <div className="small muted">Sales credit this period (20% of what your leads sold)</div>
+      <h4 className="pest-standings-h">Sales credit this period <span className="muted small">(20% of what your leads sold)</span></h4>
       <ol>{order.map(r => (
         <li key={r.tech} className={r.me ? 'me' : ''}>{r.tech}{r.me ? ' (you)' : ''}: {$(r.sales_credit ?? 0)}</li>
       ))}</ol>
@@ -115,14 +114,14 @@ function TimeBoard({ b }: { b: Board }) {
   const goal = b.time_rule?.goal ?? 80;
   return (
     <div className="pest-standings">
-      <div className="small muted">Time on site accuracy (goal {goal}%)</div>
+      <h4 className="pest-standings-h">Time on site accuracy <span className="muted small">(goal {goal}%)</span></h4>
       <ol>{order.map(r => (
         <li key={r.tech} className={r.me ? 'me' : ''}>
           {r.tech}{r.me ? ' (you)' : ''}: {r.time_pct}%{(r.time_pct ?? 0) >= goal ? ' ✓' : ''}
           <span className="muted">{r.time_rushed ? ` · ${r.time_rushed} rushed` : ''}</span>
         </li>
       ))}</ol>
-      <div className="small muted">{timeRuleText(b.time_rule)}</div>
+      <p className="small muted pest-rule">{timeRuleText(b.time_rule)}</p>
     </div>
   );
 }
