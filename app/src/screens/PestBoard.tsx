@@ -59,6 +59,7 @@ function MyStanding({ b }: { b: Board }) {
       </div>
       {me.sen_routed ? <p className="small">Sentricon checks: {me.sen_done} of {me.sen_routed} done.</p> : null}
       <Standings rows={b.rows} />
+      <LeadBoard rows={b.rows} />
     </>
   );
 }
@@ -70,6 +71,21 @@ function Standings({ rows }: { rows: Row[] }) {
     <div className="pest-standings">
       <div className="small muted">Team standings (production per hour)</div>
       <ol>{order.map(r => <li key={r.tech} className={r.me ? 'me' : ''}>{r.tech}{r.me ? ' (you)' : ''}</li>)}</ol>
+    </div>
+  );
+}
+
+/** Everyone's lead count (Nathan 2026-12-15: techs see each other's referrals, "that would inspire competition"). */
+function LeadBoard({ rows }: { rows: Row[] }) {
+  const order = [...rows].sort((a, b) => (b.leads ?? 0) - (a.leads ?? 0) || (b.leads_sold ?? 0) - (a.leads_sold ?? 0) || a.tech.localeCompare(b.tech));
+  return (
+    <div className="pest-standings">
+      <div className="small muted">Leads sent this period</div>
+      <ol>{order.map(r => (
+        <li key={r.tech} className={r.me ? 'me' : ''}>
+          {r.tech}{r.me ? ' (you)' : ''}: {r.leads ?? 0} sent{r.leads_sold ? `, ${r.leads_sold} sold` : ''}
+        </li>
+      ))}</ol>
     </div>
   );
 }
