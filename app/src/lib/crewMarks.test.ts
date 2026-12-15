@@ -60,6 +60,11 @@ describe('crawl space door safeguard and wall dimensions', () => {
     expect(drawingProblems([box('crawlspace', [{ id: 'd', kind: 'door', pts: [{ x: 0, y: 10 }] }])])).toEqual([]);
     expect(drawingProblems([box('crawlspace', [{ id: 'a', kind: 'access', pts: [{ x: 0, y: 10 }] }])])).toHaveLength(1);
     expect(drawingProblems([box('slab'), { ...box('crawlspace'), walls: [] }])).toEqual([]);
+    // John 2026-12-15: one door for the drawing; an added crawl section doesn't need its own
+    const door = [{ id: 'd', kind: 'door' as const, pts: [{ x: 0, y: 10 }] }];
+    expect(drawingProblems([box('crawlspace', door), box('crawlspace')])).toEqual([]);
+    expect(drawingProblems([box('crawlspace'), box('crawlspace', door)])).toEqual([]);
+    expect(drawingProblems([box('crawlspace'), box('crawlspace')])).toHaveLength(1);
   });
   it('labels every wall in feet and inches, outside the shape', () => {
     const pts = [{ x: 0, y: 0 }, { x: 24.5, y: 0 }, { x: 24.5, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }];

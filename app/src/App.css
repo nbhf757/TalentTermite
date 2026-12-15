@@ -552,7 +552,10 @@ input.note.needs { border-color: #e67e22; }
 .dd-branch { fill: #16a34a; }
 .angle-chips { margin: 0; }
 .plan-wrap { position: relative; }
-.plan-wrap .plan-fit { position: absolute; top: 8px; right: 8px; padding: 4px 10px; font-size: 13px; }
+.plan-wrap .plan-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+.plan-wrap .plan-tools button { padding: 4px 10px; font-size: 13px; }
+.plan-wrap .plan-tools button.active, .dd-canvas.moving { cursor: grab; }
+.plan-wrap .plan-tools button.active { background: #e0f2fe; border-color: #0284c7; }
 .footprint.zoomable { touch-action: none; user-select: none; -webkit-user-select: none; }
 .fp-name.name-tap { cursor: pointer; text-decoration: underline dotted; }
 

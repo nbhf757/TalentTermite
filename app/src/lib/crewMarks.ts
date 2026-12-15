@@ -8,10 +8,14 @@
 // Findings and notes get numbers for the legend; products are counted instead (e.g. "23 piers").
 import { placedVertices, type Point, type Section } from './footprint';
 
-/** Safeguard (Nathan 2026-12-04): every drawn crawl space needs its crawl space door on the drawing before the rep moves on. */
+/** Safeguard (Nathan 2026-12-04): a drawn crawl space needs its crawl space door on the drawing before the rep moves on.
+ *  One door for the whole drawing (John Tessier 2026-12-15): added sections (bump-outs, additions) don't need their own. */
 export function drawingProblems(sections: Pick<Section, 'label' | 'areaType' | 'walls' | 'marks'>[]): string[] {
-  return sections.flatMap((s, i) => s.areaType === 'crawlspace' && s.walls.length && !(s.marks ?? []).some(m => m.kind === 'door' && m.pts.length)
-    ? [`${(s.label ?? '').trim() || `Section ${i + 1}`}: add the crawl space door to the drawing (tap the Z Crawl space door button, then tap the wall).`] : [])
+  const crawl = sections.findIndex(s => s.areaType === 'crawlspace' && s.walls.length);
+  const hasDoor = sections.some(s => (s.marks ?? []).some(m => m.kind === 'door' && m.pts.length));
+  const first = sections[crawl];
+  return (first && !hasDoor
+    ? [`${(first.label ?? '').trim() || `Section ${crawl + 1}`}: add the crawl space door to the drawing (tap the Z Crawl space door button, then tap the wall).`] : [])
     .concat(sections.some(s => (s.marks ?? []).some(m => m.kind === 'damage' && !(m.size ?? '').trim()))
       ? ['Pick the type for each Damage mark: moisture or other.'] : [])
     .concat(sections.some(s => (s.marks ?? []).some(m => m.kind === 'damage' && m.size === 'Other' && !(m.note ?? '').trim()))

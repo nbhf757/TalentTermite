@@ -46,6 +46,9 @@ export function snapWall(dxFt: number, dyFt: number, angle: boolean | AngleMode,
 }
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
+/** A wheel event from a touchpad two-finger slide (move the drawing) rather than a mouse wheel or pinch (zoom). */
+export const isPanWheel = (e: Pick<WheelEvent, 'ctrlKey' | 'deltaMode' | 'deltaX' | 'deltaY'>) =>
+  !e.ctrlKey && e.deltaMode === 0 && (e.deltaX !== 0 || Math.abs(e.deltaY) < 50); // a mouse wheel notch is 100+
 const endOf = (from: Point, w: Wall) => { const r = (w.dirDeg * Math.PI) / 180; return { x: from.x + w.lengthFt * Math.cos(r), y: from.y + w.lengthFt * Math.sin(r) }; };
 function nearestOnSeg(p: Point, a: Point, b: Point) {
   const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
@@ -219,9 +222,16 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
     setZoom(npx / fit.px);
     setPan({ x: f0.x - (fx - 0.5) * (W / npx) - fit.cx, y: f0.y - (fy - 0.5) * (H / npx) - fit.cy });
   };
-  // Mouse wheel / trackpad zoom on a computer.
+  // On a computer (John 2026-12-15): a mouse wheel or a touchpad pinch zooms; two fingers sliding on a touchpad move the drawing.
   const wheelRef = useRef<(e: WheelEvent) => void>(() => {});
-  wheelRef.current = e => { e.preventDefault(); zoomAround({ x: e.clientX, y: e.clientY }, toFt(e), pxPerFt * (e.deltaY < 0 ? 1.15 : 1 / 1.15)); };
+  wheelRef.current = e => {
+    e.preventDefault();
+    if (isPanWheel(e)) { setPan(q => ({ x: q.x + e.deltaX / pxPerFt, y: q.y + e.deltaY / pxPerFt })); return; }
+    zoomAround({ x: e.clientX, y: e.clientY }, toFt(e), pxPerFt * Math.pow(1.15, Math.max(-3, Math.min(3, -e.deltaY / (e.ctrlKey ? 10 : 100)))));
+  };
+  // Move mode, or the right / middle mouse button: dragging slides the drawing instead of drawing a wall.
+  const [moveMode, setMoveMode] = useState(false);
+  const sliding = useRef<{ x: number; y: number; pan: Point } | null>(null);
   useEffect(() => {
     const el = svgRef.current; if (!el) return;
     const h = (e: WheelEvent) => wheelRef.current(e);
@@ -242,6 +252,10 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
       return;
     }
     if (pinched.current) return;
+    if (moveMode || e.button === 1 || e.button === 2) {
+      sliding.current = { x: e.clientX, y: e.clientY, pan: frozen ? { x: frozen.cx - fit.cx, y: frozen.cy - fit.cy } : pan };
+      return;
+    }
     ptr.current = { x: e.clientX, y: e.clientY };
     // a tap on a wall selects it; a drag (even one starting on a wall) draws the next wall
     const wallEl = (e.target as Element).closest('.dd-wall');
@@ -249,7 +263,10 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
     // Off the blue dot, on a corner or a wall of a finished (or not started) shape: the new wall starts there.
     const nearDot = Math.hypot(p.x - last.x, p.y - last.y) <= tolFt * 1.5;
     const done = walls.length === 0 || (walls.length >= 3 && !closingWall(walls));
-    const from = !nearDot && done && onBranch ? branchPoint(p, shapes, tolFt) : null;
+    // An empty added section starts wherever the rep presses (John 2026-12-15), on a nearby corner or wall if close.
+    const anywhere = walls.length === 0 && others.length > 0 && onBranch;
+    const from = anywhere ? branchPoint(p, shapes, tolFt) ?? { x: Math.round(p.x), y: Math.round(p.y) }
+      : !nearDot && done && onBranch ? branchPoint(p, shapes, tolFt) : null;
     setFrozen({ cx, cy, px: pxPerFt });
     setDrag({ sx: p.x, sy: p.y, wall: null, onWall: wallEl ? Number(wallEl.getAttribute('data-i')) : null, from, at: null });
   };
@@ -260,6 +277,8 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
       zoomAround(mid, pinch.current.f0, pinch.current.px0 * (d / pinch.current.d0));
       return;
     }
+    const sl = sliding.current;
+    if (sl) { setPan({ x: sl.pan.x - (e.clientX - sl.x) / pxPerFt * (W / svgRef.current!.getBoundingClientRect().width), y: sl.pan.y - (e.clientY - sl.y) / pxPerFt * (W / svgRef.current!.getBoundingClientRect().width) }); return; }
     ptr.current = { x: e.clientX, y: e.clientY };
     const d = dragNow.current;
     if (!d) return;
@@ -269,6 +288,7 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
     fingers.current.delete(e.pointerId);
     if (fingers.current.size < 2) pinch.current = null;
     if (fingers.current.size === 0) pinched.current = false;
+    if (sliding.current) { sliding.current = null; return; }
     const drag = dragNow.current;
     if (drag?.wall) {
       if (drag.from && onBranch) onBranch(drag.from, drag.wall);
@@ -289,7 +309,7 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
 
   return (
     <div className="dragdraw">
-      <svg ref={svgRef} viewBox={`${vx} ${vy} ${viewW} ${viewH}`} className="dd-canvas"
+      <svg ref={svgRef} viewBox={`${vx} ${vy} ${viewW} ${viewH}`} className={`dd-canvas${moveMode ? ' moving' : ''}`} onContextMenu={e => e.preventDefault()}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         {gridLines}
         <text x={vx + 6 / pxPerFt} y={vy + viewH - 8 / pxPerFt} fontSize={11 / pxPerFt} className="fp-scale-text" pointerEvents="none">Grid squares are {GRID_FT} ft</text>
@@ -321,13 +341,14 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
         <circle cx={o.x} cy={o.y} r={4 / pxPerFt} className="fp-start" />
         <circle cx={last.x} cy={last.y} r={6 / pxPerFt} className="dd-end" />
       </svg>
-      <p className="muted small">Drag anywhere to draw the next wall from the blue dot. Walls snap to {angle === 'any' ? 'any angle (whole degrees)' : angle === '45' ? '45°' : 'right angles'} and whole feet, and land right on a corner or wall you drag near (green ring). Once a shape is closed, drag off one of its corners or walls to start a new section there (a bump-out or porch). Two fingers zoom and slide the drawing. Tap a wall to type its exact length.</p>
+      <p className="muted small">Drag anywhere to draw the next wall from the blue dot. Walls snap to {angle === 'any' ? 'any angle (whole degrees)' : angle === '45' ? '45°' : 'right angles'} and whole feet, and land right on a corner or wall you drag near (green ring). Once a shape is closed, drag off one of its corners or walls to start a new section there (a bump-out or porch). {walls.length === 0 && others.length > 0 ? ' This section is empty: press where it starts and drag out its first wall.' : ''} Two fingers zoom and slide the drawing; on a computer, the mouse wheel zooms and ✋ Move (or the right mouse button) slides it. Tap a wall to type its exact length.</p>
       <div className="row">
         <div className="chips angle-chips" role="group" aria-label="Wall angles">
           <button className={angle === 'square' ? 'opt active' : 'opt'} onClick={() => setAngle('square')}>Square</button>
           <button className={angle === '45' ? 'opt active' : 'opt'} onClick={() => setAngle('45')}>45°</button>
           <button className={angle === 'any' ? 'opt active' : 'opt'} onClick={() => setAngle('any')}>Any angle</button>
         </div>
+        <button className={moveMode ? 'opt active' : 'opt'} onClick={() => setMoveMode(m => !m)} title="Drag to slide the drawing instead of drawing walls">✋ Move</button>
         <button onClick={() => setZoom(z => Math.min(z * 1.4, 6))}>Zoom in</button>
         <button onClick={() => setZoom(z => Math.max(z / 1.4, 0.3))}>Zoom out</button>
         {zoomed && <button onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>Fit drawing</button>}
