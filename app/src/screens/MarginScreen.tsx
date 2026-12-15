@@ -3,6 +3,7 @@ import {
   LEFT_OUT_LABEL, PERIODS, addHandCost, byMonth, loadHandCosts, loadJobs, loadMaterialRates, loadQboMaterials, markReviewed, marginOf, marginPct,
   materialsCheck, needsMaterials, periodMonths, rankJobs, saveMaterialRate, summarize,
   type HandCost, type MarginJob, type MaterialRate, type PeriodKey, type QboMonth, type Summary,
+  crewLogLow,
 } from '../lib/jobMargin';
 import { todayET } from '../lib/board';
 
@@ -10,7 +11,7 @@ const $ = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleStrin
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(1)}%`);
 const monthLabel = (m: string) => new Date(`${m}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const dayLabel = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', timeZone: 'UTC' }) : '');
-const MAT_SRC: Record<string, string> = { hand: 'hand-added', app: 'app proposal', none_needed: 'no materials on this work', estimate: 'estimated' };
+const MAT_SRC: Record<string, string> = { hand: 'hand-added', crew: 'logged by the crew lead', app: 'app proposal', none_needed: 'no materials on this work', estimate: 'estimated' };
 
 /** Job margin (owner/admin only): share of revenue by period for counted jobs, what was left out and why,
  *  best and worst jobs, and a review list for hand-added costs. Read-only toward FieldRoutes. */
@@ -164,6 +165,11 @@ function JobLine({ j, score }: { j: MarginJob; score: number }) {
             {j.materials_source === 'estimate' ? ` estimated (${j.material_pct ?? '?'}% for ${(j.material_family_label ?? 'this work').toLowerCase()})` : ` (${MAT_SRC[j.materials_source ?? ''] ?? 'known'})`}
           </div>
         )}
+        {j.materials_source === 'crew' && ((j.crew_uncosted_items ?? 0) > 0 || crewLogLow(j)) && (
+          <div className="small warn-text">
+            {(j.crew_uncosted_items ?? 0) > 0 ? `${j.crew_uncosted_items} crew-logged item${j.crew_uncosted_items === 1 ? '' : 's'} not in the materials list (no price yet). ` : ''}
+            {crewLogLow(j) ? `Crew log is under half the usual ${j.material_pct}% for this work (${j.crew_logged_visits ?? 0} visit${j.crew_logged_visits === 1 ? '' : 's'} logged). Check it.` : ''}
+          </div>)}
         {littleGps(j) && <div className="small warn-text">Little GPS time for the job size: crew may have ridden in a truck without GPS, or the visit wasn't matched. Check before trusting this one.</div>}
       </td>
       <td className="num">{$(j.revenue)}</td>

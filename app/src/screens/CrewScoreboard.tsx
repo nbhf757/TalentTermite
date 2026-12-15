@@ -6,11 +6,14 @@ import CrewJobCard from './CrewJobCard';
 import { loadPhotos, photoState, type PhotoData } from '../lib/crewPhotos';
 import { CallbacksCard, VisitCard } from './CrewGameScreen';
 import { withReviews, type ReviewLink } from '../lib/reviews';
+import CrewMaterials from '../components/CrewMaterials';
+import { loadLogged, type LoggedMap, type VisitMaterials } from '../lib/crewMaterials';
 
 const fmtTime = (t?: string) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const hm = (m: number) => { m = Math.abs(m); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`; };
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const short = (v: Visit) => (v.customer ?? '').replace(/^\d{5} /, ''); // FieldRoutes names some jobs "23503 Khatri"
 
 /**
@@ -19,17 +22,19 @@ const short = (v: Visit) => (v.customer ?? '').replace(/^\d{5} /, ''); // FieldR
  * Tapping a job opens its card (layout A, Nathan 2026-12-15): address to navigate, the job's items, the clock, and an
  * optional Done.
  */
-export default function CrewScoreboard({ onFull, crew, preview, previewTime, previewPhotos, reviewPreview }: { onFull: () => void; crew?: string; reviewPreview?: ReviewLink; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData }) {
+export default function CrewScoreboard({ onFull, crew, preview, previewTime, previewPhotos, reviewPreview, previewMaterials }: { onFull: () => void; crew?: string; reviewPreview?: ReviewLink; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData; previewMaterials?: { logged: LoggedMap; sheet?: VisitMaterials } }) {
   const [data, setData] = useState<GameData | null>(preview ?? null);
   const [time, setTime] = useState<TimeData | null>(previewTime ?? null);
   const [photos, setPhotos] = useState<PhotoData | null>(previewPhotos ?? null); // CompanyCam check; the page works without it
+  const [mats, setMats] = useState<LoggedMap>(previewMaterials?.logged ?? {}); // visits with materials logged (item count)
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [period, setPeriod] = useState<'week' | 'month'>('week');
   const load = useCallback(() => {
     if (preview) return;
-    loadGame(crew).then(d => { setData(d); withReviews(d).then(x => setData(cur => (cur && cur.today === x.today && cur.crew === x.crew ? { ...cur, reviews: x.reviews, review_points: x.review_points } : cur))); loadTime(d.crew).then(setTime).catch(() => setTime(null)); loadPhotos(crew).then(setPhotos).catch(() => setPhotos(null)); }).catch(e => setErr((e as Error).message));
+    loadGame(crew).then(d => { setData(d); withReviews(d).then(x => setData(cur => (cur && cur.today === x.today && cur.crew === x.crew ? { ...cur, reviews: x.reviews, review_points: x.review_points } : cur))); loadTime(d.crew).then(setTime).catch(() => setTime(null)); loadPhotos(crew).then(setPhotos).catch(() => setPhotos(null));
+      loadLogged(addDays(d.today, -7), d.today, crew).then(setMats).catch(() => setMats({})); }).catch(e => setErr((e as Error).message));
   }, [preview, crew]);
   useEffect(() => { load(); }, [load]);
 
@@ -87,6 +92,11 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
         {more ? <><VisitCard v={job} d={data} t={time} open onOpen={() => setMore(false)} onSave={save} />
           <button className="link small" onClick={() => setMore(false)}>← Back to the job</button></>
           : <CrewJobCard n={i + 1} v={job} d={data} t={time} onSave={save} onMore={() => setMore(true)} photos={job.reservice ? undefined : photos?.jobs[job.id]} reviewPreview={reviewPreview} />}
+        {!more && !job.reservice && job.day <= data.today && (
+          <section className="card cm-card">
+            <CrewMaterials key={job.id} appointmentId={job.id} logged={mats[job.id]} preview={previewMaterials?.sheet}
+              onSaved={n => setMats(m => ({ ...m, [job.id]: n }))} />
+          </section>)}
         {rest.length > 0 && <div className="sb-then small"><b>Then:</b> {rest.map(v => (
           <button key={v.id} className="link" onClick={() => go(v.id)}>{fmtTime(v.start)} {short(v)}</button>))}</div>}
       </div>
@@ -166,11 +176,11 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
         {[...done, ...left, ...view.all.filter(v => v.reservice)].map(v => (
           <button key={v.id} className={`sb-row${isDone(v) ? '' : ' muted'}`} onClick={() => go(v.id)}>
             <span>{isDone(v) ? `✓ ${short(v)}` : `${fmtTime(v.start)} ${short(v)}`}{v.reservice ? <span className={v.charged ? 'cb-text' : 'muted'}> · {v.charged ? 'callback' : 'return visit'}</span> : ''}</span>
-            <span className={isDone(v) ? 'ok-text' : ''}>{camBadge(v)}{isDone(v) ? 'Done' : v.points > 0 ? `${v.points} pts` : ''} ›</span>
+            <span className={isDone(v) ? 'ok-text' : ''}>{camBadge(v)}{!v.reservice && v.id in mats ? <span className="sb-cam ok" title="Materials logged">🧱✓</span> : null}{isDone(v) ? 'Done' : v.points > 0 ? `${v.points} pts` : ''} ›</span>
           </button>))}
       </section>}
       {photoLine && <div className={`small sb-center ${photoLine.all ? 'ok-text' : 'warn-text'}`}>{photoLine.text}</div>}
-      {view.all.length > 0 && <div className="small muted sb-center">Tap a job for the address, the work, the clock and photos.</div>}
+      {view.all.length > 0 && <div className="small muted sb-center">Tap a job for the address, the work, the clock, photos and materials used.</div>}
 
       {time && <OnSiteBar t={time} today={data.today} />}
 
