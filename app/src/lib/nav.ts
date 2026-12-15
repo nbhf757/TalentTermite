@@ -2,7 +2,7 @@
 // Jobs and Close out tabs removed (Nathan 2026-12-14): Board covers sold jobs and close-out lives in FieldRoutes.
 // On a phone the tabs are a bar at the bottom; past five, the rest go under More.
 
-export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'wdis' | 'margin' | 'prices' | 'owners' | 'crew';
+export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'wdis' | 'margin' | 'prices' | 'owners' | 'crew' | 'pest';
 export type Tab = { view: View; label: string; icon: string };
 
 const ALL: (Tab & { roles: string[] })[] = [
@@ -13,6 +13,8 @@ const ALL: (Tab & { roles: string[] })[] = [
   { view: 'board', label: 'Board', icon: '📊', roles: ['admin', 'manager', 'office'] },
   { view: 'crew', label: 'Crews', icon: '🎯', roles: ['admin', 'manager', 'office', 'crew'] },
   { view: 'sales', label: 'Sales', icon: '🏆', roles: ['admin', 'manager', 'office'] },
+  // Pest techs (Nathan 2026-12-15): full scoreboard, tech leads, any tech's day. Pest techs themselves get one page (App.tsx).
+  { view: 'pest', label: 'Pest', icon: '🪲', roles: ['admin', 'manager', 'office'] },
   { view: 'wdis', label: 'WDIs', icon: '🐜', roles: ['admin', 'manager', 'office'] },
   { view: 'margin', label: 'Margin', icon: '💰', roles: ['admin'] },
   { view: 'prices', label: 'Prices', icon: '💲', roles: ['admin'] },
@@ -52,5 +54,6 @@ export function startView(role: string, saved: string | null, extra: Extra = {})
   const tabs = tabsFor(role, extra);
   if (saved && tabs.some(t => t.view === saved)) return saved as View;
   if (role === 'crew') return 'crew';
+  if (role === 'pest') return 'pest';
   return role === 'rep' ? 'schedule' : 'proposal';
 }

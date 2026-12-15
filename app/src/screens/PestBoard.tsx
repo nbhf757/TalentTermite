@@ -1,0 +1,105 @@
+import { useEffect, useState } from 'react';
+import { boardRange, loadBoard, rankText, type Board, type Row } from '../lib/pest';
+
+const $ = (v?: number) => (v == null ? '–' : v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }));
+const n = (v?: number) => (v == null ? '–' : String(v));
+const RANGES = [{ key: 'week', label: 'This week' }, { key: 'month', label: 'This month' }, { key: 'last_month', label: 'Last month' }] as const;
+type RangeKey = typeof RANGES[number]['key'];
+
+/** The pest scoreboard. Lead/office: every tech in full. Tech: own numbers + rank only against the others. */
+export default function PestBoard({ today, preview }: { today: string; preview?: Board }) {
+  const [range, setRange] = useState<RangeKey>('month');
+  const [data, setData] = useState<Board | null>(preview ?? null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (preview) return;
+    const r = boardRange(range, today);
+    setData(null);
+    loadBoard(r.from, r.to).then(setData).catch(e => setErr((e as Error).message));
+  }, [range, today, preview]);
+
+  return (
+    <section className="card">
+      <div style={{ marginTop: 8 }}>
+        <strong>Scoreboard</strong>
+        <div className="chips" style={{ marginTop: 6 }}>
+          {RANGES.map(r => <button key={r.key} className={range === r.key ? 'primary' : ''} onClick={() => setRange(r.key)}>{r.label}</button>)}
+        </div>
+      </div>
+      {err && <p className="warn-text small">{err}</p>}
+      {!data ? <p className="muted small">Loading…</p> : data.full ? <FullTable b={data} /> : <MyStanding b={data} />}
+      <p className="small muted" style={{ marginBottom: 0 }}>
+        From FieldRoutes and truck GPS, nothing to enter. Follow-ups count against whoever did that customer's last regular service.
+        {data?.dollars ? ' Revenue per hour = value of completed visits (plan visits at their yearly value ÷ visits a year) ÷ hours from leaving home to getting back (GPS; FieldRoutes check-ins when there is no GPS). Today is left out of $/hr until the day is over.' : ''}
+      </p>
+    </section>
+  );
+}
+
+function MyStanding({ b }: { b: Board }) {
+  const me = b.rows.find(r => r.me);
+  if (!me) return <p className="muted small">No stops on your route in this period yet.</p>;
+  const tiles: { label: string; value: string; rank: number; sub?: string }[] = [
+    { label: b.dollars ? 'Revenue per hour' : 'Production per hour', value: b.dollars ? $(me.per_hour) : '', rank: me.rank_per_hour },
+    { label: 'Stops per day', value: n(me.stops_per_day), rank: me.rank_stops, sub: `${n(me.done)} done` },
+    { label: 'Follow-ups', value: `${n(me.followups)}`, rank: me.rank_followups, sub: me.followup_pct != null ? `${me.followup_pct}% of your stops (fewer is better)` : undefined },
+    { label: 'Leads sent', value: n(me.leads), rank: me.rank_leads, sub: me.leads_sold ? `${me.leads_sold} sold` : undefined },
+  ];
+  return (
+    <>
+      <div className="pest-tiles">
+        {tiles.map(t => (
+          <div key={t.label} className={`pest-tile${t.rank === 1 ? ' top' : ''}`}>
+            <div className="small muted">{t.label}</div>
+            <div className="pest-rank">{t.rank === 1 ? '🥇 ' : ''}{rankText(t.rank, me.of)}</div>
+            {t.value && <div className="pest-val">{t.value}</div>}
+            {t.sub && <div className="small muted">{t.sub}</div>}
+          </div>
+        ))}
+      </div>
+      {me.sen_routed ? <p className="small">Sentricon checks: {me.sen_done} of {me.sen_routed} done.</p> : null}
+      <Standings rows={b.rows} />
+    </>
+  );
+}
+
+/** Where everyone falls, names and order only (Nathan 2026-12-15: "the high level of where they fall"). */
+function Standings({ rows }: { rows: Row[] }) {
+  const order = [...rows].sort((a, b) => a.rank_per_hour - b.rank_per_hour || a.tech.localeCompare(b.tech));
+  return (
+    <div className="pest-standings">
+      <div className="small muted">Team standings (production per hour)</div>
+      <ol>{order.map(r => <li key={r.tech} className={r.me ? 'me' : ''}>{r.tech}{r.me ? ' (you)' : ''}</li>)}</ol>
+    </div>
+  );
+}
+
+function FullTable({ b }: { b: Board }) {
+  const total = b.rows.reduce((a, r) => ({ rev: a.rev + (r.revenue ?? 0), done: a.done + (r.done ?? 0), leads: a.leads + (r.leads ?? 0) }), { rev: 0, done: 0, leads: 0 });
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table className="results pest-table">
+        <thead><tr>
+          <th>Tech</th>{b.dollars && <th>$/hr</th>}<th>Stops/day</th><th>Done</th><th>Follow-ups</th><th>Sentricon</th><th>Leads (sold)</th><th>Referral pay</th>{b.dollars && <th>Revenue</th>}<th>Hours</th>
+        </tr></thead>
+        <tbody>
+          {b.rows.map(r => (
+            <tr key={r.tech}>
+              <td>{r.rank_per_hour === 1 ? '🥇 ' : ''}{r.tech}</td>
+              {b.dollars && <td><strong>{$(r.per_hour)}</strong></td>}
+              <td>{n(r.stops_per_day)}</td>
+              <td>{n(r.done)}{r.routed && r.routed > (r.done ?? 0) ? <span className="muted"> / {r.routed}</span> : null}</td>
+              <td>{n(r.followups)}{r.followup_pct != null ? <span className="muted"> ({r.followup_pct}%)</span> : null}</td>
+              <td>{r.sen_routed ? `${r.sen_done}/${r.sen_routed}` : '–'}</td>
+              <td>{n(r.leads)}{r.leads_sold ? ` (${r.leads_sold})` : ''}</td>
+              <td>{r.bonus != null ? `$${Math.round(r.bonus).toLocaleString('en-US')}` : '–'}</td>
+              {b.dollars && <td>{$(r.revenue)}</td>}
+              <td>{n(r.hours)}{r.gps_days != null && r.days ? <span className="muted small"> {r.gps_days < r.days ? `(${r.days - r.gps_days}d no GPS)` : ''}</span> : null}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot><tr><td><strong>Team</strong></td>{b.dollars && <td />}<td /><td>{total.done}</td><td /><td /><td>{total.leads}</td>{b.dollars && <td>{$(total.rev)}</td>}<td /></tr></tfoot>
+      </table>
+    </div>
+  );
+}

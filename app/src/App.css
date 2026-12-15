@@ -639,5 +639,48 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .sb-cam.ok { opacity: 1; color: #15803d; }
 .sb-cam.miss { opacity: 1; color: var(--warn); }
 
+/* Pest techs (Nathan 2026-12-15) */
+.pest-big { display: block; width: 100%; font-size: 22px; font-weight: 800; padding: 18px; margin-top: 12px; border-radius: 14px; }
+.pest-flash { background: #eef7e3; border: 1px solid var(--green); border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; }
+.pest-pick { max-width: 170px; }
+.pest-stop { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 4px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: #fff; }
+.pest-stop-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.pest-stop-main .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pest-stop-go { color: #3f6d10; font-weight: 600; font-size: 13px; white-space: nowrap; }
+.pest-dot { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); }
+.pest-dot.done { color: #1a7f37; font-weight: 700; font-size: 16px; }
+.pest-spots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.pest-spots button { padding: 12px 4px; font-weight: 600; }
+.pest-spot-icon { display: block; font-size: 22px; }
+.pest-findings { display: flex; flex-direction: column; gap: 6px; }
+.pest-finding { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 12px; font-size: 16px; background: #fff; margin-bottom: 6px; }
+.pest-finding.on { border-color: var(--green); background: #f3faea; font-weight: 600; }
+.pest-box { width: 22px; height: 22px; border: 2px solid var(--line); border-radius: 6px; display: inline-grid; place-items: center; color: #fff; flex: none; }
+.pest-finding.on .pest-box { background: var(--green); border-color: var(--green); }
+.pest-photo { display: block; text-align: center; padding: 14px; border: 2px dashed var(--line); border-radius: 12px; margin: 10px 0; font-weight: 600; cursor: pointer; background: #fff; }
+.pest-send { display: block; width: 100%; padding: 16px; font-size: 18px; font-weight: 800; margin: 12px 0 24px; border-radius: 12px; }
+.pest-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 8px 0; }
+.pest-tile { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff; }
+.pest-tile.top { border-color: #d4a514; background: #fffbea; }
+.pest-rank { font-size: 18px; font-weight: 800; }
+.pest-val { font-size: 20px; font-weight: 800; }
+.pest-standings ol { margin: 4px 0 8px; padding-left: 22px; }
+.pest-standings li.me { font-weight: 800; color: #3f6d10; }
+.pest-table td, .pest-table th { white-space: nowrap; padding: 6px 8px; text-align: left; }
+.pest-status { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #eef2f6; white-space: nowrap; }
+.pest-status.new { background: #fff4e5; color: #9a5b00; }
+.pest-status.booked { background: #e8f1fe; color: #1d4ed8; }
+.pest-status.sold { background: #e6f6ea; color: #1a7f37; }
+.pest-status.no_sale { background: #f1f1f1; color: #6b7280; }
+.pest-thumbs { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.pest-thumbs img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+/* Pest referral pay card ($50 per 5 counted leads, $100 per sale) */
+.pest-earned-row { display: flex; gap: 24px; margin: 6px 0; }
+.pest-earned-big { font-size: 26px; font-weight: 800; color: var(--green, #1f8a4c); }
+.pest-progress { display: flex; gap: 6px; margin: 6px 0 2px; }
+.pest-progress span { flex: 1; height: 10px; border-radius: 5px; background: var(--line, #ddd); }
+.pest-progress span.on { background: var(--green, #1f8a4c); }
+.pest-homeowner { margin: 8px 0; }
+.pest-homeowner .pest-spots { margin-top: 4px; }
 /* Total points on the schedule today (Nathan 2026-12-15: show what's possible, not just the 100 goal) */
 .sb-possible { text-align: center; font-size: 15px; color: #166534; margin: 2px 0 4px; }

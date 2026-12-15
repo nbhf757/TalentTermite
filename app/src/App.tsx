@@ -30,6 +30,10 @@ import { usePastWork } from './lib/pastWork';
 import ScheduleScreen from './screens/ScheduleScreen';
 import BoardScreen from './screens/BoardScreen';
 import SalesScreen from './screens/SalesScreen';
+import PestHome from './screens/PestHome';
+import PestLeads from './screens/PestLeads';
+import PestOffice from './screens/PestOffice';
+import { myPestTech } from './lib/pest';
 import MarginScreen from './screens/MarginScreen';
 import CrewGameScreen from './screens/CrewGameScreen';
 import CrewLeadHome from './screens/CrewLeadHome';
@@ -80,6 +84,7 @@ export default function App() {
   const [crewLead, setCrewLead] = useState<string | null>(null); // crew game: the crew this user leads, if any
   const [isOwner, setIsOwner] = useState(false); // Owners tab: the database decides (public.owners), not the role
   const [priceEditor, setPriceEditor] = useState(false); // Prices tab beyond admins (public.price_editors, e.g. Lindsey)
+  const [pestLead, setPestLead] = useState(false); // pest lead (Mike Lemley) sees every tech (public.pest_techs.is_lead)
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
   const [view, setViewRaw] = useState<View | null>(null);
   const [sub, setSub] = useState<'materials' | 'education' | null>(null); // pages under Prices
@@ -93,7 +98,9 @@ export default function App() {
       supabase.rpc('is_owner'),
       myCrew(),
       supabase.rpc('can_edit_prices'),
-    ]).then(([{ data }, own, lead, pe]) => {
+      myPestTech(),
+    ]).then(([{ data }, own, lead, pe, pt]) => {
+      setPestLead(!!pt?.lead);
       const r = data?.role ?? '';
       const o = own.data === true;
       const p = pe.data === true;
@@ -289,9 +296,26 @@ export default function App() {
     </div>
   );
 
+  // Pest techs see one page too (Nathan 2026-12-15): "I saw something" with crawl/attic prompts, today's homes, and the
+  // scoreboard (own numbers + rank; the pest lead sees everyone and can open any tech's day).
+  if (role === 'pest') return (
+    <div className="app">
+      <header className="topbar">
+        <span className="brand">Talent</span>
+        <span className="sub">Pest</span>
+        <span className="top-actions">
+          <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
+        </span>
+      </header>
+      <UpdateBanner />
+      <main><PestHome canPick={pestLead} /></main>
+      <FeedbackButton screen="Pest" proposalRef={null} />
+    </div>
+  );
+
   // Which screen the rep is on and which proposal, sent with each feedback note.
   const v: View = view ?? 'proposal';
-  const fbScreen = v === 'crew' ? 'Crews' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
+  const fbScreen = v === 'crew' ? 'Crews' : v === 'pest' ? 'Pest techs' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
     : v === 'schedule' ? 'Schedule' : v === 'owners' ? 'Owners' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
@@ -343,7 +367,9 @@ export default function App() {
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
       : v === 'crew' ? <main>{['admin', 'manager', 'office'].includes(role) ? <CrewGameScreen canPickCrew /> : <CrewLeadHome />}</main>
       : v === 'sales' ? <main><SalesScreen onClose={back}
-          openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} /><OutsideProposals /></>} /></main>
+          openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} /><OutsideProposals /></>}
+          techLeads={<PestLeads />} /></main>
+      : v === 'pest' ? <main><PestOffice onClose={back} /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
       : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} onClose={back} /></main>

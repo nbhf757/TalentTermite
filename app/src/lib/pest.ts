@@ -1,0 +1,208 @@
+// Pest tech screens (Nathan 2026-12-15). FieldRoutes stays the tech's work app; this adds two things:
+//  1. "I saw something": at a stop the tech pops the crawl door or attic hatch (they're trained to look from the entrance),
+//     taps what they saw from a short prompt list, adds a photo and sends. The office gets an email and the lead is tracked
+//     under Sales > Tech leads (new -> booked -> sold / no sale).
+//  2. A scoreboard from FieldRoutes + GPS with no extra taps. The pest lead (Mike Lemley) and the office see every tech;
+//     other techs see their own numbers and only their rank against the others. Server: pest_today, pest_scoreboard RPCs.
+import { supabase } from './supabase';
+
+export type Spot = 'crawl' | 'attic' | 'outside';
+export type Finding = { key: string; label: string; spot: Spot };
+
+/** What to look for, by where the tech is looking. Keys are stored on the lead; labels must match the alert email
+ *  (supabase/functions/pest-lead-alert/email.ts). Crawls and attics are where the money is (Nathan 2026-12-15). */
+export const FINDINGS: Finding[] = [
+  { key: 'standing_water', label: 'Standing water', spot: 'crawl' },
+  { key: 'wet_soil', label: 'Wet or muddy soil', spot: 'crawl' },
+  { key: 'barrier_torn', label: 'Vapor barrier torn, missing or wet', spot: 'crawl' },
+  { key: 'mold', label: 'Mold or fungus on wood', spot: 'crawl' },
+  { key: 'wood_rot', label: 'Rotted, sagging or damaged wood', spot: 'crawl' },
+  { key: 'insulation_down', label: 'Insulation falling down or wet', spot: 'crawl' },
+  { key: 'dehu_off', label: 'Dehumidifier off or not draining', spot: 'crawl' },
+  { key: 'musty', label: 'Musty smell / high humidity', spot: 'crawl' },
+  { key: 'termites', label: 'Termite signs (tubes, damage)', spot: 'crawl' },
+  { key: 'attic_insulation', label: 'Attic insulation thin or matted', spot: 'attic' },
+  { key: 'attic_moisture', label: 'Attic moisture, mold or roof leak stains', spot: 'attic' },
+  { key: 'attic_pests', label: 'Rodent or wildlife signs in attic', spot: 'attic' },
+  { key: 'yard_water', label: 'Water pooling at the foundation', spot: 'outside' },
+  { key: 'gutters', label: 'Gutters or downspouts dumping at the house', spot: 'outside' },
+  { key: 'wood_outside', label: 'Rotted trim, siding or deck', spot: 'outside' },
+];
+export const SPOTS: { key: Spot; label: string; icon: string; tip: string }[] = [
+  { key: 'crawl', label: 'Crawl door', icon: '🚪', tip: 'Pop the crawl door and look in with your light.' },
+  { key: 'attic', label: 'Attic hatch', icon: '🪜', tip: 'Lift the attic hatch and look from the ladder.' },
+  { key: 'outside', label: 'Outside', icon: '🏠', tip: 'Walk the foundation: gutters, grading, wood.' },
+];
+export const findingsFor = (spot: Spot) => FINDINGS.filter(f => f.spot === spot);
+export const findingLabel = (key: string) => FINDINGS.find(f => f.key === key)?.label ?? (key === 'other' ? 'Other' : key);
+
+export type Stop = { id: string; customer_id?: string; customer?: string; address?: string; type?: string; status: number;
+  start?: string; done_at?: string; prompt?: boolean; leads?: number };
+export type LeadStatus = 'new' | 'booked' | 'sold' | 'no_sale';
+export type RecentLead = { id: string; at: string; customer?: string; findings: string[]; status: LeadStatus;
+  counts?: boolean; not_counted?: string; earned?: number };
+/** Referral pay (Nathan 2026-12-15): $50 for every 5 counted leads, $100 when a lead sells. */
+export type PayRules = { set_size: number; set_pay: number; sold_pay: number };
+export type Pay = { sets: number; set_pay: number; sold: number; sold_pay: number; total: number; toward_next: number; set_size: number };
+export type Earned = { month: Pay; year: Pay; sent: number; sold: number };
+export type Today = { tech: string; day: string; techs: string[]; stops: Stop[]; recent: RecentLead[]; pay?: PayRules; earned?: Earned };
+
+/** "$50 for every 5 new leads, $100 when one sells" */
+export const payRuleText = (p?: PayRules) =>
+  p ? `$${p.set_pay} for every ${p.set_size} new leads, $${p.sold_pay} when one sells` : '';
+/** "3 of 5 toward your next $50" */
+export const towardNextText = (pay: Pay, rules?: PayRules) =>
+  `${pay.toward_next} of ${pay.set_size} toward your next $${rules?.set_pay ?? 50}`;
+export const money = (n?: number | null) => `$${Math.round(Number(n ?? 0)).toLocaleString('en-US')}`;
+
+export type Row = {
+  tech: string; me?: boolean; of: number;
+  rank_per_hour: number; rank_stops: number; rank_followups: number; rank_leads: number;
+  // Only on your own row, or every row for the lead and the office:
+  routed?: number; done?: number; days?: number; stops_per_day?: number; followups?: number; followup_pct?: number;
+  sen_routed?: number; sen_done?: number; leads?: number; leads_sold?: number; hours?: number; gps_days?: number;
+  // Only when dollars are shown (lead, office; techs if pest_game.techs_see_dollars):
+  revenue?: number; per_hour?: number; leads_sold_amount?: number;
+  /** Referral pay earned in the range ($50 sets + $100 sales); own row, or all rows for the lead and the office */
+  bonus?: number;
+};
+export type Board = { from: string; to: string; today: string; full: boolean; dollars: boolean; me: string | null; rows: Row[] };
+
+export type Lead = {
+  id: string; created_at: string; tech_name: string | null; customer_name: string | null; address: string | null;
+  fr_customer_id: string | null; spots: string[]; findings: string[]; note: string | null; photos: string[];
+  status: LeadStatus; sold_amount: number | null; office_note: string | null; status_at: string | null;
+  alert: { ok?: boolean; note?: string } | null;
+  /** Filled in automatically from FieldRoutes and app proposals every 30 minutes (pest_leads_refresh) */
+  auto_booked?: string | null; auto_sold?: string | null; status_by?: string | null;
+  /** Counts toward the $50 sets? Not when we were already going out, no photo, or the office marked it */
+  counts?: boolean | null; not_counted?: string | null; homeowner?: 'told' | 'not_home' | null;
+};
+export const STATUS: { key: LeadStatus; label: string }[] = [
+  { key: 'new', label: 'New' }, { key: 'booked', label: 'Inspection booked' }, { key: 'sold', label: 'Sold' }, { key: 'no_sale', label: 'No sale' },
+];
+export const statusLabel = (s: LeadStatus) => STATUS.find(x => x.key === s)?.label ?? s;
+
+/** "2nd of 6" */
+export function ordinal(n: number) {
+  const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
+  return `${n}${s[(v - 20) % 10] ?? s[v] ?? s[0]}`;
+}
+export const rankText = (rank: number, of: number) => `${ordinal(rank)} of ${of}`;
+
+/** The stops worth a crawl/attic look today: homes (not commercial), not yet sent a lead, in route order. */
+export const promptStops = (stops: Stop[]) => stops.filter(s => s.prompt && !s.leads);
+
+/** Short day name for the stop list. */
+export const fmtStart = (t?: string) => {
+  if (!t) return '';
+  const [h, m] = t.split(':').map(Number);
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}${h < 12 ? 'a' : 'p'}`;
+};
+
+/** Week to date (Monday) or month to date, in Eastern days. */
+export function boardRange(kind: 'week' | 'month' | 'last_month', today: string): { from: string; to: string } {
+  const d = new Date(`${today}T12:00:00Z`);
+  const iso = (x: Date) => x.toISOString().slice(0, 10);
+  if (kind === 'week') { const m = new Date(d); m.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return { from: iso(m), to: today }; }
+  if (kind === 'month') return { from: `${today.slice(0, 7)}-01`, to: today };
+  const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1, 12));
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0, 12));
+  return { from: iso(first), to: iso(last) };
+}
+
+/** Shrink a phone photo to at most `max` px on its long side as JPEG (keeps emails and storage small). */
+export async function shrinkPhoto(file: File, max = 1600, quality = 0.8): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const k = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise<Blob>((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('Could not read the photo'))), 'image/jpeg', quality));
+  } finally { URL.revokeObjectURL(url); }
+}
+
+const sb = () => { if (!supabase) throw new Error('The app is not connected to the server.'); return supabase; };
+
+export async function myPestTech(): Promise<{ tech: string; lead: boolean } | null> {
+  if (!supabase) return null;
+  const { data } = await supabase.rpc('my_pest_tech');
+  return (data as { tech: string; lead: boolean } | null) ?? null;
+}
+
+export async function loadToday(tech?: string): Promise<Today> {
+  const { data, error } = await sb().rpc('pest_today', tech ? { p_tech: tech } : {});
+  if (error) throw new Error(error.message);
+  return data as Today;
+}
+
+export async function loadBoard(from: string, to: string): Promise<Board> {
+  const { data, error } = await sb().rpc('pest_scoreboard', { p_from: from, p_to: to });
+  if (error) throw new Error(error.message);
+  return data as Board;
+}
+
+export type NewLead = { stop?: Stop; customer?: string; address?: string; spots: Spot[]; findings: string[]; note?: string; photos: File[];
+  homeowner?: 'told' | 'not_home' };
+
+/** Saves the lead (photos first, to the tech's own folder), then asks the server to email the office.
+ *  Returns whether the email went out; the lead is saved either way. */
+export async function sendLead(n: NewLead): Promise<{ id: string; emailed: boolean; note?: string }> {
+  const db = sb();
+  const { data: u } = await db.auth.getUser();
+  const uid = u.user?.id;
+  if (!uid) throw new Error('Sign in again.');
+  const paths: string[] = [];
+  for (const f of n.photos.slice(0, 3)) {
+    const blob = await shrinkPhoto(f).catch(() => f);
+    const path = `${uid}/${Date.now()}-${paths.length + 1}.jpg`;
+    const { error } = await db.storage.from('pest-leads').upload(path, blob, { contentType: 'image/jpeg' });
+    if (error) throw new Error(`Photo didn't upload: ${error.message}`);
+    paths.push(path);
+  }
+  const { data, error } = await db.from('pest_leads').insert({
+    appointment_id: n.stop?.id ?? null, fr_customer_id: n.stop?.customer_id ?? null,
+    customer_name: n.stop?.customer ?? n.customer ?? null, address: n.stop?.address ?? n.address ?? null,
+    spots: n.spots, findings: n.findings, note: n.note?.trim() || null, photos: paths,
+    homeowner: n.homeowner ?? null,
+  }).select('id').single();
+  if (error) throw new Error(error.message);
+  const id = (data as { id: string }).id;
+  const { data: r, error: e2 } = await db.functions.invoke('pest-lead-alert', { body: { id } });
+  const res = r as { ok?: boolean; note?: string } | null;
+  return { id, emailed: !e2 && !!res?.ok, note: e2?.message ?? res?.note };
+}
+
+export async function loadLeads(): Promise<Lead[]> {
+  const { data, error } = await sb().from('pest_leads').select('*').order('created_at', { ascending: false }).limit(300);
+  if (error) throw new Error(error.message);
+  return data as Lead[];
+}
+
+export async function setLeadStatus(id: string, status: LeadStatus, sold_amount: number | null, office_note: string | null) {
+  const db = sb();
+  const { data: u } = await db.auth.getUser();
+  const { error } = await db.from('pest_leads').update({ status, sold_amount, office_note, status_by: u.user?.id, status_at: new Date().toISOString() }).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+/** Office or the lead tech: mark whether a lead counts toward the $50 sets (a reason is required to take it off). */
+export async function setLeadCounts(id: string, counts: boolean, reason?: string) {
+  const { error } = await sb().rpc('pest_lead_set_counts', { p_id: id, p_counts: counts, p_reason: reason ?? null });
+  if (error) throw new Error(error.message);
+}
+
+export async function photoUrls(paths: string[]): Promise<string[]> {
+  if (!paths.length) return [];
+  const { data } = await sb().storage.from('pest-leads').createSignedUrls(paths, 3600);
+  return (data ?? []).map(x => x.signedUrl).filter((x): x is string => !!x);
+}
+
+/** Lead funnel for the office: counts by status and sold $. */
+export function leadFunnel(leads: Lead[]) {
+  const by = (s: LeadStatus) => leads.filter(l => l.status === s).length;
+  return { total: leads.length, new: by('new'), booked: by('booked'), sold: by('sold'), no_sale: by('no_sale'),
+    sold_amount: leads.reduce((a, l) => a + (l.status === 'sold' ? Number(l.sold_amount ?? 0) : 0), 0) };
+}

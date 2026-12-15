@@ -14,9 +14,23 @@ const TEAM: Record<string, string> = { homeowner: 'Homeowner sales', foundation:
 
 /** Sales rep scorecard (Nathan 2026-12-13): one row per rep for John's weekly coaching. Read-only copy of FieldRoutes. */
 /** Open proposals sit here too for office, managers and admins (Nathan 2026-12-14); reps keep their own Open tab. */
-export default function SalesScreen({ onClose, openList }: { onClose: () => void; openList?: ReactNode }) {
-  const [tab, setTabRaw] = useState<'period' | 'all' | 'open'>(() => (sessionStorage.getItem('talent_sales_tab') as 'period' | 'all' | 'open' | null) ?? 'period');
-  const setTab = (t: 'period' | 'all' | 'open') => { setTabRaw(t); sessionStorage.setItem('talent_sales_tab', t); };
+/** Tech leads (pest techs' "I saw something", Nathan 2026-12-15) sit next to open proposals. */
+type SalesTab = 'period' | 'all' | 'open' | 'tech';
+export default function SalesScreen({ onClose, openList, techLeads }: { onClose: () => void; openList?: ReactNode; techLeads?: ReactNode }) {
+  const [tab, setTabRaw] = useState<SalesTab>(() => (sessionStorage.getItem('talent_sales_tab') as SalesTab | null) ?? 'period');
+  const setTab = (t: SalesTab) => { setTabRaw(t); sessionStorage.setItem('talent_sales_tab', t); };
+  if (tab === 'tech' && techLeads) return (
+    <>
+      <div className="screen" style={{ paddingBottom: 0 }}>
+        <div className="row-between">
+          <h2>Sales</h2>
+          <button onClick={onClose}>Back</button>
+        </div>
+        <SalesChips tab={tab} setTab={setTab} hasOpen={!!openList} hasTech />
+      </div>
+      {techLeads}
+    </>
+  );
   if (tab === 'open' && openList) return (
     <>
       <div className="screen" style={{ paddingBottom: 0 }}>
@@ -24,7 +38,7 @@ export default function SalesScreen({ onClose, openList }: { onClose: () => void
           <h2>Sales</h2>
           <button onClick={onClose}>Back</button>
         </div>
-        <SalesChips tab={tab} setTab={setTab} hasOpen />
+        <SalesChips tab={tab} setTab={setTab} hasOpen hasTech={!!techLeads} />
       </div>
       {openList}
     </>
@@ -35,7 +49,7 @@ export default function SalesScreen({ onClose, openList }: { onClose: () => void
         <h2>Sales</h2>
         <button onClick={onClose}>Back</button>
       </div>
-      <SalesChips tab={tab} setTab={setTab} hasOpen={!!openList} />
+      <SalesChips tab={tab} setTab={setTab} hasOpen={!!openList} hasTech={!!techLeads} />
       {tab === 'period' ? <Scorecard /> : <AllTime />}
       <section className="card">
         <strong>Not on this page yet</strong>
@@ -47,12 +61,13 @@ export default function SalesScreen({ onClose, openList }: { onClose: () => void
   );
 }
 
-function SalesChips({ tab, setTab, hasOpen }: { tab: string; setTab: (t: 'period' | 'all' | 'open') => void; hasOpen: boolean }) {
+function SalesChips({ tab, setTab, hasOpen, hasTech = false }: { tab: string; setTab: (t: SalesTab) => void; hasOpen: boolean; hasTech?: boolean }) {
   return (
     <div className="chips">
       <button className={tab === 'period' ? 'primary' : ''} onClick={() => setTab('period')}>Scorecard</button>
       <button className={tab === 'all' ? 'primary' : ''} onClick={() => setTab('all')}>Sold by month</button>
       {hasOpen && <button className={tab === 'open' ? 'primary' : ''} onClick={() => setTab('open')}>Open proposals</button>}
+      {hasTech && <button className={tab === 'tech' ? 'primary' : ''} onClick={() => setTab('tech')}>Tech leads</button>}
     </div>
   );
 }
