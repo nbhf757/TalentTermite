@@ -1,6 +1,8 @@
 import { type CheckResult, type GameData, type Visit } from '../lib/crewGame';
 import { expectedHours, type TimeData } from '../lib/crewTime';
 import { clockLine, navLink } from '../lib/crewToday';
+import { fmtClock, photoState, type JobPhotos } from '../lib/crewPhotos';
+import { useState } from 'react';
 
 const fmtTime = (t?: string) => {
   if (!t) return '';
@@ -11,9 +13,11 @@ const fmtTime = (t?: string) => {
 // Crew lead job view (Nathan 2026-12-15: tap a job on the scoreboard to see it like layout A): when, who, where (tap to
 // navigate), the job's items, the clock, and one big Done. FieldRoutes completion shows as done without a tap.
 /** One big job card: when, who, where (tap to navigate), what we're doing, and one big Done. */
-export default function CrewJobCard({ n, v, d, t, onSave, onMore }: {
+export default function CrewJobCard({ n, v, d, t, onSave, onMore, photos }: {
   n: number; v: Visit; d: GameData; t: TimeData | null; onSave: (v: Visit, r: CheckResult | null, did?: string[]) => void; onMore: () => void;
+  photos?: JobPhotos;
 }) {
+  const [ask, setAsk] = useState(false); // "take your after photos first?" before an app Done
   const fr = v.status === 1;
   const res = v.check?.result ?? (fr ? 'done' : undefined);
   const done = res === 'done';
@@ -28,6 +32,8 @@ export default function CrewJobCard({ n, v, d, t, onSave, onMore }: {
   const pts = v.points > 0 ? v.points : 0;
   const clock = t && pts > 0 ? clockLine(t.onsite[v.id], expectedHours(pts, t.rules), done) : null;
   const lines = (v.lines ?? []).filter(l => l !== v.type || (v.lines ?? []).length > 1);
+  const ps = photoState(photos, done);
+  const cam = photos && !('none' in photos) ? photos : null;
   return (
     <section className={`card ct-job${done ? ' done' : res === 'partial' ? ' part' : res === 'blocked' ? ' blocked' : ''}`}>
       <div className="ct-job-top">
@@ -38,9 +44,21 @@ export default function CrewJobCard({ n, v, d, t, onSave, onMore }: {
       {v.address && <a className="ct-nav" href={navLink(v.address)} target="_blank" rel="noreferrer">🧭 {v.address}</a>}
       {lines.length > 0 && <ul className="ct-lines">{lines.map(l => <li key={l}>{l}</li>)}</ul>}
       {clock && <div className={`small ct-clock ${clock.tone}`}>{clock.text}</div>}
+      {ps && (
+        <div className={`ct-photos${ps.after ? ' ok' : ask ? ' ask' : ''}`}>
+          <div className="ct-photo-steps">
+            <span className={ps.before ? 'on' : ''}>{ps.before ? '✓' : '○'} Before{cam?.first ? ` ${fmtClock(cam.first)}` : ''}</span>
+            <span className={ps.after ? 'on' : ''}>{ps.after ? '✓' : '○'} After{ps.after && cam?.last ? ` ${fmtClock(cam.last)}` : ''}</span>
+            {cam && cam.photos > 0 && <span className="small muted">{cam.photos} photo{cam.photos === 1 ? '' : 's'}</span>}
+          </div>
+          <div className="small">{ask ? 'Take your after photos first? They show the customer, and the office, the finished work.' : ps.text}</div>
+          {!ps.after && <a className="ct-cam" href={cam?.camera ?? 'ccam://'}>📷 Open CompanyCam camera</a>}
+          {ask && <button className="link small" onClick={() => { setAsk(false); onSave(v, 'done', v.last_day ? v.lines ?? [] : []); }}>Mark done without photos</button>}
+        </div>
+      )}
       <div className="ct-actions">
         <button className={`ct-done${done ? ' on' : ''}`} disabled={fr && !v.check}
-          onClick={() => onSave(v, done ? null : 'done', done ? [] : (v.last_day ? v.lines ?? [] : []))}>
+          onClick={() => { if (!done && ps && !ps.after && !ask) { setAsk(true); return; } setAsk(false); onSave(v, done ? null : 'done', done ? [] : (v.last_day ? v.lines ?? [] : [])); }}>
           {fr && !v.check ? '✓ Done in FieldRoutes' : done ? '✓ Done' : 'Done'}
         </button>
         {<button className="link small" onClick={onMore}>{res === 'partial' ? '½ Part done (change)' : res === 'blocked' ? "Couldn't (change)" : 'Not all done?'}</button>}
