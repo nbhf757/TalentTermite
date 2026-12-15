@@ -48,8 +48,17 @@ export type Moisture = {
 };
 export type Bucket = 'must' | 'borderline' | 'home' | 'none';
 export type Listing = { must: string; borderline: string; hvac: string; plumbing: string; construction: string; other: string; moves: Record<string, Bucket>;
-  /** Price shown on the report, by priced-line key (Nathan 2026-12-11). Unset: shown for must-fix, hidden for the optional sections. */
-  showPrice?: Record<string, boolean> };
+  /** Price shown on the report, by priced-line key (Nathan 2026-12-11). Only home-inspector items use it now:
+   *  must-fix always shows prices and borderline never does (Nathan 2026-12-15). */
+  showPrice?: Record<string, boolean>;
+  /** Must-fix item id -> the priced line that fixes it; '' = the inspector chose to explain instead (Nathan 2026-12-15). */
+  cover?: Record<string, string>;
+  /** Must-fix item id -> why there is no price. Printed on the report next to the item. */
+  why?: Record<string, string>;
+  /** Must-fix item id -> leave it off the report (only items that are not on the NPMA-33 or Moisture form). */
+  drop?: Record<string, boolean>;
+  /** NPMA-33 lists termites but no termite treatment is priced: why (for example proof of an earlier treatment). */
+  termiteWhy?: string };
 export type WdiSend =
   | { status: 'sending' }
   | { status: 'sent'; number: number; at: string; emailedTo: string[]; note?: string; frDocs: number }
@@ -155,8 +164,11 @@ export const REPORT_TEXT = {
   borderline: 'Borderline items',
   borderlineNote: 'These may or may not be required, depending on conditions in the crawl space at the time of the buyer\'s inspection. ' +
     'Some buyers or inspectors may ask for a dehumidifier even when our inspector does not call for one. ' +
-    'Moisture under a home is driven by humid outside air, HVAC ductwork that sweats, moisture from the ground, and a vapor barrier that is missing or not installed correctly. ' +
-    'Borderline conditions can change a great deal between inspections, especially after heavy rain or a change of season.',
+    'Moisture under a home is driven by humid outside air, HVAC ductwork that sweats, moisture from the ground, and a vapor barrier that is missing or not installed correctly.',
+  /** Printed as a boxed, bold callout so the agent can't miss it (Nathan 2026-12-15). */
+  borderlineAlert: 'Borderline conditions can change a great deal between inspections, especially after heavy rain or a change of season.',
+  /** Borderline work is named without prices so it becomes a conversation (Nathan 2026-12-15). */
+  borderlineFixes: 'Possible fixes to talk through (no prices: call us and we will go over the options)',
   home: 'Items a home inspector may flag',
   homeNote: 'Our inspector noticed these while on site. We are not checking for them and this is not a complete list.',
   disclaimer: 'Talent Pest Control is a licensed pest control company. We are not home inspectors, structural engineers, HVAC technicians, ' +
@@ -170,23 +182,89 @@ const no = (a: Answers, k: string) => a[k]?.value === 'No';
 const withNote = (text: string, a: Answers, k: string) => (a[k]?.note?.trim() ? `${text}: ${a[k]!.note!.trim()}` : text);
 const lines = (s: string) => s.split('\n').map(x => x.trim()).filter(Boolean);
 
+// ---------- Must fix: every item needs a price or an explanation (Nathan 2026-12-15) ----------
+const TERMITE_WORDS = /termite|subterranean|formosan|drywood|dampwood/i;
+const TERMITE_TREATMENT = /termidor|termite treat|soil pre|sentricon/i;
+const BEETLE_TREATMENT = /beetle/i;
+const WOOD_REPAIR = /joist|sill|band board|beam|girder|subfloor/i;
+export const isTermiteTreatment = (name: string) => TERMITE_TREATMENT.test(name) && !/warranty|mulch/i.test(name);
+
+export type MustFinding = {
+  id: string; text: string;
+  /** On the NPMA-33 or Moisture form, which go with the report, so it can't be left off: only explained. */
+  official: boolean;
+  /** Termites on the NPMA-33: needs a termite treatment, or the termite explanation. */
+  termite: boolean;
+  /** Priced work that fixes it without the inspector picking. */
+  fixes: ((name: string) => boolean) | null;
+};
+
+/** The must-fix items, each with an id that stays put while the forms don't change. */
+export function mustFindings(w: Wdi, a: Answers): MustFinding[] {
+  const n = w.npma, m = w.moisture, L = w.listing;
+  const out: MustFinding[] = [];
+  const insect = (id: string, text: string, wood: boolean) => {
+    const termite = TERMITE_WORDS.test(text);
+    const fixes = termite ? isTermiteTreatment
+      : /beetle|powder ?post|anobiid|lyctid/i.test(text) ? (x: string) => BEETLE_TREATMENT.test(x) || (wood && WOOD_REPAIR.test(x))
+      : wood ? (x: string) => WOOD_REPAIR.test(x) : null;
+    out.push({ id, text, official: true, termite, fixes });
+  };
+  if (n.visible) {
+    if (n.live.on) insect('live', `Live wood destroying insects: ${n.live.text.trim()}`, false);
+    if (n.evidence.on) insect('evidence', `Evidence of wood destroying insects: ${n.evidence.text.trim()}`, false);
+    if (n.damage.on) insect('damage', `Visible damage from wood destroying insects: ${n.damage.text.trim()}`, true);
+  }
+  if (n.recommend.on && n.recommend.text.trim()) insect('recommend', `Recommended treatment: ${n.recommend.text.trim()}`, false);
+  // Termites written only in an area box still count as termites listed on the NPMA-33.
+  if (!out.some(f => f.termite) && Object.values(n.areas).some(x => x.on && TERMITE_WORDS.test(x.text)))
+    out.push({ id: 'areas_termites', text: 'Termites noted on the NPMA-33', official: true, termite: true, fixes: isTermiteTreatment });
+  if (m.fungi) out.push({ id: 'fungi', text: 'Wood destroying fungi below the first floor', official: true, termite: false, fixes: x => /fungus|dsv|encapsulation/i.test(x) });
+  if (m.excessive) out.push({ id: 'excessive', text: 'Excessive moisture below the first floor', official: true, termite: false, fixes: x => /dehumid|vapor barrier|encapsulation|sump|french drain/i.test(x) });
+  if (m.damaged) out.push({ id: 'fungi_damage', text: 'Wood members damaged by fungi below the first floor', official: true, termite: false, fixes: x => WOOD_REPAIR.test(x) });
+  if (yes(a, 'crawl_standing_water')) out.push({ id: 'standing_water', text: withNote('Standing water in the crawl space', a, 'crawl_standing_water'), official: false, termite: false, fixes: x => /sump|french drain|encapsulation/i.test(x) });
+  if (yes(a, 'crawl_damaged_wood')) out.push({ id: 'damaged_wood', text: withNote('Damaged wood members in the crawl space', a, 'crawl_damaged_wood'), official: false, termite: false, fixes: x => WOOD_REPAIR.test(x) });
+  for (const t of lines(L.must)) out.push({ id: `typed:${t}`, text: t, official: false, termite: false, fixes: null });
+  return out;
+}
+
+export type MustRow = { f: MustFinding; by: PricedLine[]; why: string; dropped: boolean; ok: boolean };
+/** Checks that what's under Must fix matches "Our price to correct" (Nathan 2026-12-15): each item has priced work
+ *  or a written reason, termites on the NPMA-33 have a termite treatment or a reason, and no must-fix price is left
+ *  without an item. */
+export function mustCheck(w: Wdi, a: Answers, priced: PricedLine[]) {
+  const L = w.listing;
+  const mustLines = bucketLines(priced, L.moves).must;
+  const findings = mustFindings(w, a);
+  const termiteLines = mustLines.filter(l => isTermiteTreatment(l.item.name));
+  const termiteFound = findings.some(f => f.termite);
+  const termiteWhy = (L.termiteWhy ?? '').trim();
+  const rows: MustRow[] = findings.map(f => {
+    const pick = L.cover?.[f.id];
+    const picked = pick ? mustLines.filter(l => l.key === pick) : [];
+    const by = pick === '' ? [] : picked.length ? picked : f.fixes ? mustLines.filter(l => f.fixes!(l.item.name)) : [];
+    const why = (L.why?.[f.id] ?? '').trim();
+    const dropped = !f.official && !!L.drop?.[f.id];
+    const ok = f.termite ? (termiteLines.length > 0 && pick !== '') || !!termiteWhy || !!why : by.length > 0 || !!why;
+    return { f, by, why, dropped, ok };
+  });
+  const used = new Set(rows.flatMap(r => r.by.map(l => l.key)));
+  const orphans = mustLines.filter(l => !used.has(l.key));
+  const problems: string[] = [];
+  const short = (t: string) => (t.length > 60 ? `${t.slice(0, 57)}...` : t);
+  if (termiteFound && !termiteLines.length && !termiteWhy)
+    problems.push('The NPMA-33 lists termites: add a termite treatment on the Work step, or explain why none is needed (for example, proof of an earlier treatment).');
+  for (const r of rows) if (!r.ok && !(r.f.termite && !termiteLines.length))
+    problems.push(`Must fix "${short(r.f.text)}" has no price: pick the work that fixes it, or explain why there is no price.`);
+  for (const l of orphans)
+    problems.push(`"${l.item.name}" is priced under Must fix, but no must-fix item calls for it: pick it for the item it fixes, add the item under "Anything else that must be fixed", or move it to another section.`);
+  return { rows, orphans, termiteFound, termiteTreated: termiteLines.length > 0, termiteWhy, problems };
+}
+
 /** Findings for each section of the pre-listing report, from the forms, the 27-point, and the inspector's notes. */
 export function listingFindings(w: Wdi, a: Answers) {
-  const n = w.npma, m = w.moisture, L = w.listing;
-  const must: string[] = [], borderline: string[] = [], home: string[] = [];
-
-  if (n.visible) {
-    if (n.live.on) must.push(`Live wood destroying insects: ${n.live.text.trim()}`);
-    if (n.evidence.on) must.push(`Evidence of wood destroying insects: ${n.evidence.text.trim()}`);
-    if (n.damage.on) must.push(`Visible damage from wood destroying insects: ${n.damage.text.trim()}`);
-  }
-  if (n.recommend.on && n.recommend.text.trim()) must.push(`Recommended treatment: ${n.recommend.text.trim()}`);
-  if (m.fungi) must.push('Wood destroying fungi below the first floor');
-  if (m.excessive) must.push('Excessive moisture below the first floor');
-  if (m.damaged) must.push('Wood members damaged by fungi below the first floor');
-  if (yes(a, 'crawl_standing_water')) must.push(withNote('Standing water in the crawl space', a, 'crawl_standing_water'));
-  if (yes(a, 'crawl_damaged_wood')) must.push(withNote('Damaged wood members in the crawl space', a, 'crawl_damaged_wood'));
-  must.push(...lines(L.must));
+  const m = w.moisture, L = w.listing;
+  const must = mustFindings(w, a).map(f => f.text), borderline: string[] = [], home: string[] = [];
 
   const hi = Number(m.readingHigh);
   if (m.readingHigh.trim() && Number.isFinite(hi) && !m.excessive) {
@@ -233,8 +311,9 @@ export function bucketLines(priced: PricedLine[], moves: Record<string, Bucket>)
   for (const l of priced) { const b = moves[l.key] ?? defaultBucket(l.item); if (b !== 'none') out[b].push(l); }
   return out;
 }
-/** Does the report show this line's price? Must-fix prices show unless unticked; borderline and home-inspector
- *  items (often work we'd want a closer look at first) show only when the inspector ticks them (Nathan 2026-12-11). */
-export const priceShown = (key: string, bucket: Exclude<Bucket, 'none'>, show: Record<string, boolean> | undefined) => show?.[key] ?? bucket === 'must';
+/** Does the report show this line's price? Must-fix always shows (it has to match the must-fix items) and borderline
+ *  never does, so it becomes a conversation (Nathan 2026-12-15). Home-inspector items only when ticked (2026-12-11). */
+export const priceShown = (key: string, bucket: Exclude<Bucket, 'none'>, show: Record<string, boolean> | undefined) =>
+  bucket === 'must' ? true : bucket === 'borderline' ? false : !!show?.[key];
 
 export const linePrice = (item: BookItem, qty: number) => (item.recurring_price != null ? (item.initial_price ?? 0) : lineTotal({ item, qty }));

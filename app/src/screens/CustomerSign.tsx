@@ -41,6 +41,7 @@ function Block({ b, pick }: { b: DocBlock; pick?: Pick }) {
     }
     case 'p': return <p>{b.text}</p>;
     case 'small': return <p className="small muted">{b.text}</p>;
+    case 'alert': return <p className="warn-text" style={{ fontWeight: 700 }}>{b.text}</p>;
     case 'li': return <li>{b.text}</li>;
     case 'row': return <div className="row-between" style={{ fontWeight: b.bold ? 700 : 400 }}><span>{b.text}</span><span>{b.right}</span></div>;
     case 'plan': return <>{b.text && <p className="small muted">{b.text}</p>}<PlanPreview map={b.map} /></>;

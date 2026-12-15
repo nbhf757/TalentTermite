@@ -63,7 +63,9 @@ describe('show price on the pre-listing report (Nathan 2026-12-11)', () => {
     expect(priceShown('a', 'borderline', undefined)).toBe(false);
     expect(priceShown('a', 'home', {})).toBe(false);
     expect(priceShown('a', 'home', { a: true })).toBe(true);
-    expect(priceShown('a', 'must', { a: false })).toBe(false);
+    // Nathan 2026-12-15: must-fix always priced, borderline never.
+    expect(priceShown('a', 'must', { a: false })).toBe(true);
+    expect(priceShown('a', 'borderline', { a: true })).toBe(false);
   });
   it('sends no price sections when nothing is priced', () => {
     const p = buildWdiSubmission({ wdi: { ...filled(), kind: 'prelisting' }, customer, answers: {}, comments: '', book, totals, work, inspector: 'W' });
