@@ -7,7 +7,7 @@ import {
 import MaterialsView from './MaterialsView';
 
 type Tab = 'door' | 'callbacks' | 'materials' | 'load';
-type Range = 'week' | 'last' | 'd30';
+type Range = 'week' | 'last' | 'd30' | 'd90';
 
 const dayHead = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
@@ -208,6 +208,13 @@ function Callbacks({ d, onSaved }: { d: ServiceData; onSaved: () => void }) {
     try { await tagCallback(c.id, e.cause, e.note); setEdit(x => { const n = { ...x }; delete n[c.id]; return n; }); onSaved(); }
     catch (er) { setErr((er as Error).message); }
   };
+  const [busy, setBusy] = useState(false);
+  const accept = async (cs: ServiceCallback[]) => {
+    setBusy(true); setErr('');
+    try { for (const c of cs) if (c.suggested) await tagCallback(c.id, c.suggested, edit[c.id]?.note ?? ''); onSaved(); }
+    catch (er) { setErr((er as Error).message); }
+    finally { setBusy(false); }
+  };
   const list = d.callbacks.filter(c => show === 'all' || !c.cause);
   return (
     <>
@@ -216,6 +223,10 @@ function Callbacks({ d, onSaved }: { d: ServiceData; onSaved: () => void }) {
           <h3>Why we went back</h3>
           <Bars rows={s.byCause} tone={k => (k === 'Needs a cause' ? 'warn' : k === 'Workmanship' ? 'bad' : 'ink')} />
           {s.untagged > 0 && <p className="small warn-text">{s.untagged} of {s.total} still need a cause. Tag them below so the crew game and this chart are right.</p>}
+          {s.bySuggested.length > 0 && <>
+            <div className="sv-sugg-h">Suggested from the FieldRoutes notes <span className="muted">(not confirmed)</span></div>
+            <Bars rows={s.bySuggested} tone={() => 'sugg'} />
+          </>}
         </section>
         <section className="card">
           <h3>Whose original job</h3>
@@ -232,6 +243,12 @@ function Callbacks({ d, onSaved }: { d: ServiceData; onSaved: () => void }) {
           </div>
         </div>
         {err && <p className="warn small">{err}</p>}
+        {s.toAccept.length > 0 && show === 'todo' && (
+          <div className="sv-accept-all">
+            <span className="small">{s.toAccept.length} have a high-confidence suggestion. Check a few, then accept the rest in one tap.</span>
+            <button className="primary" disabled={busy} onClick={() => accept(s.toAccept)}>{busy ? 'Saving…' : `Accept ${s.toAccept.length} high-confidence`}</button>
+          </div>
+        )}
         {list.length === 0 && <p className="muted small">Nothing here. Every callback in this range has a cause.</p>}
         <div className="sv-list">
           {list.map(c => {
@@ -246,6 +263,13 @@ function Callbacks({ d, onSaved }: { d: ServiceData; onSaved: () => void }) {
                 </div>
                 {c.address && <div className="small muted">{c.address}</div>}
                 {c.notes && <div className="small sv-notes">{c.notes}</div>}
+                {!c.cause && c.suggested && (
+                  <div className="sv-sugg">
+                    <span>💡 Suggested: <b>{shortCause(c.suggested)}</b> <span className={`sv-conf ${c.suggested_conf}`}>{c.suggested_conf === 'med' ? 'medium' : c.suggested_conf}</span>
+                      {c.suggested_why && <span className="muted"> · {c.suggested_why}</span>}</span>
+                    <button disabled={busy} onClick={() => accept([c])}>Accept</button>
+                  </div>
+                )}
                 <div className="lost-box">
                   <select value={e.cause} onChange={x => setEdit(v => ({ ...v, [c.id]: { ...e, cause: x.target.value } }))}>
                     <option value="">Root cause…</option>

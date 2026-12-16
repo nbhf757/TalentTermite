@@ -864,3 +864,9 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
   .sv-today-grid { grid-template-columns: 1fr 1fr; }
   .sv-grid th.sv-who { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 96px; }
 }
+.sv-bar-fill.sugg { background: repeating-linear-gradient(135deg, #9aa3ad 0 6px, #b8c0c8 6px 12px); }
+.sv-sugg-h { font-size: 13px; font-weight: 600; margin-top: 10px; }
+.sv-sugg { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: #f2f6fb; border: 1px dashed #b6c7dc; font-size: 13.5px; }
+.sv-conf { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; padding: 1px 6px; border-radius: 999px; margin-left: 4px; background: #e5e7eb; color: #374151; }
+.sv-conf.high { background: #dcefd0; color: #2f6b16; } .sv-conf.low { background: #fdf3dc; color: #8a5a00; }
+.sv-accept-all { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; margin: 6px 0 10px; border-radius: 10px; background: #eef7e3; border: 1px solid #b9dc98; }

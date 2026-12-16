@@ -9,6 +9,8 @@ export type LateVisit = { id: string; day: string; who: string; kind: string; cu
 export type ServiceCallback = {
   id: string; day: string; type: string; tech?: string; ran_by?: string; customer?: string; address?: string; notes?: string;
   cause?: string; note?: string; owner?: string; owner_day?: string; owner_how?: string; orig_type?: string;
+  /** Claude's suggested cause from the FieldRoutes notes (not a tag until a person accepts it). */
+  suggested?: string; suggested_conf?: 'high' | 'med' | 'low'; suggested_why?: string;
 };
 export type MatUsed = { crew: string; material: string; unit: string | null; qty: number; cost?: number; uncosted: boolean; visits: number; planned?: number };
 export type ServiceData = {
@@ -120,6 +122,11 @@ export function callbackStats(d: ServiceData) {
     total: cbs.length,
     untagged: cbs.filter(c => !c.cause).length,
     byCause: count(c => shortCause(c.cause)),
+    /** Untagged callbacks by Claude's suggested cause, so Ian sees the likely picture before confirming. */
+    bySuggested: Object.entries(cbs.filter(c => !c.cause && c.suggested).reduce<Record<string, number>>((m, c) => {
+      const k = shortCause(c.suggested); m[k] = (m[k] ?? 0) + 1; return m;
+    }, {})).sort((a, b) => b[1] - a[1]),
+    toAccept: cbs.filter(c => !c.cause && c.suggested && c.suggested_conf === 'high'),
     byOwner: count(c => (isPest(c) ? 'Pest techs' : c.owner ?? 'Unknown')),
     byOrigType: count(c => c.orig_type ?? 'Unknown'),
     crew: { callbacks: crewCb, jobs: crewJobs, per100: per100(crewCb, crewJobs) },
@@ -157,9 +164,11 @@ export function ranges(today: string) {
   const lastMon = new Date(monday); lastMon.setUTCDate(monday.getUTCDate() - 7);
   const lastFri = new Date(monday); lastFri.setUTCDate(monday.getUTCDate() - 3);
   const thirty = new Date(d); thirty.setUTCDate(d.getUTCDate() - 29);
+  const ninety = new Date(d); ninety.setUTCDate(d.getUTCDate() - 89);
   return {
     week: { label: 'This week', from: iso(monday), to: today },
     last: { label: 'Last week', from: iso(lastMon), to: iso(lastFri) },
     d30: { label: 'Last 30 days', from: iso(thirty), to: today },
+    d90: { label: '90 days', from: iso(ninety), to: today },
   };
 }

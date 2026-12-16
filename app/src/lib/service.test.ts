@@ -86,3 +86,20 @@ describe('service view', () => {
     expect(r.d30.from).toBe('2026-11-17');
   });
 });
+
+describe('suggested causes', () => {
+  it('counts untagged callbacks by suggestion and lists high-confidence ones to accept', () => {
+    const d = { ...base, callbacks: [
+      ...base.callbacks,
+      { id: '4', day: '2026-12-15', type: 'Reservice- QA', ran_by: 'Sonic', suggested: 'Workmanship: missed or incomplete work', suggested_conf: 'high' as const },
+      { id: '5', day: '2026-12-15', type: 'Reservice- QA', ran_by: 'Sonic', suggested: 'Pest pressure, not our miss', suggested_conf: 'low' as const },
+      { id: '6', day: '2026-12-15', type: 'Reservice- QA', ran_by: 'Sonic', cause: 'Other', suggested: 'Other', suggested_conf: 'high' as const },
+    ] };
+    const s = callbackStats(d);
+    expect(s.bySuggested).toEqual([['Workmanship', 1], ['Pest pressure', 1]]);
+    expect(s.toAccept.map(c => c.id)).toEqual(['4']);
+  });
+  it('offers a 90 day range', () => {
+    expect(ranges('2026-12-15').d90.from).toBe('2026-09-17');
+  });
+});
