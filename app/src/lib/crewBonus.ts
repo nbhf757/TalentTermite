@@ -93,3 +93,45 @@ export function waitingRisk(b: BonusData): { rate: number; tier: Tier | null } |
   const tier = b.rules.tiers.find(t => checks(sim, t).every(x => x.ok)) ?? null;
   return { rate, tier };
 }
+
+/** Weekdays left in the month after `through`. */
+function weekdaysLeft(b: BonusData) {
+  const end = new Date(`${b.month}T12:00:00Z`); end.setUTCMonth(end.getUTCMonth() + 1); end.setUTCDate(0);
+  let n = 0; const d = new Date(`${b.through}T12:00:00Z`);
+  for (d.setUTCDate(d.getUTCDate() + 1); d <= end; d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() % 6 !== 0) n++;
+  return n;
+}
+
+/** The lead's 3% production bonus for the whole month at this month's pace (production per crew day so far). */
+export function monthPace(b: BonusData): number {
+  const perDay = b.crew_days ? b.production / b.crew_days : 0;
+  return (b.production + perDay * weekdaysLeft(b)) * b.rules.lead_production_pct / 100;
+}
+
+export type Tip = { icon: string; title: string; why: string };
+
+/**
+ * "How to raise your bonus" (Nathan 2026-12-16): plain steps, biggest gap first, with what each tier is worth at this
+ * month's pace so the lead sees the dollars.
+ */
+export function tips(b: BonusData): Tip[] {
+  const pace = monthPace(b);
+  const worth = (t: Tier) => money(pace * t.pct / 100);
+  const target = b.next ?? b.tier;
+  const out: Tip[] = [];
+  if (!target) return out;
+  const cs = checks(b, target);
+  const ci = cs.find(c => c.key === 'checkin')!, cb = cs.find(c => c.key === 'callbacks')!, pc = cs.find(c => c.key === 'pace')!;
+  if (!ci.ok) out.push({ icon: '📲', title: 'Check in on FieldRoutes when the truck pulls up. Check out before you pull away.',
+    why: ci.outThisMonth ? `Missed check-ins are what's holding you back. Every counted job checked in on time next month puts the 15% tier (about ${worth(b.rules.tiers[1])}/month at this pace) in reach.`
+      : `${ci.howTo} That unlocks the ${target.pct}% tier, about ${worth(target)} this month.` });
+  if (!cb.ok) out.push({ icon: '🔧', title: 'Get it right the first time.', why: `Callbacks are over the ${target.callback_lt}% line. Walk the job before you leave: every item on the ticket done, photos taken.` });
+  else if (b.callbacks_waiting > 0) out.push({ icon: '🔧', title: 'Get it right the first time.',
+    why: `${b.callbacks_waiting} return visit${b.callbacks_waiting === 1 ? ' is' : 's are'} waiting on review. ${cb.howTo ?? ''} Walk every job before you leave.` });
+  else out.push({ icon: '🔧', title: 'Keep callbacks at zero.', why: cb.howTo ?? 'Walk every job before you leave.' });
+  if (!pc.ok) out.push({ icon: '⚡', title: 'Finish more work in the same hours.', why: `${pc.howTo} Start on time, keep stops short, and ask the office for work on light days.` });
+  else { const top = b.rules.tiers[0]; const mh = b.per_man_hour ?? 0;
+    if (top.mh_min && mh < top.mh_min) out.push({ icon: '⚡', title: `Get to ${money(top.mh_min)} per man-hour for the 20% tier.`,
+      why: `You're at ${money(mh)}. ${money(Math.max(0, top.mh_min * b.man_hours - b.production))} more finished work at the same hours gets you there. The 20% tier is about ${worth(top)}/month at this pace.` }); }
+  return out;
+}

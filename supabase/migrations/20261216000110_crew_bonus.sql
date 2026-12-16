@@ -83,7 +83,8 @@ begin
 
   -- check in/out compliance: every completed visit the crew ran this month
   with v as (
-    select a.appointment_id, a.day, a.customer_name from sched_appt_value a where a.crew = me and a.status = 1 and a.day between m1 and m2),
+    select a.appointment_id, a.day, a.customer_name from sched_appt_value a where a.crew = me and a.status = 1 and a.day between m1 and m2
+      and not a.is_reservice and a.type_name ~* coalesce(cfg->>'job_types', '^(General Service|TMR Services|Sentricon Install)')),  -- counted jobs only (Nathan 2026-12-16)
   g as (
     select v.appointment_id, v.day, v.customer_name,
       min(j.arrive at time zone 'America/New_York') a_in, max(j.depart at time zone 'America/New_York') a_out,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { checks, loadBonus, tierPay, waitingRisk, type BonusData } from '../lib/crewBonus';
+import { checks, loadBonus, monthPace, tierPay, tips, waitingRisk, type BonusData } from '../lib/crewBonus';
 
 const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 const fmtClock = (t?: string) => { if (!t) return '–'; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
@@ -10,11 +10,11 @@ const monthName = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('
  * "Your bonus this month" on the crew lead's scoreboard (Nathan 2026-12-16). Private: the server only returns the
  * lead's own crew (owners can pick any crew); if the call is refused (office, GM) the card hides itself.
  */
-export default function CrewBonus({ crew, preview }: { crew?: string; preview?: BonusData }) {
-  const [b, setB] = useState<BonusData | null>(preview ?? null);
-  const [pick, setPick] = useState<string | undefined>(crew);
+export default function CrewBonus({ crew, preview, initial }: { crew?: string; preview?: BonusData; initial?: BonusData }) {
+  const [b, setB] = useState<BonusData | null>(preview ?? initial ?? null);
+  const [pick, setPick] = useState<string | undefined>(initial?.crew ?? crew);
   const [open, setOpen] = useState<'checkin' | 'callbacks' | null>(null);
-  useEffect(() => { if (!preview) loadBonus(pick).then(setB).catch(() => setB(null)); }, [preview, pick]);
+  useEffect(() => { if (!preview && !(initial && pick === initial.crew)) loadBonus(pick).then(setB).catch(() => setB(null)); }, [preview, initial, pick]);
   if (!b) return null;
 
   const tiers = b.rules.tiers;
@@ -44,6 +44,13 @@ export default function CrewBonus({ crew, preview }: { crew?: string; preview?: 
       <div className="bonus-ladder">{[...tiers].reverse().map(t => (
         <span key={t.pct} className={`bonus-step${b.tier?.pct === t.pct ? ' on' : ''}${b.tier && t.pct < b.tier.pct ? ' past' : ''}`}>{t.pct}%</span>))}</div>
 
+      <div className="bonus-improve">
+        <h4>How to raise your bonus</h4>
+        {tips(b).map((t, i) => <div key={i} className="bonus-tip"><span className="i">{t.icon}</span><div><b>{t.title}</b><div className="small">{t.why}</div></div></div>)}
+        <div className="bonus-worth small">At this month's pace, each tier is worth about:{' '}
+          {[...tiers].reverse().map(t => <span key={t.pct} className={b.tier?.pct === t.pct ? 'on' : ''}>{t.pct}% = {money(monthPace(b) * t.pct / 100)}</span>)}</div>
+      </div>
+
       <div className="small muted bonus-prod">{money(b.production)} finished work · {b.jobs} jobs · {Math.round(b.man_hours)} man-hours</div>
 
       <div className="bonus-checks">
@@ -58,7 +65,7 @@ export default function CrewBonus({ crew, preview }: { crew?: string; preview?: 
       </div>
 
       {open === 'checkin' && <div className="bonus-list">
-        <div className="small"><b>Jobs not checked in/out within {b.rules.checkin_tolerance_min} min of the truck</b></div>
+        <div className="small"><b>Counted jobs not checked in/out within {b.rules.checkin_tolerance_min} min of the truck</b></div>
         {b.compliance_misses.length === 0 ? <div className="small ok-text">None this month. 👍</div> : b.compliance_misses.map((m, i) => (
           <div key={i} className="small bonus-row"><span>{dayShort(m.day)} {m.customer?.replace(/^\d{5} /, '')}</span>
             <span className="muted">truck {fmtClock(m.gps_in)}–{fmtClock(m.gps_out)} · FR {fmtClock(m.fr_in)}–{fmtClock(m.fr_out)}</span></div>))}

@@ -900,3 +900,10 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .bonus-list { margin-top: 8px; padding: 8px 10px; background: #f9fafb; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }
 .bonus-row { display: flex; flex-direction: column; padding: 3px 0; border-bottom: 1px solid #eef0f2; }
 .bonus-risk { margin: 10px 0 6px; }
+.sb-bonus-btn { display: flex; justify-content: space-between; align-items: center; width: 100%; margin: 4px 0 12px; padding: 12px 14px; font-size: 16px; font-weight: 700; border-radius: 10px; background: #fff; border: 1px solid #c9e3a6; }
+.bonus-improve { margin: 6px 0 12px; padding: 10px 12px; border-radius: 10px; background: #f3f9ea; border: 1px solid #c9e3a6; }
+.bonus-improve h4 { margin: 0 0 6px; font-size: 15px; font-weight: 800; }
+.bonus-tip { display: flex; gap: 10px; margin-bottom: 8px; } .bonus-tip .i { font-size: 18px; }
+.bonus-worth { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bonus-worth span { padding: 2px 8px; border-radius: 999px; background: #fff; border: 1px solid #c9e3a6; font-weight: 700; }
+.bonus-worth span.on { background: var(--green); color: #fff; }

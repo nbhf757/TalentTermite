@@ -9,7 +9,7 @@ import { withReviews, type ReviewLink } from '../lib/reviews';
 import CrewMaterials from '../components/CrewMaterials';
 import { loadLogged, type LoggedMap, type VisitMaterials } from '../lib/crewMaterials';
 import CrewBonus from '../components/CrewBonus';
-import type { BonusData } from '../lib/crewBonus';
+import { loadBonus, type BonusData } from '../lib/crewBonus';
 
 const fmtTime = (t?: string) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -33,6 +33,11 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [period, setPeriod] = useState<'week' | 'month'>('week');
+  // Bonus (real money) lives behind its own button, never on the home screen (Nathan 2026-12-16). The button only shows
+  // when the server says this person may see this crew's bonus (the lead, or an owner).
+  const [bonus, setBonus] = useState<BonusData | null>(previewBonus ?? null);
+  const [bonusOpen, setBonusOpen] = useState(false);
+  useEffect(() => { if (!previewBonus) loadBonus(crew).then(setBonus).catch(() => setBonus(null)); }, [crew, previewBonus]);
   const load = useCallback(() => {
     if (preview) return;
     loadGame(crew).then(d => { setData(d); withReviews(d).then(x => setData(cur => (cur && cur.today === x.today && cur.crew === x.crew ? { ...cur, reviews: x.reviews, review_points: x.review_points } : cur))); loadTime(d.crew).then(t => { setTime(t); setData(cur => (cur ? { ...cur, offjob: offJobFromTime(t) } : cur)); }).catch(() => setTime(null)); loadPhotos(crew).then(setPhotos).catch(() => setPhotos(null));
@@ -81,6 +86,13 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   const done = jobs.filter(isDone), left = jobs.filter(v => !isDone(v));
   const clock = time ? clockToday(jobs, time.onsite, time.rules.day_onsite_hours, isDone) : null;
   const go = (id: string | null) => { setOpen(id); setMore(false); window.scrollTo(0, 0); };
+
+  if (bonusOpen && bonus) return (
+    <div className="screen sb">
+      <button className="link sb-back" onClick={() => setBonusOpen(false)}>← Scoreboard</button>
+      <CrewBonus crew={crew} preview={previewBonus} initial={previewBonus ? undefined : bonus} />
+    </div>
+  );
 
   // One job, layout A: its card, then what's next.
   const job = open ? view.all.find(v => v.id === open) : undefined;
@@ -187,8 +199,7 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
 
       {time && pc && <PaceCard t={time} p={pc} today={data.today} pts={ptsByDay} />}
 
-      {/* Real money, private (Nathan 2026-12-16): hidden unless the server says this person may see this crew's bonus. */}
-      <CrewBonus crew={crew} preview={previewBonus} />
+      {bonus && <button className="sb-bonus-btn" onClick={() => { setBonusOpen(true); window.scrollTo(0, 0); }}>💵 My bonus <span className="muted">›</span></button>}
 
       <div className="sb-stats two">
         <div className="sb-stat"><b>⏰ {view.ontime ? signed(view.ontime.score) : '–'}</b><span className="small">{view.ontime && view.ontime.day === data.today ? 'on time today' : 'on time last day'}</span></div>
