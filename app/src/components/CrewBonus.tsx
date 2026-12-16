@@ -10,7 +10,7 @@ const monthName = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('
  * "Your bonus this month" on the crew lead's scoreboard (Nathan 2026-12-16). Private: the server only returns the
  * lead's own crew (owners can pick any crew); if the call is refused (office, GM) the card hides itself.
  */
-export default function CrewBonus({ crew, preview, initial }: { crew?: string; preview?: BonusData; initial?: BonusData }) {
+export default function CrewBonus({ crew, preview, initial, onOpenJob }: { crew?: string; preview?: BonusData; initial?: BonusData; onOpenJob?: (id: string) => void }) {
   const [b, setB] = useState<BonusData | null>(preview ?? initial ?? null);
   const [pick, setPick] = useState<string | undefined>(initial?.crew ?? crew);
   const [open, setOpen] = useState<'checkin' | 'callbacks' | null>(null);
@@ -77,6 +77,16 @@ export default function CrewBonus({ crew, preview, initial }: { crew?: string; p
         {counted.length === 0 ? <div className="small ok-text">None this month. 👍</div> : counted.map((c, i) => (
           <div key={i} className="small bonus-row"><span>{dayShort(c.day)} {c.customer?.replace(/^\d{5} /, '')}</span>
             <span className={c.status === 'counted' ? 'cb-text' : 'muted'}>{c.status === 'counted' ? 'counts' : 'waiting on review'}</span></div>))}
+      </div>}
+
+      {(b.shared_jobs ?? []).length > 0 && <div className="bonus-list bonus-shared">
+        <div><b>🤝 Shared jobs: tap the items your crew did</b></div>
+        <div className="small muted">When two crews work a job, each crew gets the price of the items its lead taps on the job card. Items nobody taps are split evenly by day.</div>
+        {b.shared_jobs!.map((j, i) => (
+          <button key={i} className="bonus-row link-row" onClick={() => onOpenJob?.(j.ids[j.ids.length - 1])} disabled={!onOpenJob}>
+            <span>{j.customer?.replace(/^\d{5} /, '')} <span className="muted small">· with {(j.with ?? []).join(', ')}</span></span>
+            <span className="small">{money(j.credit)} to you{j.untapped > 0 ? <span className="warn-text"> · {money(j.untapped)} not tapped yet ›</span> : ' ✓'}</span>
+          </button>))}
       </div>}
 
       {risk && <p className="small warn-text bonus-risk">⚠️ {b.callbacks_waiting} return visit{b.callbacks_waiting === 1 ? ' is' : 's are'} waiting on the service manager's review. If {b.callbacks_waiting === 1 ? 'it counts' : 'they all count'}, callbacks go to {risk.rate}% and your tier would be {risk.tier ? `${risk.tier.pct}%` : '0%'}.</p>}

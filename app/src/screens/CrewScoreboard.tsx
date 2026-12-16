@@ -9,7 +9,7 @@ import { withReviews, type ReviewLink } from '../lib/reviews';
 import CrewMaterials from '../components/CrewMaterials';
 import { loadLogged, type LoggedMap, type VisitMaterials } from '../lib/crewMaterials';
 import CrewBonus from '../components/CrewBonus';
-import { loadBonus, type BonusData } from '../lib/crewBonus';
+import { loadBonus, sharedByVisit, type BonusData } from '../lib/crewBonus';
 
 const fmtTime = (t?: string) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -90,22 +90,24 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   if (bonusOpen && bonus) return (
     <div className="screen sb">
       <button className="link sb-back" onClick={() => setBonusOpen(false)}>← Scoreboard</button>
-      <CrewBonus crew={crew} preview={previewBonus} initial={previewBonus ? undefined : bonus} />
+      <CrewBonus crew={crew} preview={previewBonus} initial={previewBonus ? undefined : bonus} onOpenJob={id => { setBonusOpen(false); go(id); }} />
     </div>
   );
 
   // One job, layout A: its card, then what's next.
-  const job = open ? view.all.find(v => v.id === open) : undefined;
+  // a job opened from the bonus page can be an earlier day's visit
+  const job = open ? view.all.find(v => v.id === open) ?? data.visits.find(v => v.id === open && v.crew === data.crew && !v.owed_from) : undefined;
+  const shared = sharedByVisit(bonus);
   if (job) {
     const i = view.all.indexOf(job), rest = view.all.slice(i + 1).filter(v => !isDone(v));
     return (
       <div className="screen sb">
         <button className="link sb-back" onClick={() => go(null)}>← Scoreboard</button>
         {err && <p className="warn-text small">{err}</p>}
-        <div className="small muted sb-of">Job {i + 1} of {view.all.length}</div>
+        {i >= 0 && <div className="small muted sb-of">Job {i + 1} of {view.all.length}</div>}
         {more ? <><VisitCard v={job} d={data} t={time} open onOpen={() => setMore(false)} onSave={save} />
           <button className="link small" onClick={() => setMore(false)}>← Back to the job</button></>
-          : <CrewJobCard n={i + 1} v={job} d={data} t={time} onSave={save} onMore={() => setMore(true)} photos={job.reservice ? undefined : photos?.jobs[job.id]} reviewPreview={reviewPreview} />}
+          : <CrewJobCard n={i + 1} v={job} d={data} t={time} onSave={save} onMore={() => setMore(true)} photos={job.reservice ? undefined : photos?.jobs[job.id]} reviewPreview={reviewPreview} shared={shared.get(job.id)} />}
         {!more && !job.reservice && job.day <= data.today && (
           <section className="card cm-card">
             <CrewMaterials key={job.id} appointmentId={job.id} logged={mats[job.id]} preview={previewMaterials?.sheet}

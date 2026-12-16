@@ -16,7 +16,13 @@ export type BonusData = {
   callbacks: number; callbacks_waiting: number; callback_rate: number; callback_list: BonusCallback[];
   compliance: number | null; compliance_ok: number; compliance_graded: number; compliance_no_gps: number; compliance_misses: BonusMiss[];
   tier: Tier | null; next: Tier | null; tier_bonus: number; gps_synced?: string;
+  /** Jobs this crew shared with another crew: dollars split by the items each lead tapped (Nathan 2026-12-16). */
+  shared_jobs?: SharedJob[];
 };
+export type SharedJob = { customer?: string; credit: number; untapped: number; ids: string[]; with?: string[] };
+
+/** visit id -> the other crews on that job, for the job card's "tap your items" box. */
+export const sharedByVisit = (b: BonusData | null) => new Map((b?.shared_jobs ?? []).flatMap(j => j.ids.map(id => [id, j.with ?? []] as [string, string[]])));
 
 export async function loadBonus(crew?: string, month?: string): Promise<BonusData> {
   if (!supabase) throw new Error('The app is not connected to the server.');
