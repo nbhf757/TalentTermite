@@ -73,3 +73,19 @@ describe('off-job stop penalty (Nathan 2026-12-15)', () => {
     expect(offJobPenalty(44)).toBe(-10);
   });
 });
+
+describe('team player (Nathan 2026-12-16)', () => {
+  it("gives +5 and the badge for a finished return visit on another crew's work", async () => {
+    const { teamFixDays, badges } = await import('./crewGame');
+    const g = { crew: 'Vanguard', from: '2026-12-01', to: '2026-12-31', today: '2026-12-16', crews: ['Vanguard', 'Wood crew'],
+      rules: { met_pct: 100, callback_penalty: 25, gps_min_minutes: 45, checkoff_days_back: 3 }, excuses: [], weather: [],
+      visits: [
+        { id: 'a', day: '2026-12-15', crew: 'Vanguard', status: 1, points: 0, reservice: true, charged: false, fix_for: 'Wood crew' },
+        { id: 'b', day: '2026-12-16', crew: 'Vanguard', status: 0, points: 0, reservice: true, charged: false, fix_for: 'Wood crew' },
+        { id: 'c', day: '2026-12-15', crew: 'Wood crew', status: 1, points: 0, reservice: true, charged: true },
+      ] } as unknown as Parameters<typeof teamFixDays>[0];
+    expect([...teamFixDays(g, 'Vanguard')]).toEqual([['2026-12-15', 5]]); // not-yet-done visit doesn't count
+    expect(teamFixDays(g, 'Wood crew').size).toBe(0);
+    expect(badges(g, 'Vanguard').find(b => b.key === 'team')!.earned).toBe(true);
+  });
+});

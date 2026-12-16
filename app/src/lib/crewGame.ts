@@ -222,6 +222,16 @@ export function offJobDays(d: GameData, crew: string): Map<string, number> {
   return out;
 }
 
+/** Team player (Nathan 2026-12-16): a crew that runs a callback on another crew's work (fix_for) gets +5 once it's done
+ *  in FieldRoutes, plus the Team Player badge. Flat, not multiplied. The callback is still charged to the original crew. */
+export const TEAM_FIX_POINTS = 5;
+export function teamFixDays(d: GameData, crew: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const v of d.visits) if (v.crew === crew && v.reservice && v.fix_for && v.fix_for !== crew && v.status === 1 && v.day <= d.today)
+    out.set(v.day, (out.get(v.day) ?? 0) + TEAM_FIX_POINTS);
+  return out;
+}
+
 /** The weekly challenge: hit goal on 4 days, on site by the target on 3, no callbacks -> +50. */
 export const CHALLENGE = { needGoal: 4, needOnTime: 3, bonus: 50 };
 export type Challenge = { week: string; goalDays: number; onTimeDays: number; callbacks: number; won: boolean } & typeof CHALLENGE;
@@ -237,14 +247,14 @@ export function weekChallenge(d: GameData, crew: string, week = weekStart(d.toda
 /** prev = the same crew's points in the previous week (or month, for the month board). points = base (job points net
  *  of callbacks, never multiplied) + behavior points: on-time score, its streak multiplier, and the weekly challenge.
  *  pct stays base / goal. */
-export type Board = { crew: string; points: number; base: number; offJobPts?: number; reviewPts?: number; reviews?: number; streakPts: number; challengePts: number; goal: number; pct: number; prev: number; streak: number; callbacks: number; onTime: number };
+export type Board = { crew: string; points: number; base: number; offJobPts?: number; teamPts?: number; teamFixes?: number; reviewPts?: number; reviews?: number; streakPts: number; challengePts: number; goal: number; pct: number; prev: number; streak: number; callbacks: number; onTime: number };
 
 /** Crews ranked by points so far in a period, net of callbacks (each crew's points scale to its own goal, so it's fair). */
 function board(d: GameData, from: string, to: string, prevFrom: string, prevTo: string): Board[] {
   const month = d.today.slice(0, 7);
   return d.crews.map(crew => {
     const days = crewDays(d, crew);
-    const ot = onTime(d, crew), rv = reviewDays(d, crew), oj = offJobDays(d, crew);
+    const ot = onTime(d, crew), rv = reviewDays(d, crew), oj = offJobDays(d, crew), tf = teamFixDays(d, crew);
     const bonus = streakBonus(days, ot, rv);
     const total = (a: string, b: string) => {
       const xs = days.filter(x => x.day >= a && x.day <= b && x.day <= d.today);
@@ -252,16 +262,17 @@ function board(d: GameData, from: string, to: string, prevFrom: string, prevTo: 
       const onTimePts = ot.filter(o => o.day >= a && o.day <= b && o.day <= d.today).reduce((s, o) => s + o.score, 0);
       const reviewPts = [...rv].filter(([k]) => k >= a && k <= b && k <= d.today).reduce((s, [, v]) => s + v, 0);
       const offJobPts = [...oj].filter(([k]) => k >= a && k <= b && k <= d.today).reduce((s, [, v]) => s + v, 0);
+      const teamPts = [...tf].filter(([k]) => k >= a && k <= b && k <= d.today).reduce((s, [, v]) => s + v, 0);
       let challengePts = 0; // each week whose Monday falls in the period
       for (let wk = weekStart(a) < a ? addDays(weekStart(a), 7) : a; wk <= b && wk <= d.today; wk = addDays(wk, 7))
         if (weekChallenge(d, crew, wk, days).won) challengePts += CHALLENGE.bonus;
-      return { base, onTimePts, reviewPts, offJobPts, streakPts, challengePts, goal: xs.reduce((s, x) => s + x.goal, 0) };
+      return { base, onTimePts, reviewPts, offJobPts, teamPts, streakPts, challengePts, goal: xs.reduce((s, x) => s + x.goal, 0) };
     };
-    const sumUp = (x: ReturnType<typeof total>) => x.base + x.onTimePts + x.reviewPts + x.offJobPts + x.streakPts + x.challengePts;
+    const sumUp = (x: ReturnType<typeof total>) => x.base + x.onTimePts + x.reviewPts + x.offJobPts + x.teamPts + x.streakPts + x.challengePts;
     const cur = total(from, to), points = sumUp(cur);
     const p = total(prevFrom, prevTo), prev = sumUp(p);
     const onTimeP = cur.onTimePts;
-    return { crew, points, base: cur.base, offJobPts: cur.offJobPts, reviewPts: cur.reviewPts, reviews: cur.reviewPts / (d.review_points ?? 25), streakPts: cur.streakPts, challengePts: cur.challengePts, goal: cur.goal, pct: cur.goal ? cur.base / cur.goal : 0, prev, streak: streaks(days).current, onTime: onTimeP,
+    return { crew, points, base: cur.base, offJobPts: cur.offJobPts, teamPts: cur.teamPts, teamFixes: cur.teamPts / TEAM_FIX_POINTS, reviewPts: cur.reviewPts, reviews: cur.reviewPts / (d.review_points ?? 25), streakPts: cur.streakPts, challengePts: cur.challengePts, goal: cur.goal, pct: cur.goal ? cur.base / cur.goal : 0, prev, streak: streaks(days).current, onTime: onTimeP,
       callbacks: days.filter(x => x.day.startsWith(month)).reduce((a, x) => a + x.callbacks, 0) };
   }).sort((a, b) => b.points - a.points || b.prev - a.prev);
 }
@@ -323,6 +334,7 @@ export function badges(d: GameData, crew: string): Badge[] {
     { key: 'big', icon: '💪', name: 'Big day', how: '150+ points in one day', earned: days.some(x => x.day <= d.today && x.net >= 150) },
     { key: 'clean', icon: '🧹', name: 'Clean month', how: 'No callbacks against you all month (10+ workdays)', earned: monthDays.length >= 10 && monthDays.every(x => x.penalty === 0) },
     { key: 'early', icon: '⏰', name: 'Early bird', how: `On site by ${d.rules.ontime_target ?? '08:30'} five workdays in a row`, earned: early5 },
+    { key: 'team', icon: '🤝', name: 'Team Player', how: "Ran a callback on another crew's work", earned: teamFixDays(d, crew).size > 0 },
     { key: 'winner', icon: '🏆', name: 'Week winner', how: 'Most points last week', earned: !!winner && winner.crew === crew && winner.points > 0 },
   ];
 }
@@ -385,6 +397,8 @@ export function teamWins(d: GameData, limit = 8): Win[] {
     const last = addDays(weekStart(d.today), -7);
     if (last >= addDays(from, -7) && weekChallenge(d, crew, last, days).won) out.push({ day: addDays(last, 4), crew, icon: '🎯', text: "won last week's challenge" });
   }
+  for (const v of d.visits) if (v.reservice && v.fix_for && v.fix_for !== v.crew && v.status === 1 && v.day >= from && v.day <= d.today)
+    out.push({ day: v.day, crew: v.crew, icon: '🤝', text: `helped out ${v.fix_for} with a return visit (+${TEAM_FIX_POINTS})` });
   for (const r of d.reviews ?? []) if (r.day >= from && (r.kind ?? 'crew') === 'crew') {
     const c = (r.comment ?? '').replace(/\s+/g, ' ').trim();
     out.push({ day: r.day, crew: r.who, icon: '⭐', review: true,
