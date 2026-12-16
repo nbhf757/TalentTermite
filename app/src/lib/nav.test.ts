@@ -6,7 +6,7 @@ describe('nav', () => {
     expect(tabsFor('rep').map(t => t.view)).toEqual(['schedule', 'proposal', 'open']);
   });
   it('gives admins every tab, Prices last', () => {
-    expect(tabsFor('admin').map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'sales', 'pest', 'wdis', 'margin', 'prices']);
+    expect(tabsFor('admin').map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'service', 'sales', 'pest', 'wdis', 'margin', 'prices']);
   });
   it('shows the office the Sales tab (Nathan, for Lindsey)', () => {
     expect(tabsFor('office').some(t => t.view === 'sales')).toBe(true);
@@ -26,7 +26,7 @@ describe('nav', () => {
   });
   it('keeps Prices out of the tab bar (it has its own top-right button)', () => {
     expect(barTabs(tabsFor('admin')).some(t => t.view === 'prices')).toBe(false);
-    expect(barTabs(tabsFor('admin')).map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'sales', 'pest', 'wdis', 'margin']);
+    expect(barTabs(tabsFor('admin')).map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'service', 'sales', 'pest', 'wdis', 'margin']);
   });
   it('treats an unknown role as a rep', () => {
     expect(tabsFor('')).toEqual(tabsFor('rep'));
@@ -34,7 +34,7 @@ describe('nav', () => {
   it('puts tabs past five under More', () => {
     const s = splitForPhone(tabsFor('admin'));
     expect(s.bar.map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew']);
-    expect(s.more.map(t => t.view)).toEqual(['sales', 'pest', 'wdis', 'margin', 'prices']);
+    expect(s.more.map(t => t.view)).toEqual(['service', 'sales', 'pest', 'wdis', 'margin', 'prices']);
     expect(splitForPhone(tabsFor('rep')).more).toEqual([]);
   });
   it('opens reps on Schedule, others on Proposal, and keeps a saved tab they can use', () => {
@@ -59,5 +59,19 @@ describe('price editors', () => {
     expect(tabsFor('office', { priceEditor: true }).some(t => t.view === 'prices')).toBe(true);
     expect(tabsFor('admin', { priceEditor: true }).filter(t => t.view === 'prices')).toHaveLength(1);
     expect(tabsFor('crew').some(t => t.view === 'prices')).toBe(false);
+  });
+});
+
+describe('service tab', () => {
+  it('puts Service right after Crews for admins and managers', () => {
+    const v = tabsFor('admin').map(t => t.view);
+    expect(v.indexOf('service')).toBe(v.indexOf('crew') + 1);
+    expect(tabsFor('manager').some(t => t.view === 'service')).toBe(true);
+  });
+  it('gives an office login Service only when listed as a service manager, first, and opens there', () => {
+    expect(tabsFor('office').some(t => t.view === 'service')).toBe(false);
+    expect(tabsFor('office', { serviceManager: true })[0].view).toBe('service');
+    expect(startView('office', null, { serviceManager: true })).toBe('service');
+    expect(startView('office', null)).toBe('proposal');
   });
 });

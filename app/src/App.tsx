@@ -33,6 +33,7 @@ import BoardScreen from './screens/BoardScreen';
 import SalesScreen from './screens/SalesScreen';
 import PestHome from './screens/PestHome';
 import PestLeads from './screens/PestLeads';
+import ServiceScreen from './screens/ServiceScreen';
 import PestOffice from './screens/PestOffice';
 import { myPestTech } from './lib/pest';
 import MarginScreen from './screens/MarginScreen';
@@ -85,6 +86,7 @@ export default function App() {
   const [crewLead, setCrewLead] = useState<string | null>(null); // crew game: the crew this user leads, if any
   const [isOwner, setIsOwner] = useState(false); // Owners tab: the database decides (public.owners), not the role
   const [priceEditor, setPriceEditor] = useState(false); // Prices tab beyond admins (public.price_editors, e.g. Lindsey)
+  const [serviceManager, setServiceManager] = useState(false); // Service tab (public.service_managers, e.g. Ian)
   const [pestLead, setPestLead] = useState(false); // pest lead (Mike Lemley) sees every tech (public.pest_techs.is_lead)
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
   const [view, setViewRaw] = useState<View | null>(null);
@@ -93,20 +95,23 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const setView = (v: View) => { setViewRaw(v); setSub(null); setMoreOpen(false); sessionStorage.setItem('talent_view', v); window.scrollTo(0, 0); };
   useEffect(() => {
-    if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); return; }
+    if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); setServiceManager(false); return; }
     Promise.all([
       supabase.from('profiles').select('role, full_name').eq('id', session.user.id).maybeSingle(),
       supabase.rpc('is_owner'),
       myCrew(),
       supabase.rpc('can_edit_prices'),
       myPestTech(),
-    ]).then(([{ data }, own, lead, pe, pt]) => {
+      supabase.rpc('is_service_manager'),
+    ]).then(([{ data }, own, lead, pe, pt, sm]) => {
       setPestLead(!!pt?.lead);
       const r = data?.role ?? '';
       const o = own.data === true;
       const p = pe.data === true;
+      const svc = sm.data === true;
+      setServiceManager(svc);
       setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o); setCrewLead(lead); setPriceEditor(p);
-      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p }));
+      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc }));
     });
   }, [session]);
   // Search: Ctrl+K or Cmd+K, or / when not typing in a box.
@@ -342,12 +347,12 @@ export default function App() {
 
   // Which screen the rep is on and which proposal, sent with each feedback note.
   const v: View = view ?? 'proposal';
-  const fbScreen = v === 'crew' ? 'Crews' : v === 'pest' ? 'Pest techs' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
+  const fbScreen = v === 'crew' ? 'Crews' : v === 'pest' ? 'Pest techs' : v === 'service' ? 'Service' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
     : v === 'schedule' ? 'Schedule' : v === 'owners' ? 'Owners' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor });
+  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager });
   const tabs = barTabs(allTabs);
   const phone = splitForPhone(tabs);
   const canPrices = allTabs.some(t => t.view === 'prices');
@@ -397,6 +402,7 @@ export default function App() {
           openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} /><OutsideProposals /></>}
           techLeads={<PestLeads />} /></main>
       : v === 'pest' ? <main><PestOffice onClose={back} /></main>
+      : v === 'service' && allTabs.some(t => t.view === 'service') ? <main><ServiceScreen /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
       : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} onClose={back} /></main>
