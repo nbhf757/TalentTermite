@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { CALLBACK_CAUSES, tagCallback, todayET } from '../lib/board';
 import {
-  arrivalGrade, callbackStats, clock, doorRows, fromMins, loadService, materialLogging, materialTotals, ranges, shortCause, todayStatus, weekdays,
+  callbackStats, dayGrade, leftGrade, clock, doorRows, fromMins, loadService, materialLogging, materialTotals, ranges, shortCause, todayStatus, weekdays,
   type ServiceCallback, type ServiceData,
 } from '../lib/service';
 import MaterialsView from './MaterialsView';
@@ -72,7 +72,7 @@ function Kpis({ d, onTab }: { d: ServiceData; onTab: (t: Tab) => void }) {
   return (
     <div className="sv-kpis">
       <button className={`sv-kpi${tone(graded ? onTime / graded >= 0.8 : null)}`} onClick={() => onTab('door')}>
-        <span className="sv-kpi-label">Crews at first job by {clock(d.rules.ontime_target)}</span>
+        <span className="sv-kpi-label">{d.rules.leave_by ? `Out by ${clock(d.rules.leave_by)} + first job by ${clock(d.rules.ontime_target)}` : `At first job by ${clock(d.rules.ontime_target)}`}</span>
         <span className="sv-kpi-value">{pct(onTime, graded)}</span>
         <span className="sv-kpi-sub">{onTime} of {graded} crew days</span>
       </button>
@@ -95,14 +95,14 @@ function Kpis({ d, onTab }: { d: ServiceData; onTab: (t: Tab) => void }) {
   );
 }
 
-const GRADE_TEXT = { ok: 'on time', close: 'a little late', late: 'late', none: '' } as const;
+const GRADE_TEXT = { ok: 'on time', close: 'missed one', late: 'late', none: '' } as const;
 
 function Door({ d }: { d: ServiceData }) {
   const rows = doorRows(d);
   const allDays = weekdays(d.from, d.to);
   const days = allDays.slice(-10);
   const now = todayStatus(d);
-  const t = d.rules.ontime_target, g = d.rules.ontime_grace;
+  const t = d.rules.ontime_target, lb = d.rules.leave_by;
   return (
     <>
       {now.length > 0 && (
@@ -121,7 +121,7 @@ function Door({ d }: { d: ServiceData }) {
       )}
       <section className="card">
         <h3>Left the shop → at first job</h3>
-        <p className="small muted" style={{ marginTop: 0 }}>From truck GPS. Green = at the first job by {clock(t)}, amber = within {g} minutes, red = later. Drive = leaving to first job.</p>
+        <p className="small muted" style={{ marginTop: 0 }}>From truck GPS. {lb ? <>Crews: green = out of the shop by {clock(lb)} and at the first job by {clock(t)}, amber = one of the two, red = neither. A red left time missed {clock(lb)}. Pest techs: green = at the first job by {clock(t)}.</> : <>Green = at the first job by {clock(t)}, red = later.</>} Drive = leaving to first job.</p>
         {allDays.length > days.length && <p className="small muted">Showing the last {days.length} workdays; averages cover the whole range.</p>}
         <div className="table-wrap">
           <table className="sv-grid">
@@ -134,10 +134,10 @@ function Door({ d }: { d: ServiceData }) {
                   {days.map(day => {
                     const c = row.cells[day];
                     if (!c) return <td key={day} className="sv-off">–</td>;
-                    const gr = arrivalGrade(c.first_arrive, t, g);
+                    const gr = dayGrade(c, d.rules), lg = leftGrade(c, d.rules);
                     return (
                       <td key={day} className={`sv-cell ${gr}`} title={`${c.appts} jobs`}>
-                        {c.left_at || c.first_arrive ? <><span className="sv-left">{clock(c.left_at)}</span><span className="sv-arr">{clock(c.first_arrive)}</span></>
+                        {c.left_at || c.first_arrive ? <><span className={`sv-left${lg === false ? ' miss' : ''}`}>{clock(c.left_at)}</span><span className="sv-arr">{clock(c.first_arrive)}</span></>
                           : <span className="muted small">{day === d.today ? '…' : c.has_gps ? 'no stop' : 'no GPS'}</span>}
                       </td>
                     );
@@ -153,7 +153,7 @@ function Door({ d }: { d: ServiceData }) {
       </section>
       <section className="card">
         <h3>Promised arrival windows</h3>
-        <p className="small muted" style={{ marginTop: 0 }}>Appointments with a time window in FieldRoutes, checked against when the truck pulled up. Crews' 8:00 starts are left out (the 8:30 first-job rule covers them).</p>
+        <p className="small muted" style={{ marginTop: 0 }}>Appointments with a time window in FieldRoutes, checked against when the truck pulled up. Crews' 8:00 starts are left out (the {clock(t)} first-job rule covers them).</p>
         <div className="sv-bars">
           {d.windows.filter(w => w.kept + w.missed > 0).map(w => {
             const n = w.kept + w.missed;

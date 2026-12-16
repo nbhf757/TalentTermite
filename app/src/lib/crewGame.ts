@@ -28,7 +28,7 @@ export type Visit = {
   orig_day?: string; cause_note?: string;
 };
 export type Rules = { met_pct: number; day_points?: number; callback_penalty: number; gps_min_minutes: number; checkoff_days_back: number; office_text?: string | null; ask_min_onsite_hours?: number;
-  ontime_target?: string; ontime_grace?: number; ontime_points?: number };
+  ontime_target?: string; ontime_grace?: number; ontime_points?: number; leave_by?: string };
 export type GameData = {
   crew: string; from: string; to: string; today: string; crews: string[]; rules: Rules;
   excuses: { day: string; crew: string; reason: string }[];
@@ -37,7 +37,7 @@ export type GameData = {
   onsite?: { day: string; crew: string; minutes: number }[];
   weather: { day: string; precip_in: number | null; precip_prob: number | null }[];
   /** first GPS arrival at a job per crew-day, HH:MM Eastern */
-  ontime?: { day: string; crew: string; arrive: string }[];
+  ontime?: { day: string; crew: string; arrive: string; left?: string }[];
   visits: Visit[];
   /** Google reviews credited to crews (client-attached from review_shoutouts, Nathan 2026-12-15) */
   reviews?: { day: string; who: string; stars: number; first?: string | null; comment?: string | null; kind?: string }[];
@@ -160,15 +160,29 @@ export function weekStart(day: string) {
 }
 const addDays = (day: string, n: number) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
-// ---- On-time score (Nathan 2026-12-14, 8:30 AM): first truck at the first job, by GPS. Separate from points. ----
+// ---- On-time score, by truck GPS, separate from points. Nathan 2026-12-16: out of the shop by 8:00 AM and at the
+// first job by 9:00 AM (was first job by 8:30 + 15 min grace). Each check is half the on-time points: both met = +10,
+// one met = 0, both missed = -10. A day with no leave time (no GPS stop) is scored on the arrival half only. ----
 const mins = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
-export type OnTime = { day: string; arrive: string; late: number; score: number };
-/** One row per workday the crew had GPS time on site: +points by the target, 0 within the grace minutes, -points later. */
+export type OnTime = { day: string; arrive: string; left?: string; late: number; leftLate?: number; score: number };
 export function onTime(d: GameData, crew: string): OnTime[] {
-  const target = mins(d.rules.ontime_target ?? '08:30'), grace = d.rules.ontime_grace ?? 15, p = d.rules.ontime_points ?? 10;
+  const target = mins(d.rules.ontime_target ?? '09:00'), grace = d.rules.ontime_grace ?? 0, p = d.rules.ontime_points ?? 10;
+  const leaveBy = d.rules.leave_by ? mins(d.rules.leave_by) : null;
+  const half = leaveBy == null ? p : p / 2;
   return (d.ontime ?? []).filter(o => o.crew === crew && o.day <= d.today && new Date(`${o.day}T12:00:00Z`).getUTCDay() % 6 !== 0)
-    .map(o => { const late = mins(o.arrive) - target; return { day: o.day, arrive: o.arrive, late, score: late <= 0 ? p : late <= grace ? 0 : -p }; })
+    .map(o => {
+      const late = mins(o.arrive) - target;
+      let score = late <= 0 ? half : late <= grace ? 0 : -half;
+      let leftLate: number | undefined;
+      if (leaveBy != null && o.left) { leftLate = mins(o.left) - leaveBy; score += leftLate <= 0 ? half : -half; }
+      return { day: o.day, arrive: o.arrive, left: o.left, late, leftLate, score };
+    })
     .sort((a, b) => a.day.localeCompare(b.day));
+}
+/** "Out by 8:00 AM and at the first job by 9:00 AM" (or the arrival rule alone). */
+export function onTimeRule(r: Rules, clock: (hhmm: string) => string): string {
+  const arrive = `at the first job by ${clock(r.ontime_target ?? '09:00')}`;
+  return r.leave_by ? `Out of the shop by ${clock(r.leave_by)} and ${arrive}` : arrive[0].toUpperCase() + arrive.slice(1);
 }
 /** Days in a row at or before the target (most recent first). */
 export const onTimeStreak = (rows: OnTime[]) => { let n = 0; for (const r of [...rows].reverse()) { if (r.score > 0) n++; else break; } return n; };
@@ -306,7 +320,7 @@ export function badges(d: GameData, crew: string): Badge[] {
     { key: 'hustle', icon: '🙋', name: 'Go-getter', how: 'Asked for more work on a light day and finished it', earned: days.some(x => x.light && x.asked && x.state === 'met') },
     { key: 'big', icon: '💪', name: 'Big day', how: '150+ points in one day', earned: days.some(x => x.day <= d.today && x.net >= 150) },
     { key: 'clean', icon: '🧹', name: 'Clean month', how: 'No callbacks against you all month (10+ workdays)', earned: monthDays.length >= 10 && monthDays.every(x => x.penalty === 0) },
-    { key: 'early', icon: '⏰', name: 'Early bird', how: `On site by ${d.rules.ontime_target ?? '08:30'} five workdays in a row`, earned: early5 },
+    { key: 'early', icon: '⏰', name: 'Early bird', how: `${onTimeRule(d.rules, t => t)} five workdays in a row`, earned: early5 },
     { key: 'winner', icon: '🏆', name: 'Week winner', how: 'Most points last week', earned: !!winner && winner.crew === crew && winner.points > 0 },
   ];
 }

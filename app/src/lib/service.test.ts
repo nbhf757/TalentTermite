@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrivalGrade, callbackStats, clock, doorRows, materialLogging, materialTotals, ranges, todayStatus, weekdays, type ServiceData } from './service';
+import { arrivalGrade, dayGrade, leftGrade, callbackStats, clock, doorRows, materialLogging, materialTotals, ranges, todayStatus, weekdays, type ServiceData } from './service';
 
 const base: ServiceData = {
   from: '2026-12-14', to: '2026-12-16', today: '2026-12-16', admin: false, materials_since: '2026-12-16',
@@ -101,5 +101,20 @@ describe('suggested causes', () => {
   });
   it('offers a 90 day range', () => {
     expect(ranges('2026-12-15').d90.from).toBe('2026-09-17');
+  });
+});
+
+describe('out by 8:00 + first job by 9:00 (Nathan 2026-12-16)', () => {
+  const r = { ontime_target: '09:00', ontime_grace: 0, late_after_window_min: 0, leave_by: '08:00' };
+  it('grades crews on both checks and pest techs on arrival only', () => {
+    expect(dayGrade({ kind: 'crew', left_at: '07:58', first_arrive: '08:50' }, r)).toBe('ok');
+    expect(dayGrade({ kind: 'crew', left_at: '08:10', first_arrive: '08:55' }, r)).toBe('close');
+    expect(dayGrade({ kind: 'crew', left_at: '07:50', first_arrive: '09:10' }, r)).toBe('close');
+    expect(dayGrade({ kind: 'crew', left_at: '08:12', first_arrive: '09:20' }, r)).toBe('late');
+    expect(dayGrade({ kind: 'crew', first_arrive: '08:40' }, r)).toBe('ok');
+    expect(dayGrade({ kind: 'pest', left_at: '08:30', first_arrive: '08:58' }, r)).toBe('ok');
+    expect(dayGrade({ kind: 'crew', left_at: '07:50' }, r)).toBe('none');
+    expect(leftGrade({ kind: 'crew', left_at: '08:01' }, r)).toBe(false);
+    expect(leftGrade({ kind: 'pest', left_at: '08:30' }, r)).toBeNull();
   });
 });
