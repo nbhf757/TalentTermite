@@ -132,6 +132,7 @@ $$;
 -- Sources the name rule would put in the wrong channel.
 insert into public.lead_channel_map (source, channel) values
   ('Baton', 'Baton'),
+  ('Cohesive AI', 'Cohesive AI'),
   ('ProCraft', 'Lead sites (ProCraft, HomeHeroPro)'),
   ('HomeHeroPro', 'Lead sites (ProCraft, HomeHeroPro)'),
   ('Bishard Homes', 'Builders'),
