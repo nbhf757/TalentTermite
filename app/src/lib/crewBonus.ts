@@ -1,0 +1,95 @@
+import { supabase } from './supabase';
+
+/**
+ * Crew lead monthly bonus (Nathan 2026-12-16, "Proposed Home Service Plan with Crew Leads"). The server (crew_bonus RPC)
+ * does the math; a lead only ever gets their own crew, owners can pick any crew, everyone else is refused.
+ */
+export type Tier = { pct: number; compliance: number; callback_lt: number; mh_or: number; mh_min?: number };
+export type BonusCallback = { day: string; customer?: string; type?: string; status: 'counted' | 'not_counted' | 'waiting' | 'waiting_other'; cause?: string; orig_day?: string };
+export type BonusMiss = { day: string; customer?: string; gps_in?: string; fr_in?: string; gps_out?: string; fr_out?: string };
+export type BonusData = {
+  crew: string; month: string; through: string; today: string; boss: boolean; crews?: string[];
+  rules: { lead_production_pct: number; checkin_tolerance_min: number; hours_cap_week: number; callback_months: number; tiers: Tier[] };
+  production: number; jobs: number; production_bonus: number;
+  man_hours: number; man_hours_payroll: number; man_hours_gps: number; crew_days: number; headcount: number;
+  hours_per_week: number; per_man_hour: number | null;
+  callbacks: number; callbacks_waiting: number; callback_rate: number; callback_list: BonusCallback[];
+  compliance: number | null; compliance_ok: number; compliance_graded: number; compliance_no_gps: number; compliance_misses: BonusMiss[];
+  tier: Tier | null; next: Tier | null; tier_bonus: number; gps_synced?: string;
+};
+
+export async function loadBonus(crew?: string, month?: string): Promise<BonusData> {
+  if (!supabase) throw new Error('The app is not connected to the server.');
+  const r = await supabase.rpc('crew_bonus', { p_crew: crew ?? null, p_month: month ?? null });
+  if (r.error) throw new Error(r.error.message);
+  return r.data as BonusData;
+}
+
+export type Check = { key: 'checkin' | 'pace' | 'callbacks'; ok: boolean; label: string; need: string; howTo?: string; outThisMonth?: boolean };
+
+/** Rough jobs left this month: graded jobs per crew day so far x weekdays left after `through`. */
+export function jobsLeft(b: BonusData): number | null {
+  if (!b.crew_days) return null;
+  const end = new Date(`${b.month}T12:00:00Z`); end.setUTCMonth(end.getUTCMonth() + 1); end.setUTCDate(0);
+  let days = 0; const d = new Date(`${b.through}T12:00:00Z`);
+  for (d.setUTCDate(d.getUTCDate() + 1); d <= end; d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() % 6 !== 0) days++;
+  return Math.round((b.compliance_graded + b.compliance_no_gps) / b.crew_days * days);
+}
+
+const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+
+/** Bonus $ a tier would pay on the production so far. */
+export const tierPay = (b: BonusData, t: Tier) => (b.production * b.rules.lead_production_pct / 100) * t.pct / 100;
+
+/** Where the crew stands against one tier, metric by metric, with what it takes to get there. */
+export function checks(b: BonusData, t: Tier): Check[] {
+  const cap = b.rules.hours_cap_week ?? 50;
+  const out: Check[] = [];
+
+  // Check in / out: ok / graded must reach the tier's %. Perfect jobs from here on: x >= (c*n - ok) / (1 - c).
+  const c = t.compliance / 100, n = b.compliance_graded, ok = b.compliance_ok, pct = b.compliance ?? 0;
+  const misses = n - ok;
+  let howTo: string | undefined; let outThisMonth = false;
+  if (pct < t.compliance) {
+    if (c >= 1) { outThisMonth = misses > 0; howTo = misses > 0 ? `Needs every job checked in and out on time. ${misses} missed this month, so this tier is out until next month.` : undefined; }
+    else {
+      const x = Math.ceil((c * n - ok) / (1 - c));
+      const left = jobsLeft(b);
+      outThisMonth = left != null && x > left;
+      howTo = outThisMonth ? `Would take ${x} perfect jobs in a row, about ${left} are left this month. Aim for it next month.`
+        : `Check in and out on time on the next ${x} job${x === 1 ? '' : 's'} in a row.`;
+    }
+  }
+  out.push({ key: 'checkin', ok: pct >= t.compliance, label: `Checked in & out on time: ${b.compliance == null ? '–' : `${pct}%`} (${ok} of ${n})`, need: `${t.compliance}%`, howTo, outThisMonth });
+
+  // Pace: under the weekly hours cap OR $/man-hour at the tier's line; the 20% tier also needs its own $/man-hour.
+  const mh = b.per_man_hour ?? 0;
+  const lowHours = b.hours_per_week < cap;
+  const paceOk = (lowHours || mh >= t.mh_or) && (t.mh_min == null || mh >= t.mh_min);
+  const line = t.mh_min ?? t.mh_or;
+  const more = Math.max(0, line * b.man_hours - b.production);
+  out.push({ key: 'pace', ok: paceOk,
+    label: `${money(mh)} per man-hour · ${b.hours_per_week} hrs/week per tech`,
+    need: t.mh_min != null ? `${money(t.mh_min)}/man-hour` : `under ${cap} hrs/week or ${money(t.mh_or)}/man-hour`,
+    howTo: paceOk ? undefined : `${money(more)} more finished work at the same hours gets you to ${money(line)}/man-hour.` });
+
+  // Callbacks: counted / jobs must stay under the line. Most allowed now = the largest k with k / jobs < line.
+  const lim = t.callback_lt / 100;
+  const allowed = b.jobs > 0 ? Math.ceil(lim * b.jobs) - 1 : 0;
+  const cbOk = b.callback_rate < t.callback_lt;
+  out.push({ key: 'callbacks', ok: cbOk,
+    label: `Callbacks: ${b.callbacks} of ${b.jobs} jobs (${b.callback_rate}%)`,
+    need: `under ${t.callback_lt}%`,
+    howTo: cbOk ? (b.jobs > 0 ? `You can have ${Math.max(0, allowed - b.callbacks)} more and stay under ${t.callback_lt}% at today's job count.` : undefined)
+      : `Over by ${b.callbacks - Math.max(0, allowed)}. More finished jobs bring the rate down.` });
+  return out;
+}
+
+/** If every callback still waiting on the service manager's review counted, would the crew drop a tier? */
+export function waitingRisk(b: BonusData): { rate: number; tier: Tier | null } | null {
+  if (!b.callbacks_waiting || !b.jobs) return null;
+  const rate = Math.round(1000 * (b.callbacks + b.callbacks_waiting) / b.jobs) / 10;
+  const sim = { ...b, callbacks: b.callbacks + b.callbacks_waiting, callback_rate: rate };
+  const tier = b.rules.tiers.find(t => checks(sim, t).every(x => x.ok)) ?? null;
+  return { rate, tier };
+}

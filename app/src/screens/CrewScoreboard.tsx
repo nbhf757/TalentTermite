@@ -8,6 +8,8 @@ import { CallbacksCard, VisitCard } from './CrewGameScreen';
 import { withReviews, type ReviewLink } from '../lib/reviews';
 import CrewMaterials from '../components/CrewMaterials';
 import { loadLogged, type LoggedMap, type VisitMaterials } from '../lib/crewMaterials';
+import CrewBonus from '../components/CrewBonus';
+import type { BonusData } from '../lib/crewBonus';
 
 const fmtTime = (t?: string) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -22,7 +24,7 @@ const short = (v: Visit) => (v.customer ?? '').replace(/^\d{5} /, ''); // FieldR
  * Tapping a job opens its card (layout A, Nathan 2026-12-15): address to navigate, the job's items, the clock, and an
  * optional Done.
  */
-export default function CrewScoreboard({ onFull, crew, preview, previewTime, previewPhotos, reviewPreview, previewMaterials }: { onFull: () => void; crew?: string; reviewPreview?: ReviewLink; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData; previewMaterials?: { logged: LoggedMap; sheet?: VisitMaterials } }) {
+export default function CrewScoreboard({ onFull, crew, preview, previewTime, previewPhotos, reviewPreview, previewMaterials, previewBonus }: { onFull: () => void; crew?: string; previewBonus?: BonusData; reviewPreview?: ReviewLink; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData; previewMaterials?: { logged: LoggedMap; sheet?: VisitMaterials } }) {
   const [data, setData] = useState<GameData | null>(preview ? (previewTime ? { ...preview, offjob: offJobFromTime(previewTime) } : preview) : null);
   const [time, setTime] = useState<TimeData | null>(previewTime ?? null);
   const [photos, setPhotos] = useState<PhotoData | null>(previewPhotos ?? null); // CompanyCam check; the page works without it
@@ -184,6 +186,9 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
       {view.all.length > 0 && <div className="small muted sb-center">Tap a job for the address, the work, the clock, photos and materials used.</div>}
 
       {time && pc && <PaceCard t={time} p={pc} today={data.today} pts={ptsByDay} />}
+
+      {/* Real money, private (Nathan 2026-12-16): hidden unless the server says this person may see this crew's bonus. */}
+      <CrewBonus crew={crew} preview={previewBonus} />
 
       <div className="sb-stats two">
         <div className="sb-stat"><b>⏰ {view.ontime ? signed(view.ontime.score) : '–'}</b><span className="small">{view.ontime && view.ontime.day === data.today ? 'on time today' : 'on time last day'}</span></div>
