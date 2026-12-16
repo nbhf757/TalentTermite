@@ -48,7 +48,11 @@ import WhatsNew from './components/WhatsNew';
 import { barTabs, splitForPhone, startView, tabsFor, type View } from './lib/nav';
 import type { Appointment } from './lib/schedule';
 import UpdateBanner from './components/UpdateBanner';
+import ShieldLogo from './components/ShieldLogo';
+import NavIcon from './components/NavIcon';
+import '@fontsource-variable/inter';
 import './App.css';
+import './theme.css';
 
 const STEPS = ['Customer', 'Drawing', 'Inspection', 'Work', 'Proposal'] as const;
 type Step = (typeof STEPS)[number] | 'NPMA-33' | 'Moisture' | 'Report';
@@ -299,7 +303,7 @@ export default function App() {
   if (session === undefined) return <div className="app" />; // checking the saved login
   if (!session || !isAllowedEmail(session.user.email)) return (
     <div className="app">
-      <header className="topbar"><span className="brand">Talent</span><span className="sub">Inspection &amp; Proposal</span></header>
+      <header className="topbar"><span className="brand"><ShieldLogo />Talent</span><span className="sub">Inspection &amp; Proposal</span></header>
       <div style={{ padding: '24px 16px', maxWidth: 480, margin: '0 auto' }}>
         {session && <p className="warn small">Only {ALLOWED_DOMAIN} accounts can use this app. <button className="link" onClick={() => supabase!.auth.signOut()}>Sign out</button></p>}
         <SignIn />
@@ -312,7 +316,7 @@ export default function App() {
   if (role === 'crew') return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Talent</span>
+        <span className="brand"><ShieldLogo />Talent</span>
         <span className="sub">My crew</span>
         <span className="top-actions">
           <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
@@ -329,7 +333,7 @@ export default function App() {
   if (role === 'pest') return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Talent</span>
+        <span className="brand"><ShieldLogo />Talent</span>
         <span className="sub">Pest</span>
         <span className="top-actions">
           <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
@@ -359,13 +363,13 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Talent</span>
-        <span className="sub">Inspection &amp; Proposal</span>
+        <span className="brand"><ShieldLogo />Talent</span>
+        <span className="sub">{v === 'proposal' || v === 'prices' ? 'Inspection & Proposal' : tabs.find(t => t.view === v)?.label ?? 'Inspection & Proposal'}</span>
         <span className="top-actions">
-          <button className="top-btn" onClick={() => setPanel({ kind: 'search' })} title="Search proposals, WDIs, customers and Help (Ctrl+K)" aria-label="Search">🔍<span className="wide-only"> Search</span></button>
-          <button className="top-btn" onClick={() => setPanel({ kind: 'help' })} aria-label="Help">?<span className="wide-only"> Help</span></button>
-          {canPrices && <button className={`top-btn${v === 'prices' && sub !== 'education' ? ' on' : ''}`} onClick={() => setView('prices')} title="Price book" aria-label="Price book">💲<span className="wide-only"> Price book</span></button>}
-          {isAdmin && <button className={`top-btn${v === 'prices' && sub === 'education' ? ' on' : ''}`} onClick={openEducation} title="Educational material attached to proposals" aria-label="Educational material">📚<span className="wide-only"> Education</span></button>}
+          <button className="top-btn" onClick={() => setPanel({ kind: 'search' })} title="Search proposals, WDIs, customers and Help (Ctrl+K)" aria-label="Search"><NavIcon view="search" size={16} /><span className="wide-only"> Search</span></button>
+          <button className="top-btn" onClick={() => setPanel({ kind: 'help' })} aria-label="Help"><NavIcon view="help" size={16} /><span className="wide-only"> Help</span></button>
+          {canPrices && <button className={`top-btn${v === 'prices' && sub !== 'education' ? ' on' : ''}`} onClick={() => setView('prices')} title="Price book" aria-label="Price book"><NavIcon view="prices" size={16} /><span className="wide-only"> Price book</span></button>}
+          {isAdmin && <button className={`top-btn${v === 'prices' && sub === 'education' ? ' on' : ''}`} onClick={openEducation} title="Educational material attached to proposals" aria-label="Educational material"><NavIcon view="education" size={16} /><span className="wide-only"> Education</span></button>}
           <button className="top-btn" onClick={startNew}>+ New</button>
           <button className="top-btn wide-only" title={session.user.email} onClick={signOut}>Sign out</button>
         </span>
@@ -374,19 +378,19 @@ export default function App() {
       <nav className="tabbar" aria-label="Main">
         {tabs.map(t => (
           <button key={t.view} className={`tabbar-btn${v === t.view ? ' active' : ''}${phone.more.some(m => m.view === t.view) ? ' in-more' : ''}`} onClick={() => setView(t.view)}>
-            <span className="tb-ic" aria-hidden="true">{t.icon}</span><span>{t.label}</span>
+            <span className="tb-ic" aria-hidden="true"><NavIcon view={t.view} /></span><span>{t.label}</span>
           </button>
         ))}
         {phone.more.length > 0 && (
           <button className={`tabbar-btn more-btn${phone.more.some(m => m.view === v) ? ' active' : ''}`} onClick={() => setMoreOpen(!moreOpen)}>
-            <span className="tb-ic" aria-hidden="true">☰</span><span>More</span>
+            <span className="tb-ic" aria-hidden="true"><NavIcon view="more" /></span><span>More</span>
           </button>
         )}
       </nav>
       {moreOpen && (
         <div className="overlay" onClick={() => setMoreOpen(false)}>
           <div className="sheet more-sheet" onClick={e => e.stopPropagation()}>
-            {phone.more.map(t => <button key={t.view} className="result" onClick={() => setView(t.view)}><strong>{t.icon} {t.label}</strong></button>)}
+            {phone.more.map(t => <button key={t.view} className="result" onClick={() => setView(t.view)}><strong className="more-item"><NavIcon view={t.view} /> {t.label}</strong></button>)}
           </div>
         </div>
       )}
