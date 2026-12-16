@@ -42,7 +42,7 @@ async function podiumToken(admin: any): Promise<string | null> {
   const { data: row } = await admin.from('app_secrets').select('value').eq('key', 'podium_refresh').maybeSingle();
   const refresh = row?.value ?? Deno.env.get('PODIUM_REFRESH_TOKEN');
   if (!refresh) return null;
-  const r = await fetch('https://accounts.podium.com/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const r = await fetch('https://api.podium.com/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ client_id: id, client_secret: secret, grant_type: 'refresh_token', refresh_token: refresh }) });
   const t = await r.json().catch(() => null);
   if (!r.ok || !t?.access_token) throw new Error(`Podium sign-in failed (${r.status}).`);
