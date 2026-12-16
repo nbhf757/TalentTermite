@@ -7,7 +7,7 @@ const t: TimeData = {
   days: [
     { day: '2026-12-10', crew: 'Vanguard', trucks: 2, span: 1000, job: 700, approved: 0, break: 30, other: 70 },
     { day: '2026-12-11', crew: 'Vanguard', trucks: 2, span: 1000, job: 600, approved: 20, break: 20, other: 60 },
-    { day: '2026-12-11', crew: 'Sonic', trucks: 1, span: 500, job: 400, approved: 0, break: 30, other: 10 },
+    { day: '2026-12-11', crew: 'Damage Control', trucks: 1, span: 500, job: 400, approved: 0, break: 30, other: 10 },
   ],
 };
 
@@ -18,7 +18,7 @@ describe('truck time', () => {
     expect(sum(t.days.slice(0, 2))).toEqual({ span: 2000, job: 1300, approved: 20, break: 50, other: 130 });
   });
   it('gives each crew its % on site for a period, for the leaderboard', () => {
-    expect(onSiteByCrew(t, '2026-12-08', '2026-12-14')).toEqual({ Vanguard: 0.65, Sonic: 0.8 });
+    expect(onSiteByCrew(t, '2026-12-08', '2026-12-14')).toEqual({ Vanguard: 0.65, 'Damage Control': 0.8 });
     expect(onSiteByCrew(t, '2026-12-11', '2026-12-11').Vanguard).toBe(0.6);
   });
   it('lists the crew\'s workdays newest first', () => {

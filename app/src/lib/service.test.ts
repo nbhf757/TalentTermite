@@ -13,18 +13,18 @@ const base: ServiceData = {
   ],
   windows: [], late: [],
   callbacks: [
-    { id: '1', day: '2026-12-14', type: 'Reservice- Service Quality Assurance', ran_by: 'Vanguard', owner: 'Sonic', cause: 'Workmanship: missed or incomplete work' },
-    { id: '2', day: '2026-12-15', type: 'Reservice- Moisture', ran_by: 'Sonic', owner: 'Sonic' },
+    { id: '1', day: '2026-12-14', type: 'Reservice- Service Quality Assurance', ran_by: 'Vanguard', owner: 'Damage Control', cause: 'Workmanship: missed or incomplete work' },
+    { id: '2', day: '2026-12-15', type: 'Reservice- Moisture', ran_by: 'Damage Control', owner: 'Damage Control' },
     { id: '3', day: '2026-12-15', type: 'Reservice- Pest', ran_by: 'Pest' },
   ],
-  jobs_done: { Vanguard: 6, Sonic: 4, Pest: 50 },
+  jobs_done: { Vanguard: 6, 'Damage Control': 4, Pest: 50 },
   materials: {
-    by_crew: [{ crew: 'Vanguard', done: 4, logged: 3 }, { crew: 'Sonic', done: 0, logged: 0 }],
+    by_crew: [{ crew: 'Vanguard', done: 4, logged: 3 }, { crew: 'Damage Control', done: 0, logged: 0 }],
     unlogged: [],
     used: [
       { crew: 'Vanguard', material: '6 mil vapor barrier', unit: 'roll', qty: 3, uncosted: false, visits: 1, planned: 2 },
-      { crew: 'Sonic', material: '6 mil vapor barrier', unit: 'roll', qty: 1, uncosted: false, visits: 1, planned: 1 },
-      { crew: 'Sonic', material: 'Fungicide jug', unit: 'ea', qty: 2, uncosted: true, visits: 1 },
+      { crew: 'Damage Control', material: '6 mil vapor barrier', unit: 'roll', qty: 1, uncosted: false, visits: 1, planned: 1 },
+      { crew: 'Damage Control', material: 'Fungicide jug', unit: 'ea', qty: 2, uncosted: true, visits: 1 },
     ],
     planned_only: [{ crew: 'Vanguard', material: 'Tape', unit: 'roll', planned: 2 }],
   },
@@ -64,7 +64,7 @@ describe('service view', () => {
     expect(s.total).toBe(3);
     expect(s.untagged).toBe(2);
     expect(s.byCause[0]).toEqual(['Needs a cause', 2]);
-    expect(s.byOwner).toContainEqual(['Sonic', 2]);
+    expect(s.byOwner).toContainEqual(['Damage Control', 2]);
     expect(s.byOwner).toContainEqual(['Pest techs', 1]);
     expect(s.crew).toEqual({ callbacks: 2, jobs: 10, per100: 20 });
     expect(s.pest.per100).toBe(2);
@@ -91,9 +91,9 @@ describe('suggested causes', () => {
   it('counts untagged callbacks by suggestion and lists high-confidence ones to accept', () => {
     const d = { ...base, callbacks: [
       ...base.callbacks,
-      { id: '4', day: '2026-12-15', type: 'Reservice- QA', ran_by: 'Sonic', suggested: 'Workmanship: missed or incomplete work', suggested_conf: 'high' as const },
-      { id: '5', day: '2026-12-15', type: 'Reservice- QA', ran_by: 'Sonic', suggested: 'Pest pressure, not our miss', suggested_conf: 'low' as const },
-      { id: '6', day: '2026-12-15', type: 'Reservice- QA', ran_by: 'Sonic', cause: 'Other', suggested: 'Other', suggested_conf: 'high' as const },
+      { id: '4', day: '2026-12-15', type: 'Reservice- QA', ran_by: 'Damage Control', suggested: 'Workmanship: missed or incomplete work', suggested_conf: 'high' as const },
+      { id: '5', day: '2026-12-15', type: 'Reservice- QA', ran_by: 'Damage Control', suggested: 'Pest pressure, not our miss', suggested_conf: 'low' as const },
+      { id: '6', day: '2026-12-15', type: 'Reservice- QA', ran_by: 'Damage Control', cause: 'Other', suggested: 'Other', suggested_conf: 'high' as const },
     ] };
     const s = callbackStats(d);
     expect(s.bySuggested).toEqual([['Workmanship', 1], ['Pest pressure', 1]]);
