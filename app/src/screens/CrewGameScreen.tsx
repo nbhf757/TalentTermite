@@ -1,3 +1,4 @@
+import { CrewBadge } from '../components/CrewCrest';
 import CrewScoreboard from './CrewScoreboard';
 import { withReviews } from '../lib/reviews';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -99,7 +100,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview, previewTi
   return (
     <div className="screen game">
       <div className="row-between">
-        <h2>{crew}</h2>
+        <h2 className="crew-h2"><CrewBadge crew={crew} size={30} />{crew}</h2>
         {canPickCrew && <button className="small" onClick={() => setLeadView(true)}>👷 Lead view</button>}
         {canPickCrew && (
           <select value={crew} onChange={e => { setCrew(e.target.value); load(e.target.value); }} aria-label="Crew">

@@ -74,4 +74,9 @@ describe('service tab', () => {
     expect(startView('office', null, { serviceManager: true })).toBe('service');
     expect(startView('office', null)).toBe('proposal');
   });
+  it('puts Service after Crews and keeps the usual start for a service manager without start_here (Lindsey)', () => {
+    const v = tabsFor('office', { serviceManager: true, serviceFirst: false }).map(t => t.view);
+    expect(v.indexOf('service')).toBe(v.indexOf('crew') + 1);
+    expect(startView('office', null, { serviceManager: true, serviceFirst: false })).toBe('proposal');
+  });
 });

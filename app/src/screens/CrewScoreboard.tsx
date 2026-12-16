@@ -1,3 +1,4 @@
+import { CrewBadge, CrewBanner, crestFor } from '../components/CrewCrest';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { askForWork, OFFJOB, badges, callbackCost, callbackList, checkOff, crewDays, leaderboard, loadGame, monthBoard, nextMultText, onTime, smsLink, streakMult, streaks, teamWins, weekChallenge, weekStart, type Board, type Challenge, type CheckResult, type GameData, type Rules, type Visit } from '../lib/crewGame';
 import { busiestTruck, fmtMin, jobByHour, loadTime, mapLink, offJobFromTime, pace, paceCard, type TimeData } from '../lib/crewTime';
@@ -137,7 +138,7 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   return (
     <div className="screen sb game">
       {err && <p className="warn-text small">{err}</p>}
-      <div className="small muted sb-date">{fmtDay(data.today)}</div>
+      {crestFor(data.crew) ? <CrewBanner crew={data.crew} sub={fmtDay(data.today)} /> : <div className="small muted sb-date">{fmtDay(data.today)}</div>}
 
       {/* Hero, like the pest tech game (Nathan 2026-12-15): two rings, green = points toward today's goal, blue = time on
           a job site toward the on-site goal. */}
@@ -218,7 +219,7 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
           {(period === 'week' ? view.board : view.mboard).map((r, i, all) => (
             <tr key={r.crew} className={r.crew === data.crew ? 'me' : ''}>
               <td className="pos">{r.points > 0 && i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</td>
-              <td className="race">{r.crew}{r.crew === data.crew ? ' (you)' : ''}{r.streak >= 3 ? ` 🔥${r.streak}` : ''}
+              <td className="race"><CrewBadge crew={r.crew} />{r.crew}{r.crew === data.crew ? ' (you)' : ''}{r.streak >= 3 ? ` 🔥${r.streak}` : ''}
                 <span className="meta small muted"> · {r.callbacks} callback{r.callbacks === 1 ? '' : 's'} this month{r.challengePts ? ' · 🎯' : ''}</span>
                 <div className="game-bar"><span style={{ width: `${Math.max(0, (r.points / Math.max(1, ...all.map(x => x.points))) * 100)}%` }} /></div></td>
               <td className="pt">{r.points.toLocaleString('en-US')}</td>

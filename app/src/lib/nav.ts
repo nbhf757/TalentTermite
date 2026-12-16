@@ -28,12 +28,14 @@ const OWNERS: Tab = { view: 'owners', label: 'Owners', icon: '🔒' };
 const SERVICE: Tab = { view: 'service', label: 'Service', icon: '🛠️' };
 
 /** Who this login is beyond its role: a crew lead (crew_leads table, e.g. Kyle, who is also a rep) and/or an owner (public.owners). */
-export type Extra = { crewLead?: boolean; owner?: boolean; priceEditor?: boolean; serviceManager?: boolean };
+// serviceFirst (service_managers.start_here): Service is the first tab and start view (Ian). Off = Service after Crews,
+// like admins (Lindsey, Nathan 2026-12-16). Defaults to on.
+export type Extra = { crewLead?: boolean; owner?: boolean; priceEditor?: boolean; serviceManager?: boolean; serviceFirst?: boolean };
 
 /** The tabs this role can use, in order. An unknown role gets the rep's tabs.
  *  A crew lead gets "My crew" first (crew game, Nathan 2026-12-14); an owner gets Owners last. */
 export function tabsFor(role: string, extra: Extra = {}): Tab[] {
-  const { crewLead = false, owner = false, priceEditor = false, serviceManager = false } = extra;
+  const { crewLead = false, owner = false, priceEditor = false, serviceManager = false, serviceFirst = true } = extra;
   const r = ALL.some(t => t.roles.includes(role)) ? role : 'rep';
   let tabs = ALL.filter(t => t.roles.includes(r)).map(({ view, label, icon }) => ({ view, label, icon }));
   const crew = tabs.find(t => t.view === 'crew');
@@ -41,7 +43,7 @@ export function tabsFor(role: string, extra: Extra = {}): Tab[] {
   if (crewLead && !crew) tabs = [{ view: 'crew', label: 'My crew', icon: '🎯' }, ...tabs];
   // Price book editors beyond admins (public.price_editors, e.g. Lindsey; Nathan 2026-12-14).
   if (priceEditor && !tabs.some(t => t.view === 'prices')) tabs = [...tabs, PRICES];
-  if (['admin', 'manager'].includes(r)) {
+  if (['admin', 'manager'].includes(r) || (serviceManager && !serviceFirst)) {
     const i = tabs.findIndex(t => t.view === 'crew');
     tabs = [...tabs.slice(0, i + 1), SERVICE, ...tabs.slice(i + 1)];
   } else if (serviceManager) tabs = [SERVICE, ...tabs];
@@ -61,7 +63,7 @@ export function startView(role: string, saved: string | null, extra: Extra = {})
   const tabs = tabsFor(role, extra);
   if (saved && tabs.some(t => t.view === saved)) return saved as View;
   if (role === 'crew') return 'crew';
-  if (extra.serviceManager && !['admin', 'manager'].includes(role)) return 'service';
+  if (extra.serviceManager && extra.serviceFirst !== false && !['admin', 'manager'].includes(role)) return 'service';
   if (role === 'pest') return 'pest';
   return role === 'rep' ? 'schedule' : 'proposal';
 }

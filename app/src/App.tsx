@@ -91,6 +91,7 @@ export default function App() {
   const [crewLead, setCrewLead] = useState<string | null>(null); // crew game: the crew this user leads, if any
   const [isOwner, setIsOwner] = useState(false); // Owners tab: the database decides (public.owners), not the role
   const [priceEditor, setPriceEditor] = useState(false); // Prices tab beyond admins (public.price_editors, e.g. Lindsey)
+  const [serviceFirst, setServiceFirst] = useState(true); // service_managers.start_here (Ian yes, Lindsey no)
   const [serviceManager, setServiceManager] = useState(false); // Service tab (public.service_managers, e.g. Ian)
   const [pestLead, setPestLead] = useState(false); // pest lead (Mike Lemley) sees every tech (public.pest_techs.is_lead)
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
@@ -108,15 +109,17 @@ export default function App() {
       supabase.rpc('can_edit_prices'),
       myPestTech(),
       supabase.rpc('is_service_manager'),
-    ]).then(([{ data }, own, lead, pe, pt, sm]) => {
+      supabase.rpc('service_access'),
+    ]).then(([{ data }, own, lead, pe, pt, sm, sa]) => {
       setPestLead(!!pt?.lead);
       const r = data?.role ?? '';
       const o = own.data === true;
       const p = pe.data === true;
       const svc = sm.data === true;
-      setServiceManager(svc);
+      const svcFirst = (sa.data as { start_here?: boolean } | null)?.start_here !== false;
+      setServiceManager(svc); setServiceFirst(svcFirst);
       setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o); setCrewLead(lead); setPriceEditor(p);
-      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc }));
+      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc, serviceFirst: svcFirst }));
     });
   }, [session]);
   // Search: Ctrl+K or Cmd+K, or / when not typing in a box.
@@ -357,7 +360,7 @@ export default function App() {
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager });
+  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager, serviceFirst });
   const tabs = barTabs(allTabs);
   const phone = splitForPhone(tabs);
   const canPrices = allTabs.some(t => t.view === 'prices');

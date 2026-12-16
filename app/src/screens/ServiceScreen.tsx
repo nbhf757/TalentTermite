@@ -1,3 +1,4 @@
+import { CrewBadge } from '../components/CrewCrest';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { CALLBACK_CAUSES, tagCallback, todayET } from '../lib/board';
 import {
@@ -107,7 +108,7 @@ function Door({ d }: { d: ServiceData }) {
     <>
       {now.length > 0 && (
         <section className="card sv-today">
-          <div className="row-between"><h3>Today</h3><span className="small muted">{d.gps_synced ? `GPS as of ${clock(d.gps_synced.slice(11))}` : 'Crew trucks update hourly; pest techs overnight'}</span></div>
+          <div className="row-between"><h3>Today</h3><span className="small muted">{d.gps_synced ? `GPS as of ${clock(d.gps_synced.slice(11))}` : d.crews_only ? 'Crew trucks update hourly' : 'Crew trucks update hourly; pest techs overnight'}</span></div>
           <div className="sv-today-grid">
             {now.map(x => (
               <div key={x.who} className={`sv-now ${x.state}`}>
@@ -130,7 +131,7 @@ function Door({ d }: { d: ServiceData }) {
               {rows.map((row, i) => <Fragment key={row.who}>
                 {(i === 0 || rows[i - 1].kind !== row.kind) && <tr className="sv-group"><td colSpan={days.length + 4}>{row.kind === 'crew' ? 'Crews' : 'Pest techs'}</td></tr>}
                 <tr>
-                  <th className="sv-who">{row.who}</th>
+                  <th className="sv-who"><CrewBadge crew={row.who} size={18} />{row.who}</th>
                   {days.map(day => {
                     const c = row.cells[day];
                     if (!c) return <td key={day} className="sv-off">–</td>;
@@ -231,7 +232,7 @@ function Callbacks({ d, onSaved }: { d: ServiceData; onSaved: () => void }) {
         <section className="card">
           <h3>Whose original job</h3>
           <Bars rows={s.byOwner} />
-          <p className="small muted">The crew that last worked the house before the callback (truck GPS first, then the schedule). Crews: {s.crew.callbacks} callbacks on {s.crew.jobs} jobs = <b>{s.crew.per100 ?? '–'} per 100</b> (goal under 20). Pest: {s.pest.callbacks} on {s.pest.jobs} visits.</p>
+          <p className="small muted">The crew that last worked the house before the callback (truck GPS first, then the schedule). Crews: {s.crew.callbacks} callbacks on {s.crew.jobs} jobs = <b>{s.crew.per100 ?? '–'} per 100</b> (goal under 20).{d.crews_only ? '' : ` Pest: ${s.pest.callbacks} on ${s.pest.jobs} visits.`}</p>
         </section>
       </div>
       <section className="card">

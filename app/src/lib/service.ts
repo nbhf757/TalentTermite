@@ -19,6 +19,8 @@ export type ServiceData = {
   gps_synced: string | null;
   doors: Door[]; windows: WindowStat[]; late: LateVisit[]; callbacks: ServiceCallback[];
   jobs_done: Record<string, number>;
+  /** Set when this login sees only some crews (Ian: Vanguard and Damage Control, Nathan 2026-12-16); pest techs are left out. */
+  crews_only?: string[];
   materials: {
     by_crew: { crew: string; done: number; logged: number }[];
     unlogged: { id: string; day: string; crew: string; customer: string | null; type: string }[];

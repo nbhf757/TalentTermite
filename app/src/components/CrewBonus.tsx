@@ -1,3 +1,4 @@
+import { CrewBanner } from './CrewCrest';
 import { useEffect, useState } from 'react';
 import { checks, loadBonus, monthPace, tierPay, tips, waitingRisk, type BonusData } from '../lib/crewBonus';
 
@@ -26,6 +27,7 @@ export default function CrewBonus({ crew, preview, initial, onOpenJob }: { crew?
 
   return (
     <section className="card bonus">
+      <CrewBanner crew={b.crew} sub="Crew lead bonus" />
       <div className="row-between">
         <h3 className="game-h">💵 Your bonus · {monthName(b.month)}</h3>
         {b.boss && b.crews && <select value={b.crew} onChange={e => setPick(e.target.value)}>{b.crews.map(c => <option key={c}>{c}</option>)}</select>}
