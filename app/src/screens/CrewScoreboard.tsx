@@ -283,6 +283,7 @@ function PointsCard({ b, rules }: { b: Board & { lost: number }; rules: Rules })
         {b.lost > 0 && line(<>🔁 Callbacks <span className="small muted">({rules.callback_penalty} each)</span></>, -b.lost)}
         {line(<>⏰ On site by {fmtTime(rules.ontime_target ?? '08:30')} <span className="small muted">(+{rules.ontime_points ?? 10} on time, −{rules.ontime_points ?? 10} late)</span></>, b.onTime)}
         {(b.offJobPts ?? 0) < 0 && line(<>🛑 Off-job stops <span className="small muted">(−{OFFJOB.points} per {OFFJOB.every} min parked away from a job, past lunch)</span></>, b.offJobPts ?? 0)}
+        {(b.teamFixes ?? 0) > 0 && line(<>🤝 Team player × {b.teamFixes} <span className="small muted">(+5 for each return visit on another crew's work)</span></>, b.teamPts ?? 0)}
         {(b.reviews ?? 0) > 0 && line(<>⭐ Google reviews × {b.reviews} <span className="small muted">(+{b.reviewPts! / b.reviews!} each, 4-5 stars)</span></>, b.reviewPts ?? 0)}
         {line(<>🔥 Streak multiplier on on-time & review points <span className="small muted">(5+ days 1.2×, 10+ 1.35×, 20+ 1.5×)</span></>, b.streakPts)}
         {line(<>🎯 Weekly challenge</>, b.challengePts)}

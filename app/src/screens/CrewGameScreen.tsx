@@ -330,7 +330,7 @@ export function Ring({ pct, met }: { pct: number; met: boolean }) {
 function cbWho(v: Visit): string {
   const orig = v.orig_day ? ` (original job ${fmtDay(v.orig_day)})` : '';
   if (v.owed_from) return `On your earlier work${orig}. ${v.owed_from} was sent to fix it${v.charged ? '' : '; not counted against you'}.`;
-  if (v.fix_for) return `Fixing ${v.fix_for}'s earlier work${orig}. Not counted against you.`;
+  if (v.fix_for) return `Fixing ${v.fix_for}'s earlier work${orig}. Not counted against you, and +5 team player points once it's done.`;
   return v.charged ? `Your earlier work${orig}.` : `Not counted against you${orig}.`;
 }
 
