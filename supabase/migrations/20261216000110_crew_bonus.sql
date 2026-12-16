@@ -6,7 +6,7 @@
 --    5%   85% compliance,               (avg < 50 hrs/week/tech OR $185+/man-hour), < 12% callbacks
 -- Callback = unplanned return visit caused by a miss in execution/workmanship. Only callbacks a person tagged
 -- Workmanship (Ian's Accept on the Service tab) count; suggested-but-unreviewed ones are shown as "waiting on Ian".
--- Original job must be within 6 months; same-day reservices count. Rate = callbacks / completed jobs (non-reservice visits).
+-- Original job must be within 6 months; same-day reservices count. Rate = callbacks / completed true jobs (General Service, TMR Services, Sentricon Install; Nathan 2026-12-16).
 -- Compliance = FR check-in within N min of the first crew truck's GPS arrival AND check-out within N min of the last truck leaving.
 -- Man-hours = weekly payroll worked hours (Regular + Overtime) where loaded, else GPS estimate:
 --   (first crew truck out -> last truck back) + shop minutes, x crew headcount (pnl_crew_rates).
@@ -31,6 +31,7 @@ insert into public.sched_settings (key, value) values ('crew_bonus', jsonb_build
   'shop_minutes', 30,
   'callback_months', 6,
   'hours_cap_week', 50,
+  'job_types', '^(General Service|TMR Services|Sentricon Install)',  -- Nathan 2026-12-16: only true jobs count in the callback denominator
   'tiers', jsonb_build_array(
     jsonb_build_object('pct', 20, 'compliance', 100, 'callback_lt', 5,  'mh_or', 200, 'mh_min', 225),
     jsonb_build_object('pct', 15, 'compliance', 100, 'callback_lt', 5,  'mh_or', 200),
@@ -59,7 +60,7 @@ begin
   if not boss and p_crew is not null and p_crew <> me then raise exception 'You can only see your own crew''s bonus.'; end if;
 
   -- production + jobs: completed visits this month (same $ the crew game uses)
-  select coalesce(sum(est_value) filter (where not is_reservice), 0), count(*) filter (where not is_reservice)
+  select coalesce(sum(est_value) filter (where not is_reservice), 0), count(*) filter (where not is_reservice and type_name ~* coalesce(cfg->>'job_types', '^(General Service|TMR Services|Sentricon Install)'))
     into v_prod, v_jobs
   from sched_appt_value where crew = me and status = 1 and day between m1 and m2;
 
