@@ -8,6 +8,8 @@ import { CallbacksCard, VisitCard } from './CrewGameScreen';
 import { withReviews, type ReviewLink } from '../lib/reviews';
 import CrewMaterials from '../components/CrewMaterials';
 import { loadLogged, type LoggedMap, type VisitMaterials } from '../lib/crewMaterials';
+import CrewBonus from '../components/CrewBonus';
+import { loadBonus, sharedByVisit, type BonusData } from '../lib/crewBonus';
 
 const fmtTime = (t?: string) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -22,7 +24,7 @@ const short = (v: Visit) => (v.customer ?? '').replace(/^\d{5} /, ''); // FieldR
  * Tapping a job opens its card (layout A, Nathan 2026-12-15): address to navigate, the job's items, the clock, and an
  * optional Done.
  */
-export default function CrewScoreboard({ onFull, crew, preview, previewTime, previewPhotos, reviewPreview, previewMaterials }: { onFull: () => void; crew?: string; reviewPreview?: ReviewLink; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData; previewMaterials?: { logged: LoggedMap; sheet?: VisitMaterials } }) {
+export default function CrewScoreboard({ onFull, crew, preview, previewTime, previewPhotos, reviewPreview, previewMaterials, previewBonus }: { onFull: () => void; crew?: string; previewBonus?: BonusData; reviewPreview?: ReviewLink; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData; previewMaterials?: { logged: LoggedMap; sheet?: VisitMaterials } }) {
   const [data, setData] = useState<GameData | null>(preview ? (previewTime ? { ...preview, offjob: offJobFromTime(previewTime) } : preview) : null);
   const [time, setTime] = useState<TimeData | null>(previewTime ?? null);
   const [photos, setPhotos] = useState<PhotoData | null>(previewPhotos ?? null); // CompanyCam check; the page works without it
@@ -31,6 +33,11 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   const [open, setOpen] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [period, setPeriod] = useState<'week' | 'month'>('week');
+  // Bonus (real money) lives behind its own button, never on the home screen (Nathan 2026-12-16). The button only shows
+  // when the server says this person may see this crew's bonus (the lead, or an owner).
+  const [bonus, setBonus] = useState<BonusData | null>(previewBonus ?? null);
+  const [bonusOpen, setBonusOpen] = useState(false);
+  useEffect(() => { if (!previewBonus) loadBonus(crew).then(setBonus).catch(() => setBonus(null)); }, [crew, previewBonus]);
   const load = useCallback(() => {
     if (preview) return;
     loadGame(crew).then(d => { setData(d); withReviews(d).then(x => setData(cur => (cur && cur.today === x.today && cur.crew === x.crew ? { ...cur, reviews: x.reviews, review_points: x.review_points } : cur))); loadTime(d.crew).then(t => { setTime(t); setData(cur => (cur ? { ...cur, offjob: offJobFromTime(t) } : cur)); }).catch(() => setTime(null)); loadPhotos(crew).then(setPhotos).catch(() => setPhotos(null));
@@ -80,18 +87,27 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   const clock = time ? clockToday(jobs, time.onsite, time.rules.day_onsite_hours, isDone) : null;
   const go = (id: string | null) => { setOpen(id); setMore(false); window.scrollTo(0, 0); };
 
+  if (bonusOpen && bonus) return (
+    <div className="screen sb">
+      <button className="link sb-back" onClick={() => setBonusOpen(false)}>← Scoreboard</button>
+      <CrewBonus crew={crew} preview={previewBonus} initial={previewBonus ? undefined : bonus} onOpenJob={id => { setBonusOpen(false); go(id); }} />
+    </div>
+  );
+
   // One job, layout A: its card, then what's next.
-  const job = open ? view.all.find(v => v.id === open) : undefined;
+  // a job opened from the bonus page can be an earlier day's visit
+  const job = open ? view.all.find(v => v.id === open) ?? data.visits.find(v => v.id === open && v.crew === data.crew && !v.owed_from) : undefined;
+  const shared = sharedByVisit(bonus);
   if (job) {
     const i = view.all.indexOf(job), rest = view.all.slice(i + 1).filter(v => !isDone(v));
     return (
       <div className="screen sb">
         <button className="link sb-back" onClick={() => go(null)}>← Scoreboard</button>
         {err && <p className="warn-text small">{err}</p>}
-        <div className="small muted sb-of">Job {i + 1} of {view.all.length}</div>
+        {i >= 0 && <div className="small muted sb-of">Job {i + 1} of {view.all.length}</div>}
         {more ? <><VisitCard v={job} d={data} t={time} open onOpen={() => setMore(false)} onSave={save} />
           <button className="link small" onClick={() => setMore(false)}>← Back to the job</button></>
-          : <CrewJobCard n={i + 1} v={job} d={data} t={time} onSave={save} onMore={() => setMore(true)} photos={job.reservice ? undefined : photos?.jobs[job.id]} reviewPreview={reviewPreview} />}
+          : <CrewJobCard n={i + 1} v={job} d={data} t={time} onSave={save} onMore={() => setMore(true)} photos={job.reservice ? undefined : photos?.jobs[job.id]} reviewPreview={reviewPreview} shared={shared.get(job.id)} />}
         {!more && !job.reservice && job.day <= data.today && (
           <section className="card cm-card">
             <CrewMaterials key={job.id} appointmentId={job.id} logged={mats[job.id]} preview={previewMaterials?.sheet}
@@ -184,6 +200,8 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
       {view.all.length > 0 && <div className="small muted sb-center">Tap a job for the address, the work, the clock, photos and materials used.</div>}
 
       {time && pc && <PaceCard t={time} p={pc} today={data.today} pts={ptsByDay} />}
+
+      {bonus && <button className="sb-bonus-btn" onClick={() => { setBonusOpen(true); window.scrollTo(0, 0); }}>💵 My bonus <span className="muted">›</span></button>}
 
       <div className="sb-stats two">
         <div className="sb-stat"><b>⏰ {view.ontime ? signed(view.ontime.score) : '–'}</b><span className="small">{view.ontime && view.ontime.day === data.today ? 'on time today' : 'on time last day'}</span></div>

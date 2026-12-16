@@ -874,3 +874,39 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .sv-conf { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; padding: 1px 6px; border-radius: 999px; margin-left: 4px; background: #e5e7eb; color: #374151; }
 .sv-conf.high { background: #dcefd0; color: #2f6b16; } .sv-conf.low { background: #fdf3dc; color: #8a5a00; }
 .sv-accept-all { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; margin: 6px 0 10px; border-radius: 10px; background: #eef7e3; border: 1px solid #b9dc98; }
+
+/* Crew lead bonus card (Nathan 2026-12-16): private to the lead + owners */
+.bonus { border: 1px solid #c9e3a6; }
+.bonus select { font-size: 13px; padding: 4px 6px; }
+.bonus-hero { display: flex; gap: 14px; align-items: center; margin: 6px 0 10px; }
+.bonus-tier { flex: 0 0 84px; height: 84px; border-radius: 50%; background: var(--green); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.bonus-tier b { font-size: 28px; line-height: 1; font-weight: 800; }
+.bonus-tier span { font-size: 11px; opacity: .9; }
+.bonus-tier.none { background: #e5e7eb; color: #4b5563; }
+.bonus-pay { display: flex; flex-direction: column; gap: 2px; }
+.bonus-pay > b { font-size: 30px; font-weight: 800; color: #111827; line-height: 1.1; }
+.bonus-ladder { display: flex; gap: 6px; margin-bottom: 6px; }
+.bonus-step { flex: 1; text-align: center; padding: 5px 0; border-radius: 6px; background: #f3f4f6; color: #6b7280; font-weight: 700; font-size: 13px; }
+.bonus-step.past { background: #e4f1d2; color: #3f6d10; }
+.bonus-step.on { background: var(--green); color: #fff; }
+.bonus-prod { margin-bottom: 8px; }
+.bonus-checks { display: flex; flex-direction: column; gap: 8px; }
+.bonus-check { display: flex; gap: 10px; padding: 8px 10px; border-radius: 8px; background: #f9fafb; border-left: 4px solid #d1d5db; cursor: default; }
+.bonus-check[role=button] { cursor: pointer; }
+.bonus-check .i { font-weight: 800; width: 16px; }
+.bonus-check.b-ok { border-left-color: var(--green); } .bonus-check.b-ok .i { color: #15803d; }
+.bonus-check.b-miss { border-left-color: #f59e0b; } .bonus-check.b-miss .i { color: #b45309; }
+.bonus-check.b-out { border-left-color: #dc2626; } .bonus-check.b-out .i { color: #dc2626; }
+.bonus-list { margin-top: 8px; padding: 8px 10px; background: #f9fafb; border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }
+.bonus-row { display: flex; flex-direction: column; padding: 3px 0; border-bottom: 1px solid #eef0f2; }
+.bonus-risk { margin: 10px 0 6px; }
+.sb-bonus-btn { display: flex; justify-content: space-between; align-items: center; width: 100%; margin: 4px 0 12px; padding: 12px 14px; font-size: 16px; font-weight: 700; border-radius: 10px; background: #fff; border: 1px solid #c9e3a6; }
+.bonus-improve { margin: 6px 0 12px; padding: 10px 12px; border-radius: 10px; background: #f3f9ea; border: 1px solid #c9e3a6; }
+.bonus-improve h4 { margin: 0 0 6px; font-size: 15px; font-weight: 800; }
+.bonus-tip { display: flex; gap: 10px; margin-bottom: 8px; } .bonus-tip .i { font-size: 18px; }
+.bonus-worth { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bonus-worth span { padding: 2px 8px; border-radius: 999px; background: #fff; border: 1px solid #c9e3a6; font-weight: 700; }
+.bonus-worth span.on { background: var(--green); color: #fff; }
+.bonus-shared .link-row { background: none; border: none; text-align: left; padding: 6px 0; width: 100%; cursor: pointer; }
+.ct-shared { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #f3f9ea; border: 1px solid #c9e3a6; display: flex; flex-direction: column; gap: 6px; }
+.ct-shared .chips { display: flex; flex-wrap: wrap; gap: 6px; }
