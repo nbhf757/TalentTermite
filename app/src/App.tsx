@@ -31,6 +31,7 @@ import { ensureUploaded } from './lib/repPhotos';
 import ScheduleScreen from './screens/ScheduleScreen';
 import BoardScreen from './screens/BoardScreen';
 import SalesScreen from './screens/SalesScreen';
+import LeadsBySource from './screens/LeadsBySource';
 import PestHome from './screens/PestHome';
 import PestLeads from './screens/PestLeads';
 import PestOffice from './screens/PestOffice';
@@ -395,7 +396,8 @@ export default function App() {
       : v === 'crew' ? <main>{['admin', 'manager', 'office'].includes(role) ? <CrewGameScreen canPickCrew /> : <CrewLeadHome />}</main>
       : v === 'sales' ? <main><SalesScreen onClose={back}
           openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} /><OutsideProposals /></>}
-          techLeads={<PestLeads />} /></main>
+          techLeads={<PestLeads />}
+          leads={['admin', 'manager'].includes(role) ? <LeadsBySource canEditSpend={role === 'admin'} /> : undefined} /></main>
       : v === 'pest' ? <main><PestOffice onClose={back} /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>

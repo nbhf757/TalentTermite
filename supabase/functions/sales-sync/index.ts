@@ -2,6 +2,7 @@
 // Called only by pg_cron / sales_call() with header x-sync-key = app_secrets.sales_sync. Deployed with verify_jwt = false.
 // POST {mode:'range', from, to}  sales appointments (31/75/57/1481 + WDI types) in the range + subscriptions added in the range + employee names + customer names.
 // POST {mode:'flags', limit?}  agent tags (customer flags) of WDI customers for the WDIs tab's real estate growth (Nathan 2026-12-14).
+// POST {mode:'leads', from, to}  customers ADDED in the range with their FR customer source + all their subscriptions, for Leads by source (Nathan 2026-12-15).
 // FieldRoutes echoes the API key in every reply's `params`; it is deleted on receipt and never stored or logged.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
@@ -105,11 +106,59 @@ async function flags(limit: number) {
   return { customers: ids.length, links: uniq.length, new_flags: meta.length };
 }
 
+// Leads by source: every customer added in the window, with FR's customer source (customerSource / customerSourceID;
+// the older `source` fields are empty, see purchased-leads memory). Also reads their flags (LeadLaunch TFS etc.).
+async function leads(from: string, to: string) {
+  const call = frCall();
+  const date = JSON.stringify({ operator: 'BETWEEN', value: [from, `${to} 23:59:59`] });
+  const ids = ((await call('customer/search', { dateAdded: date })).customerIDs ?? []).map(String);
+  const cs = ids.length ? await getMany(call, 'customer/get', 'customerIDs', 'customers', ids) : [];
+  const now = new Date().toISOString();
+  const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) && x !== 0 ? x : null; };
+  await upsert('lead_customers', cs.map(c => ({ customer_id: s(c.customerID), date_added: ts(c.dateAdded),
+    source_id: s(c.customerSourceID) && s(c.customerSourceID) !== '0' ? s(c.customerSourceID) : (s(c.sourceID) && s(c.sourceID) !== '0' ? s(c.sourceID) : null),
+    source: s(c.customerSource) || s(c.source) || null, added_by: s(c.addedByID) || s(c.addedBy) || null, status: s(c.status),
+    commercial: s(c.commercialAccount) === '1', zip: s(c.zip) || null, synced_at: now })));
+  // Names for the drill-down list (same cache the scorecard uses).
+  await upsert('sched_customers', cs.map(c => ({ customer_id: s(c.customerID), name: (s(c.companyName) || `${s(c.fname)} ${s(c.lname)}`).trim(), address: s(c.address), city: s(c.city),
+    lat: n(c.lat), lng: n(c.lng), phone: s(c.phone1), email: s(c.email), synced_at: now })));
+  // Flags (e.g. "LeadLaunch TFS") on these customers.
+  const links: { customer_id: string; flag_id: string }[] = [];
+  for (const c of chunks(ids, 300)) {
+    const fa = await call('genericFlagAssignment/search', { entityIDs: JSON.stringify(c.map(Number)), includeData: '1' });
+    for (const a of fa.genericFlagAssignments ?? []) if (s(a.type) === 'CUST') links.push({ customer_id: s(a.entityID), flag_id: s(a.genericFlagID) });
+  }
+  for (const c of chunks(ids, 500)) { const { error: e } = await db.from('fr_customer_flags').delete().in('customer_id', c); if (e) throw new Error(`fr_customer_flags: ${e.message}`); }
+  const uniq = [...new Map(links.map(l => [`${l.customer_id}|${l.flag_id}`, l])).values()];
+  await upsert('fr_customer_flags', uniq);
+  const flagIds = [...new Set(uniq.map(l => l.flag_id))];
+  const have = new Set<string>();
+  for (const c of chunks(flagIds, 500)) { const { data } = await db.from('fr_flags').select('flag_id').in('flag_id', c); for (const r of data ?? []) have.add(r.flag_id); }
+  const need = flagIds.filter(f => !have.has(f));
+  const meta = need.length ? await getMany(call, 'genericFlag/get', 'genericFlagIDs', 'genericFlags', need) : [];
+  await upsert('fr_flags', meta.map((f: any) => ({ flag_id: s(f.genericFlagID), code: s(f.code), description: s(f.description), synced_at: now })));
+  // Every subscription these customers have (any date, active or not), for "sold" and "sold value" per lead.
+  // Kept in lead_subs, not sales_subs, so the rep scorecard's numbers don't move.
+  const subIds: string[] = [];
+  for (const c of chunks(ids, 300)) for (const active of ['1', '0'])
+    subIds.push(...((await call('subscription/search', { customerIDs: JSON.stringify(c.map(Number)), active })).subscriptionIDs ?? []).map(String));
+  const subs = subIds.length ? await getMany(call, 'subscription/get', 'subscriptionIDs', 'subscriptions', [...new Set(subIds)]) : [];
+  await upsert('lead_subs', subs.map(x => ({ subscription_id: s(x.subscriptionID), customer_id: s(x.customerID), sold_by: s(x.soldBy) && s(x.soldBy) !== '0' ? s(x.soldBy) : null,
+    service_type: s(x.serviceType), frequency: Number(x.frequency ?? 0), date_added: ts(x.dateAdded), value: n(x.contractValue) ?? n(x.initialServiceTotal) ?? 0,
+    initial_status: s(x.initialStatusText), active: s(x.active) === '1', last_completed: ts(x.lastCompleted)?.slice(0, 10) ?? null, synced_at: now })));
+  return { from, to, customers: cs.length, flags: uniq.length, subs: subs.length };
+}
+
 Deno.serve(async req => {
   const { data: sec } = await db.from('app_secrets').select('value').eq('key', 'sales_sync').maybeSingle();
   if (!sec?.value || req.headers.get('x-sync-key') !== sec.value) return new Response('forbidden', { status: 403 });
   const b = await req.json().catch(() => ({}));
   try {
+    if (b.mode === 'leads' && /^\d{4}-\d{2}-\d{2}$/.test(s(b.from)) && /^\d{4}-\d{2}-\d{2}$/.test(s(b.to))) {
+      const out = await leads(b.from, b.to);
+      await db.from('sales_log').insert({ kind: 'sync_leads', payload: out });
+      return new Response(JSON.stringify({ ok: true, out }));
+    }
     if (b.mode === 'flags') {
       const out = await flags(Number(b.limit) || 1500);
       await db.from('sales_log').insert({ kind: 'sync_flags', payload: out });
