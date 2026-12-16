@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byMonth, materialsCheck, needsMaterials, periodMonths, rankJobs, summarize, type MarginJob } from './jobMargin';
+import { byMonth, materialsCheck, sellersWithoutRate, needsMaterials, periodMonths, rankJobs, summarize, type MarginJob } from './jobMargin';
 
 const job = (p: Partial<MarginJob>): MarginJob => ({
   job_key: Math.random().toString(36), customer_id: '1', customer_name: null, address: null, city: null, job_type: null, lead: null, work: null,
@@ -32,7 +32,7 @@ describe('summarize', () => {
     expect(s.jobs).toBe(2);
     expect(s.revenue).toBe(15000);
     expect(s.margin).toBe(10500);
-    expect(s.pct).toEqual({ margin: 70, materials: 6.7, labor: 20, other: 3.3 });
+    expect(s.pct).toEqual({ margin: 70, materials: 6.7, labor: 20, other: 3.3, sales: 0 });
     expect(s.avgJob).toBe(7500);
   });
   it('reports what was left out and why', () => {
@@ -88,5 +88,24 @@ describe('estimated materials', () => {
     const r = materialsCheck(jobs, [{ month: '2026-10-01', supplies_materials: 2000, total_income: null }, { month: '2026-11-01', supplies_materials: 5600, total_income: null }]);
     expect(r.map(x => x.month)).toEqual(['2026-11-01', '2026-10-01']);
     expect(r[0]).toMatchObject({ estimated: 2200, known: 600, total: 2800, qbo: 5600, share: 50 });
+  });
+});
+
+describe('sales cost', () => {
+  const jobs = [
+    job({ job_key: 's1', revenue: 10000, labor_cost: 1000, material_cost: 2000, commission_cost: 1200, rep_pay_cost: 400, sales_source: 'rate', sold_by: '10045', rep_name: 'Tyler Jackson' }),
+    job({ job_key: 's2', revenue: 5000, labor_cost: 500, material_cost: 500, commission_cost: 0, rep_pay_cost: 0, sales_source: 'no_rate', sold_by: '10693', rep_name: 'Artie Arredondo' }),
+    job({ job_key: 's3', revenue: 3000, labor_cost: 300, material_cost: 300, sales_source: 'no_rate', sold_by: '10693', rep_name: 'Artie Arredondo' }),
+  ];
+  it('takes commission and rep pay off the margin', () => {
+    const s = summarize(jobs, ['2026-11-01']);
+    expect(s.sales).toBe(1600);
+    expect(s.commission).toBe(1200);
+    expect(s.margin).toBe(18000 - 1800 - 2800 - 1600);
+    expect(s.pct.sales).toBeCloseTo(8.9, 1);
+    expect(s.noRate).toEqual({ jobs: 2, revenue: 8000 });
+  });
+  it('lists sellers with no rate, biggest first', () => {
+    expect(sellersWithoutRate(jobs)).toEqual([{ sold_by: '10693', name: 'Artie Arredondo', jobs: 2, revenue: 8000 }]);
   });
 });

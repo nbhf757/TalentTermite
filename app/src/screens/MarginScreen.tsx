@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   LEFT_OUT_LABEL, PERIODS, addHandCost, byMonth, loadHandCosts, loadJobs, loadMaterialRates, loadQboMaterials, markReviewed, marginOf, marginPct,
   materialsCheck, needsMaterials, periodMonths, rankJobs, saveMaterialRate, summarize,
-  type HandCost, type MarginJob, type MaterialRate, type PeriodKey, type QboMonth, type Summary,
+  loadRepRates, saveRepRate, salesOf, sellersWithoutRate,
+  type HandCost, type MarginJob, type MaterialRate, type PeriodKey, type QboMonth, type RepRate, type Summary,
   crewLogLow,
 } from '../lib/jobMargin';
 import { todayET } from '../lib/board';
@@ -21,9 +22,10 @@ export default function MarginScreen({ onClose, userId }: { onClose: () => void;
   const [costs, setCosts] = useState<HandCost[]>([]);
   const [rates, setRates] = useState<MaterialRate[]>([]);
   const [qbo, setQbo] = useState<QboMonth[]>([]);
+  const [reps, setReps] = useState<RepRate[]>([]);
   const [err, setErr] = useState('');
-  const reload = () => Promise.all([loadJobs(), loadHandCosts(), loadMaterialRates(), loadQboMaterials()])
-    .then(([j, c, r, q]) => { setJobs(j); setCosts(c); setRates(r); setQbo(q); }).catch(e => setErr((e as Error).message));
+  const reload = () => Promise.all([loadJobs(), loadHandCosts(), loadMaterialRates(), loadQboMaterials(), loadRepRates()])
+    .then(([j, c, r, q, rr]) => { setJobs(j); setCosts(c); setRates(r); setQbo(q); setReps(rr); }).catch(e => setErr((e as Error).message));
   useEffect(() => { reload(); }, []);
   const unreviewed = costs.filter(c => !c.reviewed_at).length;
   return (
@@ -40,7 +42,7 @@ export default function MarginScreen({ onClose, userId }: { onClose: () => void;
       {err ? <p className="warn small">{err}</p> : !jobs ? <p className="muted">Loading…</p>
         : tab === 'periods' ? <Periods jobs={jobs} qbo={qbo} />
         : tab === 'jobs' ? <Ranked jobs={jobs} />
-        : <Review jobs={jobs} costs={costs} rates={rates} userId={userId} onChange={reload} />}
+        : <Review jobs={jobs} costs={costs} rates={rates} reps={reps} userId={userId} onChange={reload} />}
     </div>
   );
 }
@@ -65,11 +67,18 @@ function SummaryCard({ s }: { s: Summary }) {
               <ShareRow label="Gross margin" amount={s.margin} share={s.pct.margin} strong />
               <ShareRow label={s.estimated.jobs ? 'Materials (mostly estimated)' : 'Materials'} amount={s.materials} share={s.pct.materials} />
               <ShareRow label="Labor (crew + truck)" amount={s.labor} share={s.pct.labor} />
-              <ShareRow label="Other (electrician, dumpster, commission…)" amount={s.other} share={s.pct.other} />
+              <ShareRow label="Sales (commission + rep pay)" amount={s.sales} share={s.pct.sales} />
+              <ShareRow label="Other (electrician, dumpster…)" amount={s.other} share={s.pct.other} />
             </tbody>
           </table>
         )}
         {s.jobs > 0 && <div className="small">Average job {$(s.avgJob)} · average margin {$(s.avgMargin)}</div>}
+        {s.jobs > 0 && (
+          <p className="small muted">
+            Sales: {$(s.commission)} commission and {$(s.sales - s.commission)} rep salary and bonus, from what each rep was paid in 2026 per $ sold, plus payroll tax.
+            {s.noRate.jobs > 0 ? ` ${s.noRate.jobs} job${s.noRate.jobs === 1 ? '' : 's'} (${$(s.noRate.revenue)}) were sold by someone with no rate set, so no sales cost: see the Review tab.` : ''}
+          </p>
+        )}
         {s.estimated.jobs > 0 && (
           <p className="small warn-text">
             Estimated: {s.estimated.jobs} of {s.jobs} jobs ({$(s.estimated.materials)} of {$(s.materials)} materials) use a % of revenue by type of work,
@@ -113,12 +122,12 @@ function Periods({ jobs, qbo }: { jobs: MarginJob[]; qbo: QboMonth[] }) {
       <section className="card">
         <h3>By month</h3>
         <table className="margin-table">
-          <thead><tr><th>Month</th><th className="num">Counted</th><th className="num">Margin</th><th className="num">Labor</th><th className="num">Materials</th><th className="num">Left out</th><th className="num">Labor-only margin</th></tr></thead>
+          <thead><tr><th>Month</th><th className="num">Counted</th><th className="num">Margin</th><th className="num">Labor</th><th className="num">Materials</th><th className="num">Sales</th><th className="num">Left out</th><th className="num">Labor-only margin</th></tr></thead>
           <tbody>
             {rows.map(({ month, s: m }) => (
               <tr key={month}>
                 <td>{monthLabel(month)}</td><td className="num">{m.jobs}</td><td className="num">{pct(m.pct.margin)}</td><td className="num">{pct(m.pct.labor)}</td>
-                <td className="num">{pct(m.pct.materials)}</td><td className="num">{m.leftOutJobs}</td><td className="num">{pct(m.laborOnly.pct)}</td>
+                <td className="num">{pct(m.pct.materials)}</td><td className="num">{pct(m.pct.sales)}</td><td className="num">{m.leftOutJobs}</td><td className="num">{pct(m.laborOnly.pct)}</td>
               </tr>
             ))}
           </tbody>
@@ -163,6 +172,12 @@ function JobLine({ j, score }: { j: MarginJob; score: number }) {
           <div className={`small${j.materials_source === 'estimate' ? ' warn-text' : ' muted'}`}>
             Materials {$(j.material_cost)}
             {j.materials_source === 'estimate' ? ` estimated (${j.material_pct ?? '?'}% for ${(j.material_family_label ?? 'this work').toLowerCase()})` : ` (${MAT_SRC[j.materials_source ?? ''] ?? 'known'})`}
+          </div>
+        )}
+        {j.revenue > 0 && (
+          <div className="small muted">
+            {j.sales_source === 'rate' ? `Sold by ${j.rep_name}: sales cost ${$(salesOf(j))}`
+              : j.sold_by ? `Sold by ${j.rep_name ?? `FieldRoutes employee ${j.sold_by}`}: no rate set, no sales cost` : 'No seller in FieldRoutes: no sales cost'}
           </div>
         )}
         {j.materials_source === 'crew' && ((j.crew_uncosted_items ?? 0) > 0 || crewLogLow(j)) && (
@@ -221,7 +236,7 @@ function Ranked({ jobs }: { jobs: MarginJob[] }) {
   );
 }
 
-function Review({ jobs, costs, rates, userId, onChange }: { jobs: MarginJob[]; costs: HandCost[]; rates: MaterialRate[]; userId: string; onChange: () => void }) {
+function Review({ jobs, costs, rates, reps, userId, onChange }: { jobs: MarginJob[]; costs: HandCost[]; rates: MaterialRate[]; reps: RepRate[]; userId: string; onChange: () => void }) {
   const today = todayET();
   const months = useMemo(() => periodMonths('3m', today), [today]);
   const missing = useMemo(() => needsMaterials(jobs, months), [jobs, months]);
@@ -281,6 +296,7 @@ function Review({ jobs, costs, rates, userId, onChange }: { jobs: MarginJob[]; c
         ))}
       </section>
       <Rates rates={rates} onChange={onChange} />
+      <RepRates reps={reps} jobs={jobs} onChange={onChange} />
       <section className="card">
         <h3>How materials are known</h3>
         <p className="small">Best first: a hand-added cost here, an app proposal linked to the FieldRoutes job, work that uses no materials (removal, debris, discounts),
@@ -319,6 +335,50 @@ function Rates({ rates, onChange }: { rates: MaterialRate[]; onChange: () => voi
               <td>{edit[r.family] != null && edit[r.family] !== String(r.pct) && <button onClick={() => save(r)}>Save</button>}</td>
             </tr>
           ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** Admin-editable sales cost per rep: commission % and base pay % of the job's revenue. Sellers on counted jobs with no
+ *  row yet are listed so a rate can be added (crew leads, office, former reps). */
+function RepRates({ reps, jobs, onChange }: { reps: RepRate[]; jobs: MarginJob[]; onChange: () => void }) {
+  const missing = useMemo(() => sellersWithoutRate(jobs), [jobs]);
+  const [edit, setEdit] = useState<Record<string, { c: string; b: string; name: string }>>({});
+  const [msg, setMsg] = useState('');
+  const row = (id: string, name: string, c: number, b: number) => edit[id] ?? { c: String(c), b: String(b), name };
+  const save = async (id: string) => {
+    const e = edit[id]; if (!e) return;
+    setMsg('');
+    try { await saveRepRate({ employee_id: id, name: e.name.trim() || id, commission_pct: Number(e.c), base_pct: Number(e.b) }); setEdit(x => { const y = { ...x }; delete y[id]; return y; }); onChange(); }
+    catch (er) { setMsg((er as Error).message); }
+  };
+  const line = (id: string, name: string, c: number, b: number, note: string | null, isNew: boolean) => {
+    const r = row(id, name, c, b);
+    const set = (k: 'c' | 'b' | 'name', v: string) => setEdit({ ...edit, [id]: { ...r, [k]: v } });
+    const changed = !!edit[id];
+    return (
+      <tr key={id}>
+        <td>{isNew && !name ? <input aria-label={`Name for ${id}`} placeholder={`FieldRoutes employee ${id}`} value={r.name} onChange={e => set('name', e.target.value)} /> : name}
+          {note && <div className="small muted">{note}</div>}</td>
+        <td className="num"><input className="pct-input" inputMode="decimal" aria-label={`${name} commission %`} value={r.c} onChange={e => set('c', e.target.value)} />%</td>
+        <td className="num"><input className="pct-input" inputMode="decimal" aria-label={`${name} base pay %`} value={r.b} onChange={e => set('b', e.target.value)} />%</td>
+        <td>{changed && <button onClick={() => save(id)}>Save</button>}</td>
+      </tr>
+    );
+  };
+  return (
+    <section className="card">
+      <h3>Sales cost by rep</h3>
+      <p className="small muted">The job's FieldRoutes seller × these % of the job's revenue, plus 7.65% payroll tax. Set Dec 15 2026 from 2026 payroll
+        (commissions, and salary + bonus for the homeowner reps) divided by what each rep sold in FieldRoutes this year.</p>
+      {msg && <p className="warn small">{msg}</p>}
+      <table className="margin-table">
+        <thead><tr><th>Rep</th><th className="num">Commission</th><th className="num">Base pay</th><th /></tr></thead>
+        <tbody>
+          {reps.map(r => line(r.employee_id, r.name, r.commission_pct, r.base_pct, r.note, false))}
+          {missing.map(m => line(m.sold_by, m.name ?? '', 0, 0, `No rate yet: sold ${m.jobs} counted job${m.jobs === 1 ? '' : 's'}, ${$(m.revenue)}. Leave 0 if they earn no commission.`, true))}
         </tbody>
       </table>
     </section>

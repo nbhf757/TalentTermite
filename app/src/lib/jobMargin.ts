@@ -16,7 +16,14 @@ export type MarginJob = {
   material_family: string | null; material_family_label: string | null; material_pct: number | null;
   /** crew lead material logs (Nathan 2026-12-15): visits logged, and "something else" items with no price yet */
   crew_logged_visits?: number | null; crew_uncosted_items?: number | null;
+  /** sales cost (Nathan 2026-12-15): FieldRoutes seller of the subscription x that rep's commission and base-pay % (with payroll tax) */
+  sold_by?: string | null; rep_name?: string | null; commission_cost?: number | null; rep_pay_cost?: number | null;
+  sales_source?: SalesSource | null;
 };
+export type SalesSource = 'rate' | 'no_rate' | 'no_seller';
+export type RepRate = { employee_id: string; name: string; commission_pct: number; base_pct: number; payroll_load: number; note: string | null };
+/** Commission + rep base pay for one job. */
+export function salesOf(j: MarginJob): number { return n(j.commission_cost) + n(j.rep_pay_cost); }
 export type MaterialsSource = 'hand' | 'crew' | 'app' | 'none_needed' | 'estimate';
 
 /** A crew log under half the job-type estimate is worth a look (a lead may have logged one day of several). */
@@ -58,8 +65,10 @@ export function periodMonths(key: PeriodKey, today: string): string[] {
 }
 
 export type Summary = {
-  jobs: number; revenue: number; materials: number; labor: number; other: number; margin: number;
-  pct: { margin: number | null; materials: number | null; labor: number | null; other: number | null };
+  jobs: number; revenue: number; materials: number; labor: number; sales: number; commission: number; other: number; margin: number;
+  pct: { margin: number | null; materials: number | null; labor: number | null; sales: number | null; other: number | null };
+  /** counted jobs whose seller has no rate (crew lead, office, former staff): sales cost $0 */
+  noRate: { jobs: number; revenue: number };
   avgJob: number | null; avgMargin: number | null;
   leftOut: { reason: Exclude<JobStatus, 'counted'>; jobs: number; revenue: number; labor: number }[];
   leftOutJobs: number;
@@ -70,7 +79,7 @@ export type Summary = {
 const pctOf = (x: number, rev: number) => (rev > 0 ? Math.round((1000 * x) / rev) / 10 : null);
 
 export function marginOf(j: MarginJob): number {
-  return n(j.revenue) - n(j.labor_cost) - n(j.material_cost) - n(j.other_cost);
+  return n(j.revenue) - n(j.labor_cost) - n(j.material_cost) - salesOf(j) - n(j.other_cost);
 }
 export function marginPct(j: MarginJob): number | null { return pctOf(marginOf(j), n(j.revenue)); }
 
@@ -82,7 +91,10 @@ export function summarize(jobs: MarginJob[], months: string[]): Summary {
   const materials = c.reduce((a, j) => a + n(j.material_cost), 0);
   const labor = c.reduce((a, j) => a + n(j.labor_cost), 0);
   const other = c.reduce((a, j) => a + n(j.other_cost), 0);
-  const margin = revenue - materials - labor - other;
+  const sales = c.reduce((a, j) => a + salesOf(j), 0);
+  const commission = c.reduce((a, j) => a + n(j.commission_cost), 0);
+  const margin = revenue - materials - labor - sales - other;
+  const nr = c.filter(j => j.sales_source && j.sales_source !== 'rate');
   const reasons: Exclude<JobStatus, 'counted'>[] = ['no_materials', 'no_labor', 'no_charge'];
   const leftOut = reasons.map(reason => {
     const r = inP.filter(j => j.status === reason);
@@ -91,8 +103,9 @@ export function summarize(jobs: MarginJob[], months: string[]): Summary {
   const lab = inP.filter(j => j.labor_cost != null && n(j.revenue) > 0);
   const lRev = lab.reduce((a, j) => a + n(j.revenue), 0), lLab = lab.reduce((a, j) => a + n(j.labor_cost), 0);
   return {
-    jobs: c.length, revenue, materials, labor, other, margin,
-    pct: { margin: pctOf(margin, revenue), materials: pctOf(materials, revenue), labor: pctOf(labor, revenue), other: pctOf(other, revenue) },
+    jobs: c.length, revenue, materials, labor, sales, commission, other, margin,
+    pct: { margin: pctOf(margin, revenue), materials: pctOf(materials, revenue), labor: pctOf(labor, revenue), sales: pctOf(sales, revenue), other: pctOf(other, revenue) },
+    noRate: { jobs: nr.length, revenue: nr.reduce((a, j) => a + n(j.revenue), 0) },
     avgJob: c.length ? revenue / c.length : null, avgMargin: c.length ? margin / c.length : null,
     leftOut, leftOutJobs: leftOut.reduce((a, r) => a + r.jobs, 0),
     estimated: {
@@ -146,7 +159,8 @@ export async function loadJobs(): Promise<MarginJob[]> {
     out.push(...((data ?? []) as MarginJob[]));
     if ((data ?? []).length < 1000) break;
   }
-  return out.map(j => ({ ...j, revenue: n(j.revenue), labor_margin: n(j.labor_margin), other_cost: n(j.other_cost), unreviewed_costs: n(j.unreviewed_costs) }));
+  return out.map(j => ({ ...j, revenue: n(j.revenue), labor_margin: n(j.labor_margin), other_cost: n(j.other_cost), unreviewed_costs: n(j.unreviewed_costs),
+    commission_cost: n(j.commission_cost), rep_pay_cost: n(j.rep_pay_cost) }));
 }
 
 export async function loadMaterialRates(): Promise<MaterialRate[]> {
@@ -160,6 +174,32 @@ export async function saveMaterialRate(family: string, pct: number) {
   if (!supabase) throw new Error('Not connected');
   if (!(pct >= 0 && pct <= 100)) throw new Error('Enter a % from 0 to 100');
   const { error } = await supabase.from('pnl_material_rates').update({ pct, updated_at: new Date().toISOString() }).eq('family', family);
+  if (error) throw new Error(error.message);
+}
+
+/** Sellers on counted jobs that have no rate yet, biggest revenue first (to add on the Review tab). */
+export function sellersWithoutRate(jobs: MarginJob[]): { sold_by: string; name: string | null; jobs: number; revenue: number }[] {
+  const m = new Map<string, { sold_by: string; name: string | null; jobs: number; revenue: number }>();
+  for (const j of jobs) {
+    if (j.status !== 'counted' || j.sales_source !== 'no_rate' || !j.sold_by) continue;
+    const r = m.get(j.sold_by) ?? { sold_by: j.sold_by, name: j.rep_name ?? null, jobs: 0, revenue: 0 };
+    r.jobs++; r.revenue += n(j.revenue); m.set(j.sold_by, r);
+  }
+  return [...m.values()].sort((a, b) => b.revenue - a.revenue);
+}
+
+export async function loadRepRates(): Promise<RepRate[]> {
+  if (!supabase) throw new Error('Not connected');
+  const { data, error } = await supabase.from('pnl_rep_rates').select('employee_id,name,commission_pct,base_pct,payroll_load,note').order('name');
+  if (error) throw new Error(error.message);
+  return (data ?? []).map(r => ({ ...(r as RepRate), commission_pct: n((r as RepRate).commission_pct), base_pct: n((r as RepRate).base_pct), payroll_load: n((r as RepRate).payroll_load) }));
+}
+
+/** Insert or change a rep's rates (a seller with no row yet gets one). */
+export async function saveRepRate(r: { employee_id: string; name: string; commission_pct: number; base_pct: number }) {
+  if (!supabase) throw new Error('Not connected');
+  if (!(r.commission_pct >= 0 && r.commission_pct <= 100 && r.base_pct >= 0 && r.base_pct <= 100)) throw new Error('Enter % from 0 to 100');
+  const { error } = await supabase.from('pnl_rep_rates').upsert({ ...r, updated_at: new Date().toISOString() }, { onConflict: 'employee_id' });
   if (error) throw new Error(error.message);
 }
 
