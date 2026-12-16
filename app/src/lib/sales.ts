@@ -5,8 +5,8 @@
 //  - won = that customer signed anything with a value within 90 days of the visit (FieldRoutes subscription added); close rate = won / inspections;
 //  - WDIs = completed WDI (TMR) inspections on the rep's route;
 //  - sold $ = subscriptions where FieldRoutes "Sold by" is the rep, by the date they were added (contract value).
-//  - quoted = proposals sent in the period: app proposals plus SmarterLaunch/ArcSite ones the office PC copies daily (sales_quotes).
-//    That copy only sends open proposals and started 2026-12-15, so outside quotes before then are only the ones still open that day.
+//  - quoted = proposals sent in the period: app proposals plus SmarterLaunch/ArcSite ones (sales_quotes), loaded back to
+//    Nov 2025 and refreshed nightly; outside proposals are matched to a rep by name.
 // Calls, texts and emails are not reachable, so they are listed as not connected.
 import { supabase } from './supabase';
 

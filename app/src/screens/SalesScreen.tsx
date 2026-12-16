@@ -102,7 +102,7 @@ function Scorecard() {
       <div className="chips">
         {PERIODS.map(p => <button key={p.key} className={period === p.key ? 'primary' : ''} onClick={() => setPeriod(p.key)}>{p.label}</button>)}
       </div>
-      <p className="small muted">{shortDay(range.from)} to {shortDay(range.to)}. From FieldRoutes, updated {data.syncedAt ? new Date(data.syncedAt).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}. Tap a rep for their list. SmarterLaunch and ArcSite proposals are copied from the office PC each weekday from Dec 15, 2026; before that only the ones still open then are counted.</p>
+      <p className="small muted">{shortDay(range.from)} to {shortDay(range.to)}. From FieldRoutes, updated {data.syncedAt ? new Date(data.syncedAt).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never'}. Tap a rep for their list. SmarterLaunch and ArcSite proposals go back to Nov 2025 and refresh nightly.</p>
       <div className="table-wrap">
         <table className="score">
           <thead>
@@ -130,6 +130,7 @@ function Scorecard() {
       </div>
       {open && <RepDetail r={rows.find(r => r.rep.employee_id === open)!} data={data} today={today} />}
       <p className="small muted">Won and close rate follow the customer, whoever entered the sale; Sold follows FieldRoutes' Sold by. Most sales sign within a week of the inspection, so the current month's close rate still rises. Nothing here changes FieldRoutes.</p>
+      <p className="small muted"><strong>Not full data:</strong> WDIs count by whose route the visit sat on in FieldRoutes; January to July most WDIs sat on William Silva's and Andrew Ames' routes, so the WDI team's counts are low for those months. Calls, texts and talk time aren't connected.</p>
     </>
   );
 }

@@ -47,8 +47,8 @@ export function LeadsView({ leads, spend, from, to, today, syncedAt, onSaveSpend
         <table className="score">
           <thead>
             <tr>
-              <th>Source</th><th>Leads</th><th title="Sales or WDI visit within 90 days">Booked</th><th title="Proposal sent (app, SmarterLaunch, ArcSite)">Quoted</th><th title="Signed anything with a value within 6 months">Sold</th>
-              <th>Booked %</th><th title="Sold ÷ leads">Sold / leads</th><th title="Sold ÷ quoted">Sold / quoted</th><th>Sold $</th><th title="Median days from lead to signed">Days to sale</th>
+              <th>Source</th><th>Leads</th><th title="Sales or WDI visit within 90 days">Booked</th><th title="Proposal sent (app, SmarterLaunch, ArcSite) on or after the day the lead came in">Quoted</th><th title="Signed anything with a value within 6 months">Sold</th>
+              <th>Booked %</th><th title="Sold ÷ leads">Sold / leads</th><th title="Quoted leads that signed ÷ quoted leads">Sold / quoted</th><th>Sold $</th><th title="Median days from lead to signed">Days to sale</th>
               <th>Spend</th><th>Cost / lead</th><th>Cost / booking</th><th>Cost / sale</th><th title="Sold $ for each $1 spent">Sold $ per $1</th>
             </tr>
           </thead>
@@ -60,6 +60,8 @@ export function LeadsView({ leads, spend, from, to, today, syncedAt, onSaveSpend
         </table>
       </div>
       {s.overhead.length > 0 && <p className="small muted">All sources' spend also includes {s.overhead.map(o => `${$(o.amount)} ${o.channel === UNATTRIBUTED ? 'of print, signs, truck wraps and email' : 'of Barnett work that isn\'t new leads (existing-customer appointments, back-office AI)'}`).join(' and ')}. These aren't charged to any source.</p>}
+      <p className="small muted">Many sales (pest and termite plans) are signed without a proposal, so Sold can be higher than Quoted. ArcSite proposals are tied to a customer by street address when ArcSite has no FieldRoutes id; about 1 in 5 can't be matched, so Quoted runs a little low. SmarterLaunch and ArcSite proposals go back to Nov 2025.</p>
+      <p className="small muted"><strong>Not full data:</strong> January to March has 70 to 95 leads a month with no source in FieldRoutes ("Not recorded"), so those months undercount every source. Talent AI (Barnett) leads were only tagged from June. QuickBooks has no website spend before May. Ad charges on cards outside QuickBooks only show if entered below.</p>
       {recent && <p className="small muted">Leads from the last few weeks are still being worked, so this month's booked and sold numbers will rise.</p>}
       {open && <LeadList channel={open} leads={s.leads.filter(l => l.channel === open)} />}
       <SpendTable spend={spend} from={from} to={to} onSave={onSaveSpend} />
