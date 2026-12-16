@@ -119,9 +119,12 @@ Deno.serve(async req => {
       return new Response(m.html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }
 
-    const manual = await asset(MANUAL, ref, true);
+    // The manual is only fetched when an email really goes out, so the log-only runs before go-live never need it.
+    let manualCache: { url: string; bytes: Uint8Array | null } | null = null;
+    const getManual = async () => (manualCache ??= await asset(MANUAL, ref, true));
 
     if (body.test) {
+      const manual = await getManual();
       // Internal addresses only, so a test can never reach a customer.
       const to = (body.to?.length ? body.to : cfg.test_to ?? []).filter(a => /@talenttermite\.com$/i.test(a));
       if (!to.length) return json({ error: 'no internal test address' }, 400);
@@ -153,6 +156,7 @@ Deno.serve(async req => {
       if (!to.length) { await log({ ...base, status: 'no_email', note: 'No customer email in FieldRoutes' }); results.push({ ...base, status: 'no_email' }); continue; }
       if (!cfg.live) { await log({ ...base, status: 'would_send', note: 'live is off' }); results.push({ ...base, status: 'would_send' }); continue; }
       try {
+        const manual = await getManual();
         const mail = dehuEmail({ name: r.customer_name, installDay: r.install_day, manualUrl: manual.url, logoUrl: logo?.url });
         const out = await send(to, (cfg.bcc ?? []).filter(a => EMAIL_RE.test(a)), mail, manual.bytes!);
         await log({ ...base, status: 'sent', graph_message_id: out.id, note: out.attached ? null : `manual NOT attached: ${out.attachNote}` });
