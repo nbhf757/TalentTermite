@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { todayET } from '../lib/board';
 import {
-  LEAD_PERIODS, UNATTRIBUTED, leadPeriodRange, loadLeads, saveSpend, summarizeLeads,
+  LEAD_PERIODS, OVERHEAD, UNATTRIBUTED, leadPeriodRange, loadLeads, saveSpend, summarizeLeads,
   type ChannelStat, type LeadPeriodKey, type LeadRow, type SpendRow,
 } from '../lib/leads';
 
@@ -59,7 +59,7 @@ export function LeadsView({ leads, spend, from, to, today, syncedAt, onSaveSpend
           </tbody>
         </table>
       </div>
-      {s.unattributed > 0 && <p className="small muted">All sources' spend includes {$(s.unattributed)} of print, signs, truck wraps and email ({UNATTRIBUTED.toLowerCase()}).</p>}
+      {s.overhead.length > 0 && <p className="small muted">All sources' spend also includes {s.overhead.map(o => `${$(o.amount)} ${o.channel === UNATTRIBUTED ? 'of print, signs, truck wraps and email' : 'of Barnett work that isn\'t new leads (existing-customer appointments, back-office AI)'}`).join(' and ')}. These aren't charged to any source.</p>}
       {recent && <p className="small muted">Leads from the last few weeks are still being worked, so this month's booked and sold numbers will rise.</p>}
       {open && <LeadList channel={open} leads={s.leads.filter(l => l.channel === open)} />}
       <SpendTable spend={spend} from={from} to={to} onSave={onSaveSpend} />
@@ -106,7 +106,7 @@ function SpendTable({ spend, from, to, onSave }: { spend: SpendRow[]; from: stri
     while (d.toISOString().slice(0, 7) <= to.slice(0, 7)) { out.push(d.toISOString().slice(0, 10)); d.setUTCMonth(d.getUTCMonth() + 1); }
     return out;
   }, [from, to]);
-  const channels = [...new Set(spend.map(s => s.channel))].sort((a, b) => (a === UNATTRIBUTED ? 1 : b === UNATTRIBUTED ? -1 : a.localeCompare(b)));
+  const channels = [...new Set(spend.map(s => s.channel))].sort((a, b) => (OVERHEAD.indexOf(a) - OVERHEAD.indexOf(b) || a.localeCompare(b)));
   const cell = (m: string, c: string) => spend.find(s => s.month.slice(0, 7) === m.slice(0, 7) && s.channel === c);
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');

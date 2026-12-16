@@ -23,6 +23,11 @@ export type ChannelStat = {
 
 /** Spend that pays for marketing with no lead source of its own (print, signs, wraps, email). Shown below the table, not as a source. */
 export const UNATTRIBUTED = 'Brand & print (no lead source)';
+/** Barnett Enterprise Group's fee also pays for work that isn't new leads (setting appointments for existing customers, back-office AI;
+ *  Nathan 2026-12-16). The part not charged to "Talent AI (Barnett)" leads is booked under this channel and shown below the table. */
+export const BARNETT_SERVICES = 'Barnett (services)';
+/** Spend channels that are not lead sources: left out of the source rows and "Paid sources", counted in "All sources". */
+export const OVERHEAD = [BARNETT_SERVICES, UNATTRIBUTED];
 
 export type LeadPeriodKey = 'this_month' | 'last_month' | 'last_3' | 'last_6' | 'ytd';
 export const LEAD_PERIODS: { key: LeadPeriodKey; label: string }[] = [
@@ -87,18 +92,20 @@ function stat(channel: string, ls: LeadRow[], spend: number | null): ChannelStat
 export function summarizeLeads(leads: LeadRow[], spend: SpendRow[], from: string, to: string) {
   const inRange = leads.filter(l => l.added_on >= from && l.added_on <= to);
   const sp = spendByChannel(spend, inRange, from, to);
-  const channels = new Set<string>([...inRange.map(l => l.channel), ...[...sp.keys()].filter(c => c !== UNATTRIBUTED)]);
+  const channels = new Set<string>([...inRange.map(l => l.channel), ...[...sp.keys()].filter(c => !OVERHEAD.includes(c))]);
   const rows = [...channels].map(c => stat(c, inRange.filter(l => l.channel === c), sp.has(c) ? sp.get(c)! : null));
   rows.sort((a, b) => ((b.spend ?? 0) > 0 ? 1 : 0) - ((a.spend ?? 0) > 0 ? 1 : 0) || (b.spend ?? 0) - (a.spend ?? 0) || b.leads - a.leads || a.channel.localeCompare(b.channel));
   const paid = rows.filter(r => (r.spend ?? 0) > 0);
   const paidLeads = inRange.filter(l => paid.some(p => p.channel === l.channel));
   const paidSpend = paid.reduce((t, r) => t + (r.spend ?? 0), 0);
-  const unattributed = sp.get(UNATTRIBUTED) ?? 0;
+  const overhead = OVERHEAD.map(channel => ({ channel, amount: sp.get(channel) ?? 0 })).filter(o => o.amount > 0);
+  const unattributed = overhead.reduce((t, o) => t + o.amount, 0);
   return {
     rows,
     paidTotal: stat('Paid sources', paidLeads, paidSpend),
     total: stat('All sources', inRange, paidSpend + unattributed),
     unattributed,
+    overhead,
     leads: inRange,
   };
 }

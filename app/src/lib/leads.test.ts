@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { UNATTRIBUTED, leadPeriodRange, spendByChannel, summarizeLeads, type LeadRow, type SpendRow } from './leads';
+import { BARNETT_SERVICES, UNATTRIBUTED, leadPeriodRange, spendByChannel, summarizeLeads, type LeadRow, type SpendRow } from './leads';
 
 const lead = (id: string, channel: string, added: string, o: Partial<LeadRow> = {}): LeadRow => ({
   customer_id: id, added_on: added, source: channel, channel, name: `Lead ${id}`, city: 'Virginia Beach', zip: null, commercial: false, status: '1',
@@ -62,5 +62,13 @@ describe('summarizeLeads', () => {
     expect(out.unattributed).toBe(500);
     expect(out.paidTotal).toMatchObject({ leads: 4, spend: 4000, soldValue: 4000 });
     expect(out.total).toMatchObject({ leads: 5, spend: 4500, sold: 2, soldValue: 4175 });
+  });
+
+  it("keeps Barnett's non-lead work out of source rows and paid totals, but in all sources", () => {
+    const o = summarizeLeads(leads, [...sp, spend('2026-11-01', BARNETT_SERVICES, 2000)], '2026-11-01', '2026-11-30');
+    expect(o.rows.some(r => r.channel === BARNETT_SERVICES)).toBe(false);
+    expect(o.overhead).toEqual([{ channel: BARNETT_SERVICES, amount: 2000 }, { channel: UNATTRIBUTED, amount: 500 }]);
+    expect(o.paidTotal.spend).toBe(4000);
+    expect(o.total.spend).toBe(6500);
   });
 });
