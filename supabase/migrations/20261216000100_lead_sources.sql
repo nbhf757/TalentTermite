@@ -123,7 +123,7 @@ left join lateral (
 grant select on public.lead_list to authenticated;
 
 -- Nightly: re-read customers added in the last 10 days (sources get fixed a day or two late) along with the scorecard sync.
-create or replace function public.sales_sync_nightly() returns void language sql security definer set search_path = public as $$
+create or replace function public.sales_sync_nightly() returns bigint language sql security definer set search_path = public as $$
   select public.sales_call(jsonb_build_object('mode','range','from',((now() at time zone 'America/New_York')::date - 45)::text,'to',((now() at time zone 'America/New_York')::date + 21)::text));
   select public.sales_call(jsonb_build_object('mode','flags','limit',1500));
   select public.sales_call(jsonb_build_object('mode','leads','from',((now() at time zone 'America/New_York')::date - 10)::text,'to',((now() at time zone 'America/New_York')::date)::text));
