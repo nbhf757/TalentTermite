@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badges, callbackCost, callbackList, monthBoard, didChoices, onTime, onTimeStreak, smsLink, needsDetail, canCheck, cleanStreak, credit, crewDays, leaderboard, streaks, weekStart, type GameData, type Visit } from './crewGame';
+import { badges, callbackCost, callbackList, monthBoard, didChoices, onTime, onTimeRule, onTimeStreak, smsLink, needsDetail, canCheck, cleanStreak, credit, crewDays, leaderboard, streaks, weekStart, type GameData, type Visit } from './crewGame';
 
 const rules = { met_pct: 90, callback_penalty: 25, gps_min_minutes: 45, checkoff_days_back: 3 };
 const v = (p: Partial<Visit>): Visit => ({ id: Math.random().toString(36), day: '2026-12-14', crew: 'Damage Control', status: 1, points: 50, reservice: false, charged: false, ...p });
@@ -148,8 +148,22 @@ describe('job detail', () => {
     expect(didChoices(v({ lines: ['Beam Install', 'Strong Posts'] }))).toEqual(['Beam Install', 'Strong Posts', 'Other']);
     expect(didChoices(v({})).slice(-1)).toEqual(['Other']);
   });
-  it('scores on-time arrival at the first job', () => {
-    const d = game([], { ontime: [
+  it('scores out by 8:00 and first job by 9:00, half the points each (Nathan 2026-12-16)', () => {
+    const d = game([], { rules: { ...rules, ontime_target: '09:00', ontime_grace: 0, leave_by: '08:00' }, ontime: [
+      { day: '2026-12-08', crew: 'Damage Control', arrive: '08:40', left: '07:55' }, { day: '2026-12-09', crew: 'Damage Control', arrive: '08:59', left: '08:10' },
+      { day: '2026-12-10', crew: 'Damage Control', arrive: '09:05', left: '08:00' }, { day: '2026-12-11', crew: 'Damage Control', arrive: '09:20', left: '08:15' },
+      { day: '2026-12-12', crew: 'Damage Control', arrive: '08:20' }] });
+    const rows = onTime(d, 'Damage Control');
+    expect(rows.map(r => r.score)).toEqual([10, 0, 0, -10]);
+    expect(onTimeStreak(rows.slice(0, 1))).toBe(1);
+    expect(onTimeStreak(rows.slice(0, 2))).toBe(0);
+    const noLeave = onTime(game([], { today: '2026-12-15', rules: { ...rules, ontime_target: '09:00', ontime_grace: 0, leave_by: '08:00' },
+      ontime: [{ day: '2026-12-15', crew: 'Damage Control', arrive: '08:50' }] }), 'Damage Control');
+    expect(noLeave[0].score).toBe(5); // no GPS leave time: arrival half only
+    expect(onTimeRule({ ...rules, ontime_target: '09:00', leave_by: '08:00' }, t => t)).toBe('Out of the shop by 08:00 and at the first job by 09:00');
+  });
+  it('scores on-time arrival at the first job (old rule, no leave time)', () => {
+    const d = game([], { rules: { ...rules, ontime_target: '08:30', ontime_grace: 15 }, ontime: [
       { day: '2026-12-08', crew: 'Damage Control', arrive: '08:25' }, { day: '2026-12-09', crew: 'Damage Control', arrive: '08:30' },
       { day: '2026-12-10', crew: 'Damage Control', arrive: '08:44' }, { day: '2026-12-11', crew: 'Damage Control', arrive: '09:05' },
       { day: '2026-12-12', crew: 'Damage Control', arrive: '07:50' }, { day: '2026-12-15', crew: 'Damage Control', arrive: '08:00' }] });

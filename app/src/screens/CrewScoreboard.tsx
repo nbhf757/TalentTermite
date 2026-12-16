@@ -1,6 +1,6 @@
 import { CrewBadge, CrewBanner, crestFor } from '../components/CrewCrest';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { askForWork, OFFJOB, badges, callbackCost, callbackList, checkOff, crewDays, leaderboard, loadGame, monthBoard, nextMultText, onTime, smsLink, streakMult, streaks, teamWins, weekChallenge, weekStart, type Board, type Challenge, type CheckResult, type GameData, type Rules, type Visit } from '../lib/crewGame';
+import { askForWork, OFFJOB, badges, callbackCost, callbackList, checkOff, crewDays, leaderboard, loadGame, monthBoard, nextMultText, onTime, onTimeRule, smsLink, streakMult, streaks, teamWins, weekChallenge, weekStart, type Board, type Challenge, type CheckResult, type GameData, type Rules, type Visit } from '../lib/crewGame';
 import { busiestTruck, fmtMin, jobByHour, loadTime, mapLink, offJobFromTime, pace, paceCard, type TimeData } from '../lib/crewTime';
 import { cleanWeek, clockToday, todayJobs, weekRace } from '../lib/crewToday';
 import CrewJobCard from './CrewJobCard';
@@ -209,7 +209,7 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
         <div className="sb-stat"><b className={clock != null && clock < 0 ? 'warn-text' : ''}>🏁 {clock == null ? '–' : hm(clock)}</b><span className="small">{clock == null || clock >= 0 ? 'beat the clock' : 'over the clock'}</span></div>
       </div>
 
-      <ChallengeCard c={view.challenge} target={data.rules.ontime_target ?? '08:30'} />
+      <ChallengeCard c={view.challenge} rule={onTimeRule(data.rules, fmtTime).replace(/^\w/, ch => ch.toLowerCase())} />
 
       <section className="card">
         <div className="row-between"><h3 className="game-h">Leaderboard</h3>
@@ -257,12 +257,12 @@ const clamp = (v: number) => Math.max(0, Math.min(1, v));
 const addDay = (day: string, n: number) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 /** This week's challenge (pest game style): goal days, on-time days, no callbacks -> bonus. */
-function ChallengeCard({ c, target }: { c: Challenge; target: string }) {
+function ChallengeCard({ c, rule }: { c: Challenge; rule: string }) {
   const parts = [Math.min(1, c.goalDays / c.needGoal), Math.min(1, c.onTimeDays / c.needOnTime), c.callbacks === 0 ? 1 : 0];
   return (
     <section className="card game-quest">
       <h3 className="game-h">This week's challenge 🎯</h3>
-      <div>Hit goal <b>{c.needGoal} days</b>, be on site by <b>{fmtTime(target)}</b> on <b>{c.needOnTime} days</b>, <b>no callbacks</b> → <b>+{c.bonus} bonus</b></div>
+      <div>Hit goal <b>{c.needGoal} days</b>, be <b>{rule}</b> on <b>{c.needOnTime} days</b>, <b>no callbacks</b> → <b>+{c.bonus} bonus</b></div>
       <div className="game-bar"><span style={{ width: `${Math.round((parts.reduce((a, b) => a + b, 0) / 3) * 100)}%` }} /></div>
       <div className="small muted">{c.won ? '✓ Done! Bonus is yours if you hold it through Friday. ' : ''}
         {c.goalDays} of {c.needGoal} goal days · {c.onTimeDays} of {c.needOnTime} on time · {c.callbacks ? `${c.callbacks} callback${c.callbacks === 1 ? '' : 's'}` : 'no callbacks'} · ends Friday</div>
@@ -281,7 +281,7 @@ function PointsCard({ b, rules }: { b: Board & { lost: number }; rules: Rules })
       <div className="game-pts">
         {line(<>✅ Finished work <span className="small muted">(100 pts = a full day's goal, never multiplied)</span></>, b.base + b.lost)}
         {b.lost > 0 && line(<>🔁 Callbacks <span className="small muted">({rules.callback_penalty} each)</span></>, -b.lost)}
-        {line(<>⏰ On site by {fmtTime(rules.ontime_target ?? '08:30')} <span className="small muted">(+{rules.ontime_points ?? 10} on time, −{rules.ontime_points ?? 10} late)</span></>, b.onTime)}
+        {line(<>⏰ {onTimeRule(rules, fmtTime)} <span className="small muted">({rules.leave_by ? `+${(rules.ontime_points ?? 10) / 2} each met, −${(rules.ontime_points ?? 10) / 2} each missed` : `+${rules.ontime_points ?? 10} on time, −${rules.ontime_points ?? 10} late`})</span></>, b.onTime)}
         {(b.offJobPts ?? 0) < 0 && line(<>🛑 Off-job stops <span className="small muted">(−{OFFJOB.points} per {OFFJOB.every} min parked away from a job, past lunch)</span></>, b.offJobPts ?? 0)}
         {(b.teamFixes ?? 0) > 0 && line(<>🤝 Team player × {b.teamFixes} <span className="small muted">(+5 for each return visit on another crew's work)</span></>, b.teamPts ?? 0)}
         {(b.reviews ?? 0) > 0 && line(<>⭐ Google reviews × {b.reviews} <span className="small muted">(+{b.reviewPts! / b.reviews!} each, 4-5 stars)</span></>, b.reviewPts ?? 0)}

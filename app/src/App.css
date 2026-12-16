@@ -834,6 +834,7 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .sv-cell { border-radius: 8px; text-align: center; padding: 4px 6px; min-width: 62px; background: #f3f4f6; }
 .sv-cell .sv-left, .sv-cell .sv-arr { display: block; line-height: 1.25; }
 .sv-cell .sv-left { font-size: 11.5px; color: var(--muted); }
+.sv-cell .sv-left.miss { color: var(--bad); font-weight: 600; }
 .sv-cell .sv-arr { font-weight: 700; }
 .sv-cell.ok { background: var(--good-bg); } .sv-cell.ok .sv-arr { color: var(--good); }
 .sv-cell.close { background: var(--amber-bg); } .sv-cell.close .sv-arr { color: var(--amber); }

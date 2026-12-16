@@ -15,7 +15,7 @@ export type ServiceCallback = {
 export type MatUsed = { crew: string; material: string; unit: string | null; qty: number; cost?: number; uncosted: boolean; visits: number; planned?: number };
 export type ServiceData = {
   from: string; to: string; today: string; admin: boolean; materials_since: string;
-  rules: { ontime_target: string; ontime_grace: number; late_after_window_min: number };
+  rules: { ontime_target: string; ontime_grace: number; late_after_window_min: number; leave_by?: string };
   gps_synced: string | null;
   doors: Door[]; windows: WindowStat[]; late: LateVisit[]; callbacks: ServiceCallback[];
   jobs_done: Record<string, number>;
@@ -45,11 +45,28 @@ export function clock(t?: string | null): string {
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}${h < 12 ? 'a' : 'p'}`;
 }
 
-/** On time = at the first job by the crew game's target (8:30); within the grace is "close"; later is late. */
+/** Arrival alone: at the first job by the target is ok, within the grace is "close", later is late. */
 export function arrivalGrade(first: string | undefined, target: string, grace: number): 'ok' | 'close' | 'late' | 'none' {
   if (!first) return 'none';
   const d = mins(first) - mins(target);
   return d <= 0 ? 'ok' : d <= grace ? 'close' : 'late';
+}
+
+export type Grade = 'ok' | 'close' | 'late' | 'none';
+/** The day's on-time grade (Nathan 2026-12-16): crews must be out of the shop by leave_by (8:00) AND at the first job
+ *  by the target (9:00). Both met = ok, one met = close, neither = late. Pest techs leave from home, so they (and any
+ *  day with no leave time) are graded on the arrival alone. */
+export function dayGrade(c: Pick<Door, 'left_at' | 'first_arrive' | 'kind'>, r: ServiceData['rules']): Grade {
+  const a = arrivalGrade(c.first_arrive, r.ontime_target, r.ontime_grace);
+  if (a === 'none') return 'none';
+  const l = leftGrade(c, r);
+  if (l == null) return a;
+  const arrived = a !== 'late';
+  return arrived && l ? 'ok' : arrived || l ? 'close' : 'late';
+}
+/** true/false when the crew's leave time is graded, null when it isn't (pest tech, no leave rule, no GPS stop). */
+export function leftGrade(c: Pick<Door, 'left_at' | 'kind'>, r: ServiceData['rules']): boolean | null {
+  return c.kind === 'crew' && r.leave_by && c.left_at ? mins(c.left_at) <= mins(r.leave_by) : null;
 }
 
 /** Weekdays from..to (inclusive), as YYYY-MM-DD. */
@@ -74,7 +91,7 @@ export function doorRows(d: ServiceData): DoorRow[] {
   const avg = (a: number[]) => a.length ? Math.round(a.reduce((s, v) => s + v, 0) / a.length) : null;
   for (const r of by.values()) {
     const days = Object.values(r.cells).filter(c => c.day < d.today || c.first_arrive);
-    const grades = days.map(c => arrivalGrade(c.first_arrive, d.rules.ontime_target, d.rules.ontime_grace)).filter(g => g !== 'none');
+    const grades = days.map(c => dayGrade(c, d.rules)).filter(g => g !== 'none');
     r.graded = grades.length;
     r.onTime = grades.filter(g => g === 'ok').length;
     r.avgLeave = avg(days.filter(c => c.left_at).map(c => mins(c.left_at!)));
@@ -92,7 +109,7 @@ export const fromMins = (m: number | null) => (m == null ? '–' : clock(`${Math
 export function todayStatus(d: ServiceData) {
   return d.doors.filter(x => x.day === d.today).map(x => ({
     ...x,
-    state: x.first_arrive ? arrivalGrade(x.first_arrive, d.rules.ontime_target, d.rules.ontime_grace) : x.left_at ? 'rolling' as const : 'waiting' as const,
+    state: x.first_arrive ? dayGrade(x, d.rules) : x.left_at ? 'rolling' as const : 'waiting' as const,
   }));
 }
 
