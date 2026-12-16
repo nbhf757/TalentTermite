@@ -42,6 +42,9 @@ export type GameData = {
   /** Google reviews credited to crews (client-attached from review_shoutouts, Nathan 2026-12-15) */
   reviews?: { day: string; who: string; stars: number; first?: string | null; comment?: string | null; kind?: string }[];
   review_points?: number;
+  /** Minutes parked at off-job places per crew-day (truck GPS, client-attached from crew_time; Nathan 2026-12-15:
+   *  "not if they're sitting there ... the goal is efficiency" -> off-job stops cost points) */
+  offjob?: { day: string; crew: string; minutes: number }[];
 };
 
 /** "What did you do?" = the job's own line items (Nathan 2026-12-14: tied to the proposal, not a standard list), plus Other
@@ -208,6 +211,17 @@ export function reviewDays(d: GameData, crew: string): Map<string, number> {
   return out;
 }
 
+/** Off-job stops (Nathan 2026-12-15, picked "Pace + wasted-time penalty"): parked somewhere that isn't a job, the shop,
+ *  an approved stop or the 30-minute lunch costs 5 points per full 15 minutes. Never multiplied. */
+export const OFFJOB = { every: 15, points: 5 };
+export const offJobPenalty = (minutes: number) => { const n = Math.floor(Math.max(0, minutes) / OFFJOB.every); return n ? -OFFJOB.points * n : 0; };
+/** Off-job penalty per day for one crew (0 days left out). */
+export function offJobDays(d: GameData, crew: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const o of d.offjob ?? []) if (o.crew === crew) { const p = offJobPenalty(o.minutes); if (p) out.set(o.day, p); }
+  return out;
+}
+
 /** The weekly challenge: hit goal on 4 days, on site by the target on 3, no callbacks -> +50. */
 export const CHALLENGE = { needGoal: 4, needOnTime: 3, bonus: 50 };
 export type Challenge = { week: string; goalDays: number; onTimeDays: number; callbacks: number; won: boolean } & typeof CHALLENGE;
@@ -223,29 +237,31 @@ export function weekChallenge(d: GameData, crew: string, week = weekStart(d.toda
 /** prev = the same crew's points in the previous week (or month, for the month board). points = base (job points net
  *  of callbacks, never multiplied) + behavior points: on-time score, its streak multiplier, and the weekly challenge.
  *  pct stays base / goal. */
-export type Board = { crew: string; points: number; base: number; reviewPts?: number; reviews?: number; streakPts: number; challengePts: number; goal: number; pct: number; prev: number; streak: number; callbacks: number; onTime: number };
+export type Board = { crew: string; points: number; base: number; offJobPts?: number; reviewPts?: number; reviews?: number; streakPts: number; challengePts: number; goal: number; pct: number; prev: number; streak: number; callbacks: number; onTime: number };
 
 /** Crews ranked by points so far in a period, net of callbacks (each crew's points scale to its own goal, so it's fair). */
 function board(d: GameData, from: string, to: string, prevFrom: string, prevTo: string): Board[] {
   const month = d.today.slice(0, 7);
   return d.crews.map(crew => {
     const days = crewDays(d, crew);
-    const ot = onTime(d, crew), rv = reviewDays(d, crew);
+    const ot = onTime(d, crew), rv = reviewDays(d, crew), oj = offJobDays(d, crew);
     const bonus = streakBonus(days, ot, rv);
     const total = (a: string, b: string) => {
       const xs = days.filter(x => x.day >= a && x.day <= b && x.day <= d.today);
       const base = xs.reduce((s, x) => s + x.net, 0), streakPts = xs.reduce((s, x) => s + (bonus.get(x.day) ?? 0), 0);
       const onTimePts = ot.filter(o => o.day >= a && o.day <= b && o.day <= d.today).reduce((s, o) => s + o.score, 0);
       const reviewPts = [...rv].filter(([k]) => k >= a && k <= b && k <= d.today).reduce((s, [, v]) => s + v, 0);
+      const offJobPts = [...oj].filter(([k]) => k >= a && k <= b && k <= d.today).reduce((s, [, v]) => s + v, 0);
       let challengePts = 0; // each week whose Monday falls in the period
       for (let wk = weekStart(a) < a ? addDays(weekStart(a), 7) : a; wk <= b && wk <= d.today; wk = addDays(wk, 7))
         if (weekChallenge(d, crew, wk, days).won) challengePts += CHALLENGE.bonus;
-      return { base, onTimePts, reviewPts, streakPts, challengePts, goal: xs.reduce((s, x) => s + x.goal, 0) };
+      return { base, onTimePts, reviewPts, offJobPts, streakPts, challengePts, goal: xs.reduce((s, x) => s + x.goal, 0) };
     };
-    const cur = total(from, to), points = cur.base + cur.onTimePts + cur.reviewPts + cur.streakPts + cur.challengePts;
-    const p = total(prevFrom, prevTo), prev = p.base + p.onTimePts + p.reviewPts + p.streakPts + p.challengePts;
+    const sumUp = (x: ReturnType<typeof total>) => x.base + x.onTimePts + x.reviewPts + x.offJobPts + x.streakPts + x.challengePts;
+    const cur = total(from, to), points = sumUp(cur);
+    const p = total(prevFrom, prevTo), prev = sumUp(p);
     const onTimeP = cur.onTimePts;
-    return { crew, points, base: cur.base, reviewPts: cur.reviewPts, reviews: cur.reviewPts / (d.review_points ?? 25), streakPts: cur.streakPts, challengePts: cur.challengePts, goal: cur.goal, pct: cur.goal ? cur.base / cur.goal : 0, prev, streak: streaks(days).current, onTime: onTimeP,
+    return { crew, points, base: cur.base, offJobPts: cur.offJobPts, reviewPts: cur.reviewPts, reviews: cur.reviewPts / (d.review_points ?? 25), streakPts: cur.streakPts, challengePts: cur.challengePts, goal: cur.goal, pct: cur.goal ? cur.base / cur.goal : 0, prev, streak: streaks(days).current, onTime: onTimeP,
       callbacks: days.filter(x => x.day.startsWith(month)).reduce((a, x) => a + x.callbacks, 0) };
   }).sort((a, b) => b.points - a.points || b.prev - a.prev);
 }

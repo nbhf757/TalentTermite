@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { askForWork, badges, callbackCost, callbackList, checkOff, crewDays, leaderboard, loadGame, monthBoard, nextMultText, onTime, smsLink, streakMult, streaks, teamWins, weekChallenge, weekStart, type Board, type Challenge, type CheckResult, type GameData, type Rules, type Visit } from '../lib/crewGame';
-import { busiestTruck, fmtMin, jobByHour, loadTime, siteBar, weekSite, type TimeData } from '../lib/crewTime';
+import { askForWork, OFFJOB, badges, callbackCost, callbackList, checkOff, crewDays, leaderboard, loadGame, monthBoard, nextMultText, onTime, smsLink, streakMult, streaks, teamWins, weekChallenge, weekStart, type Board, type Challenge, type CheckResult, type GameData, type Rules, type Visit } from '../lib/crewGame';
+import { busiestTruck, fmtMin, jobByHour, loadTime, mapLink, offJobFromTime, pace, paceCard, type TimeData } from '../lib/crewTime';
 import { cleanWeek, clockToday, todayJobs, weekRace } from '../lib/crewToday';
 import CrewJobCard from './CrewJobCard';
 import { loadPhotos, photoState, type PhotoData } from '../lib/crewPhotos';
@@ -23,7 +23,7 @@ const short = (v: Visit) => (v.customer ?? '').replace(/^\d{5} /, ''); // FieldR
  * optional Done.
  */
 export default function CrewScoreboard({ onFull, crew, preview, previewTime, previewPhotos, reviewPreview, previewMaterials }: { onFull: () => void; crew?: string; reviewPreview?: ReviewLink; preview?: GameData; previewTime?: TimeData; previewPhotos?: PhotoData; previewMaterials?: { logged: LoggedMap; sheet?: VisitMaterials } }) {
-  const [data, setData] = useState<GameData | null>(preview ?? null);
+  const [data, setData] = useState<GameData | null>(preview ? (previewTime ? { ...preview, offjob: offJobFromTime(previewTime) } : preview) : null);
   const [time, setTime] = useState<TimeData | null>(previewTime ?? null);
   const [photos, setPhotos] = useState<PhotoData | null>(previewPhotos ?? null); // CompanyCam check; the page works without it
   const [mats, setMats] = useState<LoggedMap>(previewMaterials?.logged ?? {}); // visits with materials logged (item count)
@@ -33,7 +33,7 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   const [period, setPeriod] = useState<'week' | 'month'>('week');
   const load = useCallback(() => {
     if (preview) return;
-    loadGame(crew).then(d => { setData(d); withReviews(d).then(x => setData(cur => (cur && cur.today === x.today && cur.crew === x.crew ? { ...cur, reviews: x.reviews, review_points: x.review_points } : cur))); loadTime(d.crew).then(setTime).catch(() => setTime(null)); loadPhotos(crew).then(setPhotos).catch(() => setPhotos(null));
+    loadGame(crew).then(d => { setData(d); withReviews(d).then(x => setData(cur => (cur && cur.today === x.today && cur.crew === x.crew ? { ...cur, reviews: x.reviews, review_points: x.review_points } : cur))); loadTime(d.crew).then(t => { setTime(t); setData(cur => (cur ? { ...cur, offjob: offJobFromTime(t) } : cur)); }).catch(() => setTime(null)); loadPhotos(crew).then(setPhotos).catch(() => setPhotos(null));
       loadLogged(addDays(d.today, -7), d.today, crew).then(setMats).catch(() => setMats({})); }).catch(e => setErr((e as Error).message));
   }, [preview, crew]);
   useEffect(() => { load(); }, [load]);
@@ -111,8 +111,9 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   const withBoth = finished.filter(v => ps(v)?.after).length;
   const photoLine = photos && finished.length ? { all: withBoth === finished.length,
     text: withBoth === finished.length ? `📷 Before & after photos on all ${finished.length} finished job${finished.length === 1 ? '' : 's'}` : `📷 ${finished.length - withBoth} finished job${finished.length - withBoth === 1 ? '' : 's'} still need${finished.length - withBoth === 1 ? 's' : ''} before & after photos` } : null;
-  const site = time ? siteBar(time, data.today) : null;
-  const siteToday = site?.isToday ? site.job : 0;
+  const ptsByDay = new Map(view.days.filter(x => x.state !== 'upcoming').map(x => [x.day, x.net] as [string, number]));
+  const pc = time ? paceCard(time, data.today, ptsByDay) : null;
+  const paceToday = pc?.isToday ? pc.pace ?? 0 : 0;
   const mult = streakMult(view.streak), next = nextMultText(view.streak);
   const goalPct = goal * data.rules.met_pct / 100;
   const wkDays = [0, 1, 2, 3, 4].map(i => { const day = addDay(weekStart(data.today), i); return { day, x: view.days.find(x => x.day === day) }; });
@@ -133,15 +134,15 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
                 strokeDasharray={C1} strokeDashoffset={C1 * (1 - clamp(goal ? net / goal : 0))} />
               <circle cx="66" cy="66" r="40" fill="none" stroke="#e5e7eb" strokeWidth="12" />
               <circle cx="66" cy="66" r="40" fill="none" stroke="#2563eb" strokeWidth="12" strokeLinecap="round"
-                strokeDasharray={C2} strokeDashoffset={C2 * (1 - clamp(site ? siteToday / site.goal : 0))} />
+                strokeDasharray={C2} strokeDashoffset={C2 * (1 - clamp(pc ? paceToday / pc.goalPace : 0))} />
             </svg>
             <div className="c"><div className="big">{net}</div><div className="lbl">pts today</div></div>
           </div>
           <div className="game-legend">
             <div><span className="dot" style={{ background: '#6aa121' }} /><span>Points today<br />
               <b>{net} of {goal}</b>{today && today.booked > 0 ? <span className="small muted"> · {today.booked} possible</span> : ''}</span></div>
-            <div><span className="dot" style={{ background: '#2563eb' }} /><span>On a job today<br />
-              <b>{site?.isToday ? fmtMin(site.job) : '0m'}</b> <span className="small muted">of {fmtMin(site?.goal ?? 390)}</span></span></div>
+            <div><span className="dot" style={{ background: '#2563eb' }} /><span>Pace today<br />
+              <b>{pc?.isToday && pc.pace != null ? `${pc.pace} pts/hr` : '–'}</b> <span className="small muted">goal {pc?.goalPace ?? 15}</span></span></div>
             {view.me && <span className="game-rank">{view.me.medal ? `${view.me.medal} ` : ''}{view.me.place} of {view.board.length} this week</span>}
           </div>
         </div>
@@ -182,7 +183,7 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
       {photoLine && <div className={`small sb-center ${photoLine.all ? 'ok-text' : 'warn-text'}`}>{photoLine.text}</div>}
       {view.all.length > 0 && <div className="small muted sb-center">Tap a job for the address, the work, the clock, photos and materials used.</div>}
 
-      {time && <OnSiteBar t={time} today={data.today} />}
+      {time && pc && <PaceCard t={time} p={pc} today={data.today} pts={ptsByDay} />}
 
       <div className="sb-stats two">
         <div className="sb-stat"><b>⏰ {view.ontime ? signed(view.ontime.score) : '–'}</b><span className="small">{view.ontime && view.ontime.day === data.today ? 'on time today' : 'on time last day'}</span></div>
@@ -262,6 +263,7 @@ function PointsCard({ b, rules }: { b: Board & { lost: number }; rules: Rules })
         {line(<>✅ Finished work <span className="small muted">(100 pts = a full day's goal, never multiplied)</span></>, b.base + b.lost)}
         {b.lost > 0 && line(<>🔁 Callbacks <span className="small muted">({rules.callback_penalty} each)</span></>, -b.lost)}
         {line(<>⏰ On site by {fmtTime(rules.ontime_target ?? '08:30')} <span className="small muted">(+{rules.ontime_points ?? 10} on time, −{rules.ontime_points ?? 10} late)</span></>, b.onTime)}
+        {(b.offJobPts ?? 0) < 0 && line(<>🛑 Off-job stops <span className="small muted">(−{OFFJOB.points} per {OFFJOB.every} min parked away from a job, past lunch)</span></>, b.offJobPts ?? 0)}
         {(b.reviews ?? 0) > 0 && line(<>⭐ Google reviews × {b.reviews} <span className="small muted">(+{b.reviewPts! / b.reviews!} each, 4-5 stars)</span></>, b.reviewPts ?? 0)}
         {line(<>🔥 Streak multiplier on on-time & review points <span className="small muted">(5+ days 1.2×, 10+ 1.35×, 20+ 1.5×)</span></>, b.streakPts)}
         {line(<>🎯 Weekly challenge</>, b.challengePts)}
@@ -272,36 +274,48 @@ function PointsCard({ b, rules }: { b: Board & { lost: number }; rules: Rules })
   );
 }
 
-/** Time on job sites (Nathan 2026-12-15, picked "big number + bar vs goal"): hours on site in big type, a bar filling
- *  toward the daily goal (the same hours-per-100-points behind the job clock), and a mark at the crew's 7-day average. */
-function OnSiteBar({ t, today }: { t: TimeData; today: string }) {
+/** Pace (Nathan 2026-12-15, picked "Pace + wasted-time penalty" over the hours-on-site goal): points finished per hour
+ *  on a job site, so finishing early scores better than filling the day. Off-job stops (parked away from a job, the shop,
+ *  approved stops and lunch) cost points and are listed so the lead sees where the time went. */
+function PaceCard({ t, p, today, pts }: { t: TimeData; p: NonNullable<ReturnType<typeof paceCard>>; today: string; pts: Map<string, number> }) {
   const [open, setOpen] = useState(false);
-  const b = siteBar(t, today);
-  if (!b) return null;
-  const max = Math.max(b.goal, b.job, b.avg ?? 0), at = (m: number) => `${Math.min(100, (m / max) * 100)}%`;
-  const left = b.goal - b.job;
+  const max = Math.max(p.goalPace * 1.5, p.pace ?? 0, p.avgPace ?? 0), at = (x: number) => `${Math.min(100, (x / max) * 100)}%`;
+  const pen = Math.floor(p.offMin / OFFJOB.every) * OFFJOB.points;
+  const fmtT = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
   return (
     <section className="card sb-site" role="button" onClick={() => setOpen(!open)}>
-      <div className="row-between"><span className="sb-label time">🚚 Time on job sites {b.isToday ? 'today' : 'last workday'}</span>
-        <span className="small muted">{open ? 'Less ▴' : 'Hour by hour ▾'}</span></div>
-      <div className="sb-site-num"><b>{fmtMin(b.job)}</b> <span className="small muted">of {fmtMin(b.goal)} goal</span></div>
-      <div className="sb-site-bar" role="img" aria-label={`${fmtMin(b.job)} of a ${fmtMin(b.goal)} goal`}>
-        <i style={{ width: at(b.job) }} className={b.job >= b.goal ? 'met' : ''} />
-        <span className="sb-goal" style={{ left: at(b.goal) }}><em>goal</em></span>
-        {b.avg != null && <span className="sb-avg" style={{ left: at(b.avg) }}><em>your avg</em></span>}
+      <div className="row-between"><span className="sb-label time">🏁 Pace {p.isToday ? 'today' : 'last workday'}</span>
+        <span className="small muted">{open ? 'Less ▴' : 'Details ▾'}</span></div>
+      <div className="sb-site-num"><b>{p.pace == null ? '–' : p.pace}</b> <span className="small muted">pts per hour on site · goal {p.goalPace}</span></div>
+      <div className="sb-site-bar" role="img" aria-label={`Pace ${p.pace ?? 0} points an hour, goal ${p.goalPace}`}>
+        <i style={{ width: at(p.pace ?? 0) }} className={(p.pace ?? 0) >= p.goalPace ? 'met' : ''} />
+        <span className="sb-goal" style={{ left: at(p.goalPace) }}><em>goal</em></span>
+        {p.avgPace != null && <span className="sb-avg" style={{ left: at(p.avgPace) }}><em>your avg</em></span>}
       </div>
-      <div className="small muted">{left > 0 ? `${fmtMin(left)} to go` : `Goal hit, +${fmtMin(-left)}`} · driving {fmtMin(b.driving)}{b.isToday ? ' today' : ''}</div>
-      {open && <SiteDetail t={t} day={b.day} today={today} goal={b.goal} />}
+      <div className="small muted">{p.pts} pts in {fmtMin(p.job)} on site · driving {fmtMin(p.driving)}{p.isToday ? ' · updates as jobs finish' : ''}</div>
+      <div className={`small sb-offjob ${pen ? 'warn-text' : 'ok-text'}`}>{p.offMin < 1 ? '✅ No off-job stops' : `🛑 Off-job stops ${fmtMin(p.offMin)}${pen ? ` (−${pen} pts)` : ' (under 15 min, no points lost)'}`}</div>
+      <div className="small muted">Finishing early never hurts. Lunch (30 min) doesn't count.</div>
+      {open && <>
+        {p.stops.length > 0 && <div className="sb-detail" onClick={e => e.stopPropagation()}>
+          <div className="small"><b>Off-job stops</b></div>
+          {p.stops.map((s, k) => (
+            <div key={k} className="row-between small sb-stop"><span>{fmtT(s.start)}–{fmtT(s.end)} · {s.label ?? 'Unlisted spot'}{s.break ? <span className="muted"> (incl. {s.break}m lunch)</span> : ''}</span>
+              <span>{fmtMin(s.minutes - (s.break ?? 0))}{s.lat != null && s.lon != null && <> · <a href={mapLink(s.lat, s.lon)} target="_blank" rel="noreferrer">map</a></>}</span></div>))}
+          <div className="small muted">Supply house or fuel stop? Ask the office to mark it approved and it stops counting.</div>
+        </div>}
+        <SiteDetail t={t} day={p.day} today={today} goal={p.goalPace} pts={pts} />
+      </>}
     </section>
   );
 }
 
-/** Tapped open (Nathan 2026-12-15): on a job hour by hour, and this week day by day. */
-function SiteDetail({ t, day, today, goal }: { t: TimeData; day: string; today: string; goal: number }) {
+/** Tapped open (Nathan 2026-12-15): on a job hour by hour, and this week's pace day by day. */
+function SiteDetail({ t, day, today, goal, pts }: { t: TimeData; day: string; today: string; goal: number; pts: Map<string, number> }) {
   const hours = jobByHour(busiestTruck(t, day));
   const nowH = day === today ? new Date().getHours() : 24;
-  const week = weekSite(t, weekStart(today));
   const hr = (h: number) => `${((h + 11) % 12) + 1}`;
+  const week = [0, 1, 2, 3, 4].map(i => { const d = addDay(weekStart(today), i), tr = busiestTruck(t, d);
+    return { day: d, pace: tr ? pace(pts.get(d) ?? 0, tr.job) : null }; });
   return (
     <div className="sb-detail" onClick={e => e.stopPropagation()}>
       <div className="small"><b>On a job, hour by hour</b></div>
@@ -309,12 +323,12 @@ function SiteDetail({ t, day, today, goal }: { t: TimeData; day: string; today: 
         <div key={h.hour} className={`sb-hour${h.hour > nowH ? ' later' : ''}`} title={`${hr(h.hour)}:00: ${Math.round(h.minutes)} min on a job`}>
           <b style={{ height: `${Math.min(100, (h.minutes / 60) * 100)}%` }} /></div>))}</div>
       <div className="sb-hour-labels">{hours.map(h => <span key={h.hour}>{hr(h.hour)}</span>)}</div>
-      <div className="small" style={{ marginTop: 14 }}><b>This week</b> <span className="muted">(green line = {fmtMin(goal)} goal)</span></div>
+      <div className="small" style={{ marginTop: 14 }}><b>Pace this week</b> <span className="muted">(green line = goal {goal} pts/hr)</span></div>
       <div className="sb-week">{week.map(w => (
         <div key={w.day} className={`sb-wday${w.day === day ? ' on' : ''}`}>
-          <div className="sb-wbar"><i className="sb-wgoal" />{w.minutes != null && <b style={{ height: `${Math.min(100, (w.minutes / (goal * 1.25)) * 100)}%` }} className={w.minutes >= goal ? 'met' : ''} />}</div>
+          <div className="sb-wbar"><i className="sb-wgoal" />{w.pace != null && <b style={{ height: `${Math.min(100, (w.pace / (goal * 1.25)) * 100)}%` }} className={w.pace >= goal ? 'met' : ''} />}</div>
           <span>{new Date(`${w.day}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}</span>
-          <b className="small">{w.minutes == null ? '–' : fmtMin(w.minutes)}</b>
+          <b className="small">{w.pace == null ? '–' : w.pace}</b>
         </div>))}</div>
     </div>
   );

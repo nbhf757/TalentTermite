@@ -64,3 +64,12 @@ describe('google reviews', () => {
     expect(teamWins(d)[0].text).toContain('from Fred');
   });
 });
+
+describe('off-job stop penalty (Nathan 2026-12-15)', () => {
+  it('takes 5 points per full 15 minutes, never multiplied', async () => {
+    const { offJobPenalty } = await import('./crewGame');
+    expect(offJobPenalty(10)).toBe(0);
+    expect(offJobPenalty(15)).toBe(-5);
+    expect(offJobPenalty(44)).toBe(-10);
+  });
+});

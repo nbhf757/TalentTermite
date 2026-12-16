@@ -65,3 +65,15 @@ describe('jobByHour / weekSite', () => {
     expect(weekSite(t, '2026-12-14').map(x => x.minutes)).toEqual([300, 255, null, null, null]);
   });
 });
+
+describe('pace and off-job stops (Nathan 2026-12-15)', () => {
+  it('scores points per hour on site, so finishing early beats filling the day', async () => {
+    const { pace, goalPace, offJobFromTime } = await import('./crewTime');
+    expect(pace(100, 300)).toBe(20);       // 100 pts in 5 h
+    expect(pace(100, 420)).toBe(14.3);     // same work in 7 h scores lower
+    expect(pace(50, 10)).toBeNull();       // too little time on site to judge
+    expect(goalPace(t)).toBe(15.4);        // 100 pts / 6.5 h
+    // a crew split over two trucks is averaged, not charged twice
+    expect(offJobFromTime(t).find(x => x.crew === 'Vanguard' && x.day === '2026-12-10')!.minutes).toBe(35);
+  });
+});
