@@ -33,6 +33,7 @@ import BoardScreen from './screens/BoardScreen';
 import SalesScreen from './screens/SalesScreen';
 import LeadsBySource from './screens/LeadsBySource';
 import PestHome from './screens/PestHome';
+import AgentHome from './screens/AgentHome';
 import PestLeads from './screens/PestLeads';
 import ServiceScreen from './screens/ServiceScreen';
 import PestOffice from './screens/PestOffice';
@@ -42,6 +43,7 @@ import CrewGameScreen from './screens/CrewGameScreen';
 import CrewLeadHome from './screens/CrewLeadHome';
 import { myCrew } from './lib/crewGame';
 import OwnersScreen from './screens/OwnersScreen';
+import OwnerHome from './screens/OwnerHome';
 import MonthStrip from './components/MonthStrip';
 import SearchPanel from './components/SearchPanel';
 import HelpPanel from './components/HelpPanel';
@@ -93,6 +95,7 @@ export default function App() {
   const [priceEditor, setPriceEditor] = useState(false); // Prices tab beyond admins (public.price_editors, e.g. Lindsey)
   const [serviceFirst, setServiceFirst] = useState(true); // service_managers.start_here (Ian yes, Lindsey no)
   const [serviceManager, setServiceManager] = useState(false); // Service tab (public.service_managers, e.g. Ian)
+  const [homeUser, setHomeUser] = useState(false); // Nathan's home screen (public.home_users)
   const [pestLead, setPestLead] = useState(false); // pest lead (Mike Lemley) sees every tech (public.pest_techs.is_lead)
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
   const [view, setViewRaw] = useState<View | null>(null);
@@ -110,7 +113,8 @@ export default function App() {
       myPestTech(),
       supabase.rpc('is_service_manager'),
       supabase.rpc('service_access'),
-    ]).then(([{ data }, own, lead, pe, pt, sm, sa]) => {
+      supabase.rpc('is_home_user'),
+    ]).then(([{ data }, own, lead, pe, pt, sm, sa, hu]) => {
       setPestLead(!!pt?.lead);
       const r = data?.role ?? '';
       const o = own.data === true;
@@ -118,8 +122,9 @@ export default function App() {
       const svc = sm.data === true;
       const svcFirst = (sa.data as { start_here?: boolean } | null)?.start_here !== false;
       setServiceManager(svc); setServiceFirst(svcFirst);
+      const home = hu.data === true; setHomeUser(home);
       setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o); setCrewLead(lead); setPriceEditor(p);
-      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc, serviceFirst: svcFirst }));
+      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc, serviceFirst: svcFirst, home }));
     });
   }, [session]);
   // Search: Ctrl+K or Cmd+K, or / when not typing in a box.
@@ -353,14 +358,30 @@ export default function App() {
     </div>
   );
 
+  // Corry and Jared (Nathan 2026-12-16): their own new real estate agent list and nothing else for now.
+  if (role === 'agent') return (
+    <div className="app">
+      <header className="topbar">
+        <span className="brand"><ShieldLogo />Talent</span>
+        <span className="sub">My agents</span>
+        <span className="top-actions">
+          <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
+        </span>
+      </header>
+      <UpdateBanner />
+      <main><AgentHome /></main>
+      <FeedbackButton screen="My agents" proposalRef={null} />
+    </div>
+  );
+
   // Which screen the rep is on and which proposal, sent with each feedback note.
   const v: View = view ?? 'proposal';
-  const fbScreen = v === 'crew' ? 'Crews' : v === 'pest' ? 'Pest techs' : v === 'service' ? 'Service' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
+  const fbScreen = v === 'home' ? 'Home' : v === 'crew' ? 'Crews' : v === 'pest' ? 'Pest techs' : v === 'service' ? 'Service' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
     : v === 'schedule' ? 'Schedule' : v === 'owners' ? 'Owners' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager, serviceFirst });
+  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager, serviceFirst, home: homeUser });
   const tabs = barTabs(allTabs);
   const phone = splitForPhone(tabs);
   const canPrices = allTabs.some(t => t.view === 'prices');
@@ -402,7 +423,8 @@ export default function App() {
           </div>
         </div>
       )}
-      {v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
+      {v === 'home' && homeUser ? <main><OwnerHome /></main>
+      : v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
       : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
       : v === 'crew' ? <main>{['admin', 'manager', 'office'].includes(role) ? <CrewGameScreen canPickCrew /> : <CrewLeadHome />}</main>

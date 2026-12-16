@@ -37,6 +37,13 @@ describe('nav', () => {
     expect(s.more.map(t => t.view)).toEqual(['service', 'sales', 'pest', 'wdis', 'margin', 'prices']);
     expect(splitForPhone(tabsFor('rep')).more).toEqual([]);
   });
+  it('gives the home screen first and opens on it only for home users (Nathan 2026-12-16)', () => {
+    expect(tabsFor('admin', { home: true, owner: true })[0].view).toBe('home');
+    expect(tabsFor('admin', { owner: true }).some(t => t.view === 'home')).toBe(false);
+    expect(startView('admin', null, { home: true })).toBe('home');
+    expect(startView('admin', null)).toBe('proposal');
+    expect(startView('admin', 'home')).toBe('proposal');
+  });
   it('opens reps on Schedule, others on Proposal, and keeps a saved tab they can use', () => {
     expect(startView('rep', null)).toBe('schedule');
     expect(startView('admin', null)).toBe('proposal');

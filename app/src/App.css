@@ -915,13 +915,73 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .crew-badge { display: inline-flex; align-items: center; justify-content: center; vertical-align: -0.3em; margin-right: 6px; border-radius: 6px;
   background: #2b2f33; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); flex: none; }
 .crew-badge img { width: 82%; height: 82%; object-fit: contain; display: block; }
+.crew-badge.wide img { width: 92%; height: 92%; }
 .crew-h2 { display: inline-flex; align-items: center; }
 .crew-banner { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; padding: 12px 16px; border-radius: 14px; color: #fff;
   background: linear-gradient(135deg, #2b2f33 0%, #1f2226 100%); border-bottom: 3px solid var(--green); box-shadow: 0 2px 8px rgba(0,0,0,.12); }
 .crew-banner-crest { width: 64px; height: 64px; object-fit: contain; flex: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+.crew-banner-crest.wide { width: 108px; height: 72px; }
 .crew-banner-text { min-width: 0; flex: 1; }
 .crew-banner-name { font-size: 22px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; line-height: 1.1; }
 .crew-banner-motto { font-size: 11px; font-style: italic; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--brand-green); margin-top: 2px; }
 .crew-banner-sub { font-size: 13px; color: #c9ced4; margin-top: 3px; }
 .card.bonus .crew-banner { margin: -2px 0 12px; }
-@media (max-width: 420px) { .crew-banner-crest { width: 52px; height: 52px; } .crew-banner-name { font-size: 19px; } }
+@media (max-width: 420px) { .crew-banner-crest { width: 52px; height: 52px; } .crew-banner-crest.wide { width: 88px; height: 58px; } .crew-banner-name { font-size: 19px; } }
+
+/* Agent list page (Corry, Jared; Nathan 2026-12-16) */
+.agent-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-radius: 14px; color: #fff;
+  background: linear-gradient(135deg, #2b2f33 0%, #1f2226 100%); border-bottom: 3px solid var(--green); margin: 4px 0 4px; }
+.agent-hero .small { color: #c9ced4; }
+.agent-hero-name { font-size: 20px; font-weight: 800; }
+.agent-hero-num { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.agent-hero-num span { font-size: 40px; font-weight: 800; color: var(--brand-green); }
+.agent-hero-num small { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: #c9ced4; margin-top: 2px; }
+.agent-weeks { display: flex; align-items: flex-end; gap: 4px; height: 110px; }
+.agent-week { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+.agent-week-bar { width: 70%; min-height: 2px; background: var(--line); border-radius: 4px 4px 0 0; }
+.agent-week-n { font-size: 11px; font-weight: 700; }
+.agent-week.now .agent-week-bar { background: var(--green); }
+.agent-week:not(.now) .agent-week-bar { background: #9aa3ab; }
+.agent-week-d { font-size: 9px; color: var(--muted); text-align: center; margin-top: 3px; line-height: 1.1; }
+.agent-group { margin-top: 8px; }
+.agent-group-h { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); margin: 10px 0 4px; }
+.agent-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.agent-row-main { min-width: 0; }
+.agent-row-side { text-align: right; flex: none; }
+.agent-row-side .good { color: #2e7d32; font-weight: 600; }
+.agent-tag { margin-left: 6px; font-size: 10px; font-weight: 700; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; background: #e8f5e9; color: #2e7d32; }
+.agent-add { display: grid; gap: 6px; margin-top: 8px; }
+.agent-add label { display: grid; gap: 2px; font-size: 13px; }
+.agent-status { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #f1f3f5; }
+.agent-status.approved { background: #e8f5e9; color: #2e7d32; } .agent-status.declined { background: #fdecea; color: #b71c1c; }
+.agent-actions { display: flex; gap: 6px; flex: none; }
+.agent-pending { border-left: 4px solid #d97706; }
+
+/* Nathan's home screen (Nathan 2026-12-16) */
+.oh-date { font-size: 13px; color: var(--muted); font-weight: 600; margin: 4px 0 8px; }
+.oh-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
+.oh-card { margin: 0; }
+.oh-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.oh-big { font-size: 34px; font-weight: 800; line-height: 1.1; margin: 4px 0 2px; }
+.oh-list { list-style: none; padding: 0; margin: 10px 0 0; }
+.oh-list li { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.oh-list li small { display: block; color: var(--muted); font-size: 11px; }
+.oh-foot { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 13px; }
+.oh-dial-svg { width: 100%; max-width: 280px; display: block; margin: 0 auto; }
+.oh-dial-track { fill: none; stroke: #e6e9ec; stroke-width: 16; stroke-linecap: round; }
+.oh-dial-fill { fill: none; stroke-width: 16; stroke-linecap: round; }
+.oh-dial-fill.ahead { stroke: var(--green); } .oh-dial-fill.behind { stroke: #d97706; }
+.oh-pace-tick { stroke: #2b2f33; stroke-width: 3.5; stroke-linecap: round; }
+.oh-pace-txt { font-size: 10px; font-weight: 700; fill: #2b2f33; text-transform: uppercase; }
+.oh-dial-num { font-size: 30px; font-weight: 800; fill: currentColor; }
+.oh-dial-sub { font-size: 11px; fill: #6b7280; }
+.oh-pace { text-align: center; font-weight: 700; margin-top: -8px; }
+.oh-dial .small { text-align: center; }
+.oh-card .good { color: #2e7d32; } .oh-card .bad { color: #b45309; }
+.oh-tank-row { display: flex; align-items: center; gap: 14px; margin-top: 6px; }
+.oh-tank-svg { width: 84px; flex: none; }
+.oh-tank-body { fill: #f1f3f5; stroke: #2b2f33; stroke-width: 3; }
+.oh-tank-fuel { fill: var(--green); } .oh-tank-fuel.low { fill: #d97706; }
+.oh-tank-mark { stroke: #2b2f33; stroke-width: 2; }
+.oh-tank-cap { fill: #2b2f33; }
+.oh-tank-ef { font-size: 11px; font-weight: 800; fill: #2b2f33; }
