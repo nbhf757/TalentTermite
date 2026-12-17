@@ -871,3 +871,7 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .sv-conf { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; padding: 1px 6px; border-radius: 999px; margin-left: 4px; background: #e5e7eb; color: #374151; }
 .sv-conf.high { background: #dcefd0; color: #2f6b16; } .sv-conf.low { background: #fdf3dc; color: #8a5a00; }
 .sv-accept-all { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; margin: 6px 0 10px; border-radius: 10px; background: #eef7e3; border: 1px solid #b9dc98; }
+
+.sv-asian { white-space: nowrap; }
+.sv-asian.on { background: var(--amber-bg); border-color: var(--amber); color: var(--amber); }
+.sv-asian-note { background: var(--amber-bg); border-left: 3px solid var(--amber); padding: 8px 10px; border-radius: 6px; margin: 8px 0; }

@@ -189,3 +189,8 @@ export function ranges(today: string) {
     d90: { label: '90 days', from: iso(ninety), to: today },
   };
 }
+
+/** What a service manager who isn't an admin (Ian) sees: same data, no material costs (Nathan 2026-12-17 "see it as Ian"). */
+export function asManager(d: ServiceData): ServiceData {
+  return { ...d, admin: false, materials: { ...d.materials, used: d.materials.used.map(m => ({ ...m, cost: undefined })) } };
+}
