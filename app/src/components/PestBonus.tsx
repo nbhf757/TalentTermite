@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { bonusLines, gaugePos, gaugeScale, loadBonus, zoneFor, type Bonus, type BonusRow, type BonusRules } from '../lib/pestBonus';
+import { bonusLines, gaugePos, gaugeScale, loadBonus, slowLine, zoneFor, type Bonus, type BonusRow, type BonusRules } from '../lib/pestBonus';
 
 const m = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 const fmtWeek = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -66,18 +66,20 @@ function Level({ perHour, rules }: { perHour: number | null; rules: BonusRules }
   return (
     <div className="bonus-level" aria-label={`Production per hour ${perHour ?? 'none yet'}: ${z.label}`}>
       <div className="bonus-tube">
-        <span style={{ left: 0, width: `${s.slowEnd}%`, background: '#fde68a' }} />
+        <span style={{ left: 0, width: `${s.crawlEnd}%`, background: '#fecaca' }} />
+        <span style={{ left: `${s.crawlEnd}%`, width: `${s.slowEnd - s.crawlEnd}%`, background: '#fde68a' }} />
         <span style={{ left: `${s.slowEnd}%`, width: `${s.sweetEnd - s.slowEnd}%`, background: '#bbf7d0' }} />
         <span style={{ left: `${s.sweetEnd}%`, width: `${s.fastEnd - s.sweetEnd}%`, background: '#fde68a' }} />
         <span style={{ left: `${s.fastEnd}%`, width: `${100 - s.fastEnd}%`, background: '#fecaca' }} />
         <i className="bonus-bubble" style={{ left: `${gaugePos(perHour, rules)}%`, borderColor: z.color }} />
       </div>
       <div className="bonus-ticks small muted">
+        <span style={{ left: `${s.crawlEnd}%` }}>${slowLine(rules)}</span>
         <span style={{ left: `${s.slowEnd}%` }}>${rules.low}</span>
         <span style={{ left: `${s.sweetEnd}%` }}>${rules.high}</span>
         <span style={{ left: `${s.fastEnd}%` }}>${rules.rush}</span>
       </div>
-      <div className="bonus-labels small"><span>Too slow</span><span className="ok">Sweet spot</span><span>Rushing</span></div>
+      <div className="bonus-labels small"><span className="bad">Too slow</span><span className="ok">Sweet spot</span><span className="bad">Rushing</span></div>
     </div>
   );
 }
