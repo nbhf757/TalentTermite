@@ -7,7 +7,7 @@ const job = (p: Partial<Job>): Job => ({
   invoice_total: null, balance: null, stage: 'unscheduled', steps_done: 1, ...p,
 });
 const appt = (p: Partial<Appt>): Appt => ({
-  appointment_id: Math.random().toString(), day: '2026-12-14', status: 0, status_text: 'Pending', crew: 'Sonic', crew_kind: 'crew', customer_name: 'Jo Smith',
+  appointment_id: Math.random().toString(), day: '2026-12-14', status: 0, status_text: 'Pending', crew: 'Damage Control', crew_kind: 'crew', customer_name: 'Jo Smith',
   city: 'VB', est_value: 4000, is_reservice: false, is_initial: true, service_type: null, type_name: null, subscription_id: null, ...p,
 });
 
@@ -36,7 +36,7 @@ describe('pipeline', () => {
   it('week grid puts crews by day and leaves out reschedules', () => {
     expect(weekStart('2026-12-17')).toBe('2026-12-14');
     const g = weekGrid([appt({}), appt({ status_text: 'Re-Scheduled', status: 3 }), appt({ crew: 'Other', crew_kind: 'pest', est_value: 150 })], '2026-12-14');
-    expect(g.cells.Sonic['2026-12-14']).toHaveLength(1);
+    expect(g.cells['Damage Control']['2026-12-14']).toHaveLength(1);
     expect(g.cells.Pest['2026-12-14']).toHaveLength(1);
     expect(defaultWeek('2026-12-13')).toBe('2026-12-14');
     expect(defaultWeek('2026-12-16')).toBe('2026-12-14');

@@ -16,7 +16,7 @@ export type Callback = {
   address: string | null; city: string | null; notes: string | null; cause: string | null; tag_note: string | null;
 };
 
-export const CREWS = ['Vanguard', 'Sonic', 'Wood crew', 'Burke (floater)']; // Vanguard = Nelson, Sonic = William Silva (Nathan 2026-12-14)
+export const CREWS = ['Vanguard', 'Damage Control', 'Crawl Force', 'Burke (floater)']; // Vanguard = Nelson, Damage Control = William Silva (renamed from Sonic, Nathan 2026-12-16), Crawl Force = Kyle (was Wood crew, Nathan 2026-12-16)
 /** A full crew day's booked work, used to flag a light day (about 6 on-site hours at Nov 2026 crew rates). */
 export const CREW_DAY_TARGET = 5000;
 export const CALLBACK_CAUSES = [

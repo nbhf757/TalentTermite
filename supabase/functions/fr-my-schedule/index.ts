@@ -128,11 +128,18 @@ Deno.serve(async req => {
       const t = await call('serviceType/search', { includeData: '1' });
       for (const x of (t.serviceTypes ?? []) as Row[]) types[s(x.typeID)] = s(x.description);
     } catch { /* names are optional */ }
-    const ids = [...new Set(appts.map(a => s(a.customerID)).filter(Boolean))].slice(0, 40);
+    // One batched customer/get (customerIDs) instead of one call per customer: 40 parallel calls hit FieldRoutes'
+    // rate limit and every card showed "Customer" with no name or address (Nathan 2026-12-15).
+    const ids = [...new Set(appts.map(a => s(a.customerID)).filter(Boolean))];
     const customers: Record<string, Row> = {};
-    await Promise.all(ids.map(async id => {
-      try { customers[id] = ((await call('customer/get', { customerID: id })).customer ?? {}) as Row; } catch { /* shown without details */ }
-    }));
+    if (ids.length) {
+      try {
+        const cd = await call('customer/get', { customerIDs: JSON.stringify(ids.map(Number)) });
+        const list = (cd.customers ?? (cd.customer ? [cd.customer] : [])) as Row[];
+        for (const c of list) customers[s(c.customerID)] = c;
+        console.log('schedule customers', ids.length, 'asked', list.length, 'found');
+      } catch (e) { console.error('customer/get', (e as Error).message); }
+    }
 
     return json({
       person,

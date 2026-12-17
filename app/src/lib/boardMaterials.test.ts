@@ -29,7 +29,7 @@ describe('board materials', () => {
   });
   it('skips jobs with nothing to show and cleans database rows', () => {
     expect(hasAnything(job('a', '2026-12-15', []))).toBe(false);
-    const j = toJobMats({ job_key: '1', first_day: '2026-12-15', appointment_id: '1', crew: 'Sonic', source: 'app',
+    const j = toJobMats({ job_key: '1', first_day: '2026-12-15', appointment_id: '1', crew: 'Damage Control', source: 'app',
       rows: [{ material: 'Pump', unit: 'each', need: '1', for_items: ['Sump'], draft: true }, { material: '', need: 2 }], no_recipe: null, unsized: ['Drain'] });
     expect(j.rows).toEqual([{ material: 'Pump', unit: 'each', need: 1, for_items: ['Sump'], draft: true }]);
     expect(j.source).toBe('app');

@@ -25,10 +25,10 @@ describe('clockLine', () => {
 });
 
 describe('weekRace', () => {
-  it('leader', () => expect(weekRace([b('Vanguard', 250), b('Sonic', 200)], 'Vanguard')).toMatchObject({ place: '1st', medal: '🥇', text: 'Ahead of Sonic by 50 pts. Keep it.' }));
-  it('chasing within a day', () => expect(weekRace([b('Sonic', 250), b('Vanguard', 200)], 'Vanguard')?.text).toBe('50 pts behind Sonic. One good day catches them.'));
-  it('no medal at zero points', () => expect(weekRace([b('Sonic', 0), b('Vanguard', 0)], 'Vanguard')?.medal).toBe(''));
-  it('unknown crew', () => expect(weekRace([b('Sonic', 1)], 'X')).toBeNull());
+  it('leader', () => expect(weekRace([b('Vanguard', 250), b('Damage Control', 200)], 'Vanguard')).toMatchObject({ place: '1st', medal: '🥇', text: 'Ahead of Damage Control by 50 pts. Keep it.' }));
+  it('chasing within a day', () => expect(weekRace([b('Damage Control', 250), b('Vanguard', 200)], 'Vanguard')?.text).toBe('50 pts behind Damage Control. One good day catches them.'));
+  it('no medal at zero points', () => expect(weekRace([b('Damage Control', 0), b('Vanguard', 0)], 'Vanguard')?.medal).toBe(''));
+  it('unknown crew', () => expect(weekRace([b('Damage Control', 1)], 'X')).toBeNull());
 });
 
 describe('cleanWeek', () => {

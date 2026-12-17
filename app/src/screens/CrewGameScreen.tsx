@@ -1,8 +1,9 @@
+import { CrewBadge } from '../components/CrewCrest';
 import CrewScoreboard from './CrewScoreboard';
 import { withReviews } from '../lib/reviews';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BLOCK_REASONS, OTHER, didChoices, onTime, onTimeStreak, weekStart, smsLink, askForWork, needsDetail, badges, callbackCost, callbackList, monthBoard, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
+  BLOCK_REASONS, OTHER, didChoices, onTime, onTimeRule, onTimeStreak, weekStart, smsLink, askForWork, needsDetail, badges, callbackCost, callbackList, monthBoard, canCheck, checkOff, cleanStreak, credit, crewDays, leaderboard, loadGame, streaks,
   type CheckResult, type Day, type GameData, type Rules, type Visit,
 } from '../lib/crewGame';
 import { expectedHours, loadTime, onSiteByCrew, type TimeData } from '../lib/crewTime';
@@ -99,7 +100,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview, previewTi
   return (
     <div className="screen game">
       <div className="row-between">
-        <h2>{crew}</h2>
+        <h2 className="crew-h2"><CrewBadge crew={crew} size={30} />{crew}</h2>
         {canPickCrew && <button className="small" onClick={() => setLeadView(true)}>👷 Lead view</button>}
         {canPickCrew && (
           <select value={crew} onChange={e => { setCrew(e.target.value); load(e.target.value); }} aria-label="Crew">
@@ -143,7 +144,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview, previewTi
         {(() => {
           const last = view.ontime[view.ontime.length - 1];
           const wk = view.ontime.filter(o => o.day >= weekStart(data.today)).reduce((a, o) => a + o.score, 0);
-          return <div className="ontime-line small">⏰ On site by {fmtClock(rules.ontime_target ?? '08:30')}: {last
+          return <div className="ontime-line small">⏰ {onTimeRule(rules, fmtClock)}: {last
             ? <>last workday {fmtDay(last.day)} at <b>{fmtClock(last.arrive)}</b> <b className={last.score > 0 ? 'ok-text' : last.score < 0 ? 'cb-text' : 'muted'}>{signed(last.score)}</b></>
             : <span className="muted">no GPS arrival yet</span>} · this week <b className={wk < 0 ? 'cb-text' : ''}>{signed(wk)}</b>
             <span className="muted"> (GPS loads overnight)</span></div>;
@@ -231,7 +232,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview, previewTi
               <div className="small gs-detail">
                 <b>{fmtDay(x.day)}</b>: {x.net} pts done, goal {x.goal} (booked {x.booked}){x.asked ? ` · 🙋 asked${x.onsiteHours != null ? `, ${x.onsiteHours} h on site` : ''}` : ''} · {STATE_LABEL[x.state]}{x.excuse ? ` (${x.excuse})` : ''}
                 {x.penalty > 0 && <span className="cb-text"> · callback −{x.penalty}</span>}
-                {(o => o && <div>⏰ First job {fmtClock(o.arrive)} <b className={o.score > 0 ? 'ok-text' : o.score < 0 ? 'cb-text' : 'muted'}>{signed(o.score)}</b></div>)(view.ontime.find(o => o.day === x.day))}
+                {(o => o && <div>⏰ {o.left ? <>Left {fmtClock(o.left)} · </> : null}First job {fmtClock(o.arrive)} <b className={o.score > 0 ? 'ok-text' : o.score < 0 ? 'cb-text' : 'muted'}>{signed(o.score)}</b></div>)(view.ontime.find(o => o.day === x.day))}
                 {x.visits.map(v => <VisitCard key={v.id} v={v} d={data} t={time} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
               </div>
             </details>
@@ -268,7 +269,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview, previewTi
               <div className="small gs-detail">
                 <b>{fmtDay(x.day)}</b>: {x.net} pts done, goal {x.goal} (booked {x.booked}){x.asked ? ` · 🙋 asked${x.onsiteHours != null ? `, ${x.onsiteHours} h on site` : ''}` : ''} · {STATE_LABEL[x.state]}{x.excuse ? ` (${x.excuse})` : ''}
                 {x.penalty > 0 && <span className="cb-text"> · callback −{x.penalty}</span>}
-                {(o => o && <div>⏰ First job {fmtClock(o.arrive)} <b className={o.score > 0 ? 'ok-text' : o.score < 0 ? 'cb-text' : 'muted'}>{signed(o.score)}</b></div>)(view.ontime.find(o => o.day === x.day))}
+                {(o => o && <div>⏰ {o.left ? <>Left {fmtClock(o.left)} · </> : null}First job {fmtClock(o.arrive)} <b className={o.score > 0 ? 'ok-text' : o.score < 0 ? 'cb-text' : 'muted'}>{signed(o.score)}</b></div>)(view.ontime.find(o => o.day === x.day))}
                 {x.visits.map(v => <VisitCard key={v.id} v={v} d={data} t={time} open={open === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} onSave={save} />)}
               </div>
             </details>
@@ -300,7 +301,7 @@ export default function CrewGameScreen({ canPickCrew = false, preview, previewTi
           <li>Complete the job in FieldRoutes like always and write what you did in the notes: the points, the job's items and your notes show up here on their own. If FieldRoutes isn't updated, GPS showing the truck there {rules.gps_min_minutes}+ minutes still counts it.</li>
           <li>Want to add detail? Tap a job: <b>Done</b>, <b>½ Part done</b> (earns half) or <b>Couldn't</b>, then tap the job's items you finished (or + Other for work not on the proposal). Handy on multi-day jobs to show what got done each day. Customer, weather and missing-materials "couldn't" jobs come out of your goal.</li>
           <li>A job rescheduled in FieldRoutes comes out of that day's goal.</li>
-          <li>⏰ On time: be on site at your first job by {fmtClock(rules.ontime_target ?? '08:30')} for +{rules.ontime_points ?? 10}. Up to {rules.ontime_grace ?? 15} minutes late is 0; later is −{rules.ontime_points ?? 10}. It's scored by the truck's GPS and kept separate from points.</li>
+          <li>⏰ On time: {onTimeRule(rules, fmtClock).replace(/^\w/, ch => ch.toLowerCase())}. {rules.leave_by ? <>Each one met is +{(rules.ontime_points ?? 10) / 2} and each one missed is −{(rules.ontime_points ?? 10) / 2}, so both met is +{rules.ontime_points ?? 10}.</> : <>On time is +{rules.ontime_points ?? 10}; late is −{rules.ontime_points ?? 10}.</>} It's scored by the truck's GPS and kept separate from points.</li>
           <li>Hit {rules.met_pct}% of the goal to keep your streak. Days with no crew work, rain days and days the office excuses don't break it.</li>
           <li>A workmanship callback costs the crew that did the original job {rules.callback_penalty} points, on the day someone goes back to fix it, however long ago the job was. Fixing another crew's work costs you nothing. Tap Callbacks to see each one and why.</li>
         </ul>

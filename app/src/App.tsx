@@ -31,8 +31,11 @@ import { ensureUploaded } from './lib/repPhotos';
 import ScheduleScreen from './screens/ScheduleScreen';
 import BoardScreen from './screens/BoardScreen';
 import SalesScreen from './screens/SalesScreen';
+import LeadsBySource from './screens/LeadsBySource';
 import PestHome from './screens/PestHome';
+import AgentHome from './screens/AgentHome';
 import PestLeads from './screens/PestLeads';
+import ServiceScreen from './screens/ServiceScreen';
 import PestOffice from './screens/PestOffice';
 import { myPestTech } from './lib/pest';
 import MarginScreen from './screens/MarginScreen';
@@ -40,6 +43,7 @@ import CrewGameScreen from './screens/CrewGameScreen';
 import CrewLeadHome from './screens/CrewLeadHome';
 import { myCrew } from './lib/crewGame';
 import OwnersScreen from './screens/OwnersScreen';
+import OwnerHome from './screens/OwnerHome';
 import MonthStrip from './components/MonthStrip';
 import SearchPanel from './components/SearchPanel';
 import HelpPanel from './components/HelpPanel';
@@ -47,7 +51,11 @@ import WhatsNew from './components/WhatsNew';
 import { barTabs, splitForPhone, startView, tabsFor, type View } from './lib/nav';
 import type { Appointment } from './lib/schedule';
 import UpdateBanner from './components/UpdateBanner';
+import ShieldLogo from './components/ShieldLogo';
+import NavIcon from './components/NavIcon';
+import '@fontsource-variable/inter';
 import './App.css';
+import './theme.css';
 
 const STEPS = ['Customer', 'Drawing', 'Inspection', 'Work', 'Proposal'] as const;
 type Step = (typeof STEPS)[number] | 'NPMA-33' | 'Moisture' | 'Report';
@@ -85,6 +93,9 @@ export default function App() {
   const [crewLead, setCrewLead] = useState<string | null>(null); // crew game: the crew this user leads, if any
   const [isOwner, setIsOwner] = useState(false); // Owners tab: the database decides (public.owners), not the role
   const [priceEditor, setPriceEditor] = useState(false); // Prices tab beyond admins (public.price_editors, e.g. Lindsey)
+  const [serviceFirst, setServiceFirst] = useState(true); // service_managers.start_here (Ian yes, Lindsey no)
+  const [serviceManager, setServiceManager] = useState(false); // Service tab (public.service_managers, e.g. Ian)
+  const [homeUser, setHomeUser] = useState(false); // Nathan's home screen (public.home_users)
   const [pestLead, setPestLead] = useState(false); // pest lead (Mike Lemley) sees every tech (public.pest_techs.is_lead)
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
   const [view, setViewRaw] = useState<View | null>(null);
@@ -93,20 +104,27 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const setView = (v: View) => { setViewRaw(v); setSub(null); setMoreOpen(false); sessionStorage.setItem('talent_view', v); window.scrollTo(0, 0); };
   useEffect(() => {
-    if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); return; }
+    if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); setServiceManager(false); return; }
     Promise.all([
       supabase.from('profiles').select('role, full_name').eq('id', session.user.id).maybeSingle(),
       supabase.rpc('is_owner'),
       myCrew(),
       supabase.rpc('can_edit_prices'),
       myPestTech(),
-    ]).then(([{ data }, own, lead, pe, pt]) => {
+      supabase.rpc('is_service_manager'),
+      supabase.rpc('service_access'),
+      supabase.rpc('is_home_user'),
+    ]).then(([{ data }, own, lead, pe, pt, sm, sa, hu]) => {
       setPestLead(!!pt?.lead);
       const r = data?.role ?? '';
       const o = own.data === true;
       const p = pe.data === true;
+      const svc = sm.data === true;
+      const svcFirst = (sa.data as { start_here?: boolean } | null)?.start_here !== false;
+      setServiceManager(svc); setServiceFirst(svcFirst);
+      const home = hu.data === true; setHomeUser(home);
       setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o); setCrewLead(lead); setPriceEditor(p);
-      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p }));
+      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc, serviceFirst: svcFirst, home }));
     });
   }, [session]);
   // Search: Ctrl+K or Cmd+K, or / when not typing in a box.
@@ -298,7 +316,7 @@ export default function App() {
   if (session === undefined) return <div className="app" />; // checking the saved login
   if (!session || !isAllowedEmail(session.user.email)) return (
     <div className="app">
-      <header className="topbar"><span className="brand">Talent</span><span className="sub">Inspection &amp; Proposal</span></header>
+      <header className="topbar"><span className="brand"><ShieldLogo />Talent</span><span className="sub">Inspection &amp; Proposal</span></header>
       <div style={{ padding: '24px 16px', maxWidth: 480, margin: '0 auto' }}>
         {session && <p className="warn small">Only {ALLOWED_DOMAIN} accounts can use this app. <button className="link" onClick={() => supabase!.auth.signOut()}>Sign out</button></p>}
         <SignIn />
@@ -311,7 +329,7 @@ export default function App() {
   if (role === 'crew') return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Talent</span>
+        <span className="brand"><ShieldLogo />Talent</span>
         <span className="sub">My crew</span>
         <span className="top-actions">
           <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
@@ -328,7 +346,7 @@ export default function App() {
   if (role === 'pest') return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Talent</span>
+        <span className="brand"><ShieldLogo />Talent</span>
         <span className="sub">Pest</span>
         <span className="top-actions">
           <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
@@ -340,14 +358,30 @@ export default function App() {
     </div>
   );
 
+  // Corry and Jared (Nathan 2026-12-16): their own new real estate agent list and nothing else for now.
+  if (role === 'agent') return (
+    <div className="app">
+      <header className="topbar">
+        <span className="brand"><ShieldLogo />Talent</span>
+        <span className="sub">My agents</span>
+        <span className="top-actions">
+          <button className="top-btn" title={session.user.email} onClick={() => supabase!.auth.signOut()}>Sign out</button>
+        </span>
+      </header>
+      <UpdateBanner />
+      <main><AgentHome /></main>
+      <FeedbackButton screen="My agents" proposalRef={null} />
+    </div>
+  );
+
   // Which screen the rep is on and which proposal, sent with each feedback note.
   const v: View = view ?? 'proposal';
-  const fbScreen = v === 'crew' ? 'Crews' : v === 'pest' ? 'Pest techs' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
+  const fbScreen = v === 'home' ? 'Home' : v === 'crew' ? 'Crews' : v === 'pest' ? 'Pest techs' : v === 'service' ? 'Service' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
     : v === 'schedule' ? 'Schedule' : v === 'owners' ? 'Owners' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor });
+  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager, serviceFirst, home: homeUser });
   const tabs = barTabs(allTabs);
   const phone = splitForPhone(tabs);
   const canPrices = allTabs.some(t => t.view === 'prices');
@@ -358,13 +392,13 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Talent</span>
-        <span className="sub">Inspection &amp; Proposal</span>
+        <span className="brand"><ShieldLogo />Talent</span>
+        <span className="sub">{v === 'proposal' || v === 'prices' ? 'Inspection & Proposal' : tabs.find(t => t.view === v)?.label ?? 'Inspection & Proposal'}</span>
         <span className="top-actions">
-          <button className="top-btn" onClick={() => setPanel({ kind: 'search' })} title="Search proposals, WDIs, customers and Help (Ctrl+K)" aria-label="Search">🔍<span className="wide-only"> Search</span></button>
-          <button className="top-btn" onClick={() => setPanel({ kind: 'help' })} aria-label="Help">?<span className="wide-only"> Help</span></button>
-          {canPrices && <button className={`top-btn${v === 'prices' && sub !== 'education' ? ' on' : ''}`} onClick={() => setView('prices')} title="Price book" aria-label="Price book">💲<span className="wide-only"> Price book</span></button>}
-          {isAdmin && <button className={`top-btn${v === 'prices' && sub === 'education' ? ' on' : ''}`} onClick={openEducation} title="Educational material attached to proposals" aria-label="Educational material">📚<span className="wide-only"> Education</span></button>}
+          <button className="top-btn" onClick={() => setPanel({ kind: 'search' })} title="Search proposals, WDIs, customers and Help (Ctrl+K)" aria-label="Search"><NavIcon view="search" size={16} /><span className="wide-only"> Search</span></button>
+          <button className="top-btn" onClick={() => setPanel({ kind: 'help' })} aria-label="Help"><NavIcon view="help" size={16} /><span className="wide-only"> Help</span></button>
+          {canPrices && <button className={`top-btn${v === 'prices' && sub !== 'education' ? ' on' : ''}`} onClick={() => setView('prices')} title="Price book" aria-label="Price book"><NavIcon view="prices" size={16} /><span className="wide-only"> Price book</span></button>}
+          {isAdmin && <button className={`top-btn${v === 'prices' && sub === 'education' ? ' on' : ''}`} onClick={openEducation} title="Educational material attached to proposals" aria-label="Educational material"><NavIcon view="education" size={16} /><span className="wide-only"> Education</span></button>}
           <button className="top-btn" onClick={startNew}>+ New</button>
           <button className="top-btn wide-only" title={session.user.email} onClick={signOut}>Sign out</button>
         </span>
@@ -373,30 +407,33 @@ export default function App() {
       <nav className="tabbar" aria-label="Main">
         {tabs.map(t => (
           <button key={t.view} className={`tabbar-btn${v === t.view ? ' active' : ''}${phone.more.some(m => m.view === t.view) ? ' in-more' : ''}`} onClick={() => setView(t.view)}>
-            <span className="tb-ic" aria-hidden="true">{t.icon}</span><span>{t.label}</span>
+            <span className="tb-ic" aria-hidden="true"><NavIcon view={t.view} /></span><span>{t.label}</span>
           </button>
         ))}
         {phone.more.length > 0 && (
           <button className={`tabbar-btn more-btn${phone.more.some(m => m.view === v) ? ' active' : ''}`} onClick={() => setMoreOpen(!moreOpen)}>
-            <span className="tb-ic" aria-hidden="true">☰</span><span>More</span>
+            <span className="tb-ic" aria-hidden="true"><NavIcon view="more" /></span><span>More</span>
           </button>
         )}
       </nav>
       {moreOpen && (
         <div className="overlay" onClick={() => setMoreOpen(false)}>
           <div className="sheet more-sheet" onClick={e => e.stopPropagation()}>
-            {phone.more.map(t => <button key={t.view} className="result" onClick={() => setView(t.view)}><strong>{t.icon} {t.label}</strong></button>)}
+            {phone.more.map(t => <button key={t.view} className="result" onClick={() => setView(t.view)}><strong className="more-item"><NavIcon view={t.view} /> {t.label}</strong></button>)}
           </div>
         </div>
       )}
-      {v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
+      {v === 'home' && homeUser ? <main><OwnerHome /></main>
+      : v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
       : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
       : v === 'crew' ? <main>{['admin', 'manager', 'office'].includes(role) ? <CrewGameScreen canPickCrew /> : <CrewLeadHome />}</main>
       : v === 'sales' ? <main><SalesScreen onClose={back}
           openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} /><OutsideProposals /></>}
-          techLeads={<PestLeads />} /></main>
+          techLeads={<PestLeads />}
+          leads={['admin', 'manager'].includes(role) ? <LeadsBySource canEditSpend={role === 'admin'} /> : undefined} /></main>
       : v === 'pest' ? <main><PestOffice onClose={back} /></main>
+      : v === 'service' && allTabs.some(t => t.view === 'service') ? <main><ServiceScreen /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
       : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} onClose={back} /></main>

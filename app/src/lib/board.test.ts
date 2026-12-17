@@ -18,14 +18,14 @@ describe('board', () => {
     expect(monthWorkdays('2026-11-01')).not.toContain('2026-11-26');
   });
   it('totals each day and splits crews from everyone else', () => {
-    const s = summarizeDays([row('2026-12-14', 'Sonic', 4000), row('2026-12-14', 'Pest', 900), row('2026-12-14', 'Pest', 100, { cancelled_value: 50 })], ['2026-12-14']);
+    const s = summarizeDays([row('2026-12-14', 'Damage Control', 4000), row('2026-12-14', 'Pest', 900), row('2026-12-14', 'Pest', 100, { cancelled_value: 50 })], ['2026-12-14']);
     expect(s[0].total).toBe(5000);
     expect(s[0].other).toBe(1000);
-    expect(s[0].crews.Sonic?.booked_value).toBe(4000);
+    expect(s[0].crews['Damage Control']?.booked_value).toBe(4000);
     expect(s[0].cancelledValue).toBe(50);
   });
   it('projects the month as done plus booked', () => {
-    const p = monthPace([row('2026-12-01', 'Sonic', 100000), row('2026-12-14', 'Sonic', 50000), row('2027-01-04', 'Sonic', 9)], '2026-12-14', 567000);
+    const p = monthPace([row('2026-12-01', 'Damage Control', 100000), row('2026-12-14', 'Damage Control', 50000), row('2027-01-04', 'Damage Control', 9)], '2026-12-14', 567000);
     expect(p.projected).toBe(150000);
     expect(p.gap).toBe(417000);
     expect(p.workdaysLeft).toBe(13);
@@ -40,9 +40,9 @@ describe('board', () => {
   });
   it('summarizes callbacks by cause and crew', () => {
     const s = callbackSummary([
-      { appointment_id: '1', day: 'd', type_name: 'Reservice', tech_name: null, crew: 'Sonic', customer_name: null, address: null, city: null, notes: null, cause: 'Other', tag_note: null },
-      { appointment_id: '2', day: 'd', type_name: 'Reservice', tech_name: null, crew: 'Sonic', customer_name: null, address: null, city: null, notes: null, cause: null, tag_note: null },
+      { appointment_id: '1', day: 'd', type_name: 'Reservice', tech_name: null, crew: 'Damage Control', customer_name: null, address: null, city: null, notes: null, cause: 'Other', tag_note: null },
+      { appointment_id: '2', day: 'd', type_name: 'Reservice', tech_name: null, crew: 'Damage Control', customer_name: null, address: null, city: null, notes: null, cause: null, tag_note: null },
     ]);
-    expect(s).toMatchObject({ total: 2, untagged: 1, byCrew: { Sonic: 2 }, byCause: { Other: 1, 'Not tagged yet': 1 } });
+    expect(s).toMatchObject({ total: 2, untagged: 1, byCrew: { 'Damage Control': 2 }, byCause: { Other: 1, 'Not tagged yet': 1 } });
   });
 });

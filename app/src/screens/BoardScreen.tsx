@@ -1,3 +1,4 @@
+import { CrewBadge } from '../components/CrewCrest';
 import { useEffect, useMemo, useState } from 'react';
 import CalendarView from './CalendarView';
 import PipelineView from './PipelineView';
@@ -70,7 +71,7 @@ function Days() {
               {CREWS.map(c => {
                 const r = d.crews[c];
                 const v = Number(r?.booked_value ?? 0);
-                return <span key={c} className={v < CREW_DAY_TARGET && c !== 'Burke (floater)' ? 'warn-text' : ''}>{c} {$(v)} · </span>;
+                return <span key={c} className={v < CREW_DAY_TARGET && c !== 'Burke (floater)' ? 'warn-text' : ''}><CrewBadge crew={c} size={16} />{c} {$(v)} · </span>;
               })}
               <span>Pest, WDI and other {$(d.other)}</span>
             </div>

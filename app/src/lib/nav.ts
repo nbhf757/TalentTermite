@@ -2,7 +2,7 @@
 // Jobs and Close out tabs removed (Nathan 2026-12-14): Board covers sold jobs and close-out lives in FieldRoutes.
 // On a phone the tabs are a bar at the bottom; past five, the rest go under More.
 
-export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'wdis' | 'margin' | 'prices' | 'owners' | 'crew' | 'pest';
+export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'wdis' | 'margin' | 'prices' | 'owners' | 'crew' | 'pest' | 'service' | 'home';
 export type Tab = { view: View; label: string; icon: string };
 
 const ALL: (Tab & { roles: string[] })[] = [
@@ -23,14 +23,22 @@ const ALL: (Tab & { roles: string[] })[] = [
 // Shown only when the database says this login is an owner (public.owners); the data itself is locked the same way.
 const PRICES: Tab = { view: 'prices', label: 'Prices', icon: '💲' };
 const OWNERS: Tab = { view: 'owners', label: 'Owners', icon: '🔒' };
+// Service tab (Nathan 2026-12-15, for Ian Shiner): out the door and on time, callback causes, materials used.
+// Admins and managers always; anyone else listed in public.service_managers (Ian is an office login). Ian gets it first.
+const SERVICE: Tab = { view: 'service', label: 'Service', icon: '🛠️' };
+// Home (Nathan 2026-12-16): today's booked revenue, goal dial with pace, sold-not-installed gas tank. Only logins listed in
+// public.home_users (Nathan for now) get it, first, and the app opens on it.
+const HOME: Tab = { view: 'home', label: 'Home', icon: '⛽' };
 
 /** Who this login is beyond its role: a crew lead (crew_leads table, e.g. Kyle, who is also a rep) and/or an owner (public.owners). */
-export type Extra = { crewLead?: boolean; owner?: boolean; priceEditor?: boolean };
+// serviceFirst (service_managers.start_here): Service is the first tab and start view (Ian). Off = Service after Crews,
+// like admins (Lindsey, Nathan 2026-12-16). Defaults to on.
+export type Extra = { crewLead?: boolean; owner?: boolean; priceEditor?: boolean; serviceManager?: boolean; serviceFirst?: boolean; home?: boolean };
 
 /** The tabs this role can use, in order. An unknown role gets the rep's tabs.
  *  A crew lead gets "My crew" first (crew game, Nathan 2026-12-14); an owner gets Owners last. */
 export function tabsFor(role: string, extra: Extra = {}): Tab[] {
-  const { crewLead = false, owner = false, priceEditor = false } = extra;
+  const { crewLead = false, owner = false, priceEditor = false, serviceManager = false, serviceFirst = true } = extra;
   const r = ALL.some(t => t.roles.includes(role)) ? role : 'rep';
   let tabs = ALL.filter(t => t.roles.includes(r)).map(({ view, label, icon }) => ({ view, label, icon }));
   const crew = tabs.find(t => t.view === 'crew');
@@ -38,6 +46,11 @@ export function tabsFor(role: string, extra: Extra = {}): Tab[] {
   if (crewLead && !crew) tabs = [{ view: 'crew', label: 'My crew', icon: '🎯' }, ...tabs];
   // Price book editors beyond admins (public.price_editors, e.g. Lindsey; Nathan 2026-12-14).
   if (priceEditor && !tabs.some(t => t.view === 'prices')) tabs = [...tabs, PRICES];
+  if (['admin', 'manager'].includes(r) || (serviceManager && !serviceFirst)) {
+    const i = tabs.findIndex(t => t.view === 'crew');
+    tabs = [...tabs.slice(0, i + 1), SERVICE, ...tabs.slice(i + 1)];
+  } else if (serviceManager) tabs = [SERVICE, ...tabs];
+  if (extra.home) tabs = [HOME, ...tabs];
   return owner ? [...tabs, OWNERS] : tabs;
 }
 
@@ -54,6 +67,8 @@ export function startView(role: string, saved: string | null, extra: Extra = {})
   const tabs = tabsFor(role, extra);
   if (saved && tabs.some(t => t.view === saved)) return saved as View;
   if (role === 'crew') return 'crew';
+  if (extra.home) return 'home';
+  if (extra.serviceManager && extra.serviceFirst !== false && !['admin', 'manager'].includes(role)) return 'service';
   if (role === 'pest') return 'pest';
   return role === 'rep' ? 'schedule' : 'proposal';
 }
