@@ -58,16 +58,16 @@ function GoalDial({ d }: { d: Data }) {
   return (
     <section className="card oh-card oh-dial">
       <div className="oh-label">{monthName(m.start)} revenue vs goal</div>
-      <svg viewBox="0 0 200 170" className="oh-dial-svg" role="img" aria-label={`${money(m.done)} of ${money(m.goal)}`}>
+      <svg viewBox="0 -16 200 186" className="oh-dial-svg" role="img" aria-label={`${money(m.done)} of ${money(m.goal)}`}>
         <path d={dialArc(0, 1, 78)} className="oh-dial-track" />
         {share > 0.001 && <path d={dialArc(0, Math.min(share, 1), 78)} className={`oh-dial-fill${ahead >= 0 ? ' ahead' : ' behind'}`} />}
         <line x1={px1} y1={py1} x2={px2} y2={py2} className="oh-pace-tick" />
-        <text x={lx} y={ly} className="oh-pace-txt" textAnchor={lx < 100 ? 'end' : 'start'}>pace</text>
+        <text x={lx} y={ly} className="oh-pace-txt" textAnchor={Math.abs(lx - 100) < 12 ? 'middle' : lx < 100 ? 'end' : 'start'} dominantBaseline={ly < 40 ? 'auto' : 'middle'}>pace</text>
         <text x="100" y="96" className="oh-dial-num" textAnchor="middle">{money(m.done, true)}</text>
         <text x="100" y="116" className="oh-dial-sub" textAnchor="middle">of {money(m.goal, true)} · {Math.round(share * 100)}%</text>
       </svg>
       <div className={`oh-pace ${ahead >= 0 ? 'good' : 'bad'}`}>{ahead >= 0 ? 'Ahead of pace' : 'Behind pace'} by {money(Math.abs(ahead))}</div>
-      <div className="small muted">Pace today {money(paceGoal(m))} · day {m.workdays_done} of {m.workdays} · on track for {money(projected(m))}
+      <div className="small muted">Pace today {money(paceGoal(m))} · workday {m.workdays_done} of {m.workdays} · on track for {money(projected(m))}
         {m.last_year ? ` · last ${monthName(m.start)} ${money(m.last_year)}` : ''}</div>
     </section>
   );
