@@ -305,3 +305,37 @@ export function feedText(e: GameEvent): { icon: string; who: string; rest: strin
   if (e.kind === 'booked') return { icon: '📅', who: `${who}'s lead booked`, rest: ' an inspection' };
   return { icon: '🔥', who, rest: ` hit a ${e.amount}-day on-target streak` };
 }
+
+/** Coaching lines on the tech's game card (Nathan 2026-12-15: "how do I go into first place and go on multi-day
+ *  streaks ... 'To pull into first....' or 'Start your streak by...'"). */
+export type Tip = { icon: string; title: string; body: string };
+export function firstPlaceTip(rows: GameRow[], rules: GameRules): Tip | null {
+  const me = rows.find(r => r.me);
+  if (!me) return null;
+  const others = rows.filter(r => !r.me);
+  if (!others.length) return null;
+  const best = Math.max(...others.map(r => r.points));
+  if (me.points > best) {
+    const next = others.find(r => r.points === best)!;
+    return { icon: '🏆', title: "You're in first",
+      body: `${next.tech.split(' ')[0]} is ${me.points - best} point${me.points - best === 1 ? '' : 's'} back. Keep your stops on target and keep sending leads to hold it.` };
+  }
+  const leader = others.find(r => r.points === best)!;
+  const gap = best - me.points + 1;
+  const n = (per: number) => Math.max(1, Math.ceil(gap / per));
+  const stops = n(rules.on_target), leads = n(rules.lead), booked = n(rules.lead + rules.booked);
+  return { icon: '🏁', title: 'To pull into first',
+    body: `Get ${gap} more point${gap === 1 ? '' : 's'} than ${leader.tech.split(' ')[0]}. That's ${stops} on-target stop${stops === 1 ? '' : 's'} (+${rules.on_target} each), `
+      + `or ${leads} lead${leads === 1 ? '' : 's'} (+${rules.lead} each), or ${booked} lead${booked === 1 ? '' : 's'} that book${booked === 1 ? 's' : ''} an inspection (+${rules.lead + rules.booked}). A streak multiplies all of it.` };
+}
+export function streakTip(streak: number, todayPct: number | null | undefined, rules: GameRules): Tip {
+  const goal = rules.streak_pct;
+  const today = todayPct != null ? ` Today so far: ${todayPct}%${todayPct >= goal ? ' ✓' : ''}.` : '';
+  const how = `${goal}%+ of your stops on target (time on site close to what FieldRoutes gives the stop, not rushed)`;
+  const first = [...rules.mult].sort((a, b) => a[0] - b[0])[0];
+  if (streak <= 0) return { icon: '🔥', title: 'Start your streak',
+    body: `Finish today with ${how}.${first ? ` Do it ${first[0]} workdays in a row and every point counts ${first[1]}×.` : ''} Days off don't break it.${today}` };
+  const next = nextMultText(streak, rules);
+  return { icon: '🔥', title: `Keep your ${streak}-day streak going`,
+    body: `Hit ${how} again today. ${next ? `${next.charAt(0).toUpperCase()}${next.slice(1)}.` : "You're at the top multiplier, keep it there."} Days off don't break it.${today}` };
+}
