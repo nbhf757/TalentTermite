@@ -12,8 +12,11 @@ const DOW = ['M', 'T', 'W', 'T', 'F'];
  * a leaderboard everyone sees, team wins and badges. Points are bragging rights only; pay is the referral card.
  * leaderboardOnly: the office/lead view under the full table.
  */
-export default function PestGame({ today, asTech, leaderboardOnly = false, preview, previewReviews }: {
+export default function PestGame({ today, asTech, leaderboardOnly = false, preview, previewReviews, view = 'all' }: {
   today: string; asTech?: string; leaderboardOnly?: boolean; preview?: Game; previewReviews?: Shoutouts;
+  /** Tech home (Nathan 2026-12-17 "clean, not too much data"): 'home' = score, challenge, leaderboard;
+   *  'details' = points breakdown, team wins, badges (one tap away). */
+  view?: 'all' | 'home' | 'details';
 }) {
   const [rv, setRv] = useState<Shoutouts | null>(previewReviews ?? null);
   const [range, setRange] = useState<RangeKey>('week');
@@ -56,23 +59,24 @@ export default function PestGame({ today, asTech, leaderboardOnly = false, previ
 
   return (
     <div className="game">
-      <section className="card">
+      {view !== 'details' && <section className="card">
         <h3 className="game-h">Your {range === 'week' ? 'week' : range === 'month' ? 'month' : 'last month'}</h3>
         <p className="game-sub">Do the stop right, look while you're there. Points come from both.</p>
         {chips}
         {me ? <Hero g={g} me={me} /> : <p className="muted small">No scored stops yet in this period.</p>}
-      </section>
+      </section>}
 
-      {g.mine && <PointsCard g={g} period={period} reviews={(rv?.rows ?? []).filter(x => x.kind === 'pest' && x.who === g.me && x.day >= g.from && x.day <= g.to).length} reviewPts={rv?.points ?? 25} />}
-      {g.challenge && <Challenge g={g} />}
+      {view === 'details' && chips}
+      {view !== 'home' && g.mine && <PointsCard g={g} period={period} reviews={(rv?.rows ?? []).filter(x => x.kind === 'pest' && x.who === g.me && x.day >= g.from && x.day <= g.to).length} reviewPts={rv?.points ?? 25} />}
+      {view !== 'details' && g.challenge && <Challenge g={g} />}
 
-      <section className="card">
+      {view !== 'details' && <section className="card">
         <h3 className="game-h">Leaderboard</h3>
         <p className="game-sub">Everyone sees this. Points {period}.</p>
         <Leaderboard g={g} period={period} />
-      </section>
+      </section>}
 
-      {(g.feed.length > 0 || pestReviews.length > 0) && (
+      {view !== 'home' && (g.feed.length > 0 || pestReviews.length > 0) && (
         <section className="card game-feed">
           <h3 className="game-h">Team wins</h3>
           <p className="game-sub">Shout-outs from the last two weeks</p>
@@ -81,7 +85,7 @@ export default function PestGame({ today, asTech, leaderboardOnly = false, previ
         </section>
       )}
 
-      {g.badges && (
+      {view !== 'home' && g.badges && (
         <section className="card">
           <h3 className="game-h">Badges</h3>
           <p className="game-sub">{BADGES.filter(b => g.badges![b.key]).length} of {BADGES.length} earned</p>

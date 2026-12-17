@@ -9,7 +9,9 @@ type RangeKey = typeof RANGES[number]['key'];
 
 /** The pest scoreboard. Lead/office: every tech in full. Tech: own numbers + rank only against the others. */
 /** part: on a tech's page the game goes first ('top') and the older stat tiles go last ('more'). Default: both. */
-export default function PestBoard({ today, preview, asTech, part }: { today: string; preview?: Board; asTech?: string; part?: 'top' | 'more' }) {
+export default function PestBoard({ today, preview, asTech, part, gameView }: {
+  today: string; preview?: Board; asTech?: string; part?: 'top' | 'more'; gameView?: 'home' | 'details';
+}) {
   const [range, setRange] = useState<RangeKey>('month');
   const [data, setData] = useState<Board | null>(preview ?? null);
   const [err, setErr] = useState('');
@@ -29,7 +31,7 @@ export default function PestBoard({ today, preview, asTech, part }: { today: str
   if (part === 'more' && (!data || data.full || preview)) return null;
   if (data && !data.full && !preview) return (
     <>
-      {part !== 'more' && <PestGame today={today} asTech={asTech} />}
+      {part !== 'more' && <PestGame today={today} asTech={asTech} view={gameView} />}
       {part !== 'top' && <section className="card">
         <details className="pest-more">
           <summary><strong>More stats</strong> <span className="small muted">follow-ups, Sentricon, leads</span></summary>

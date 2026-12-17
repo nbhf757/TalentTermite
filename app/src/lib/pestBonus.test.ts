@@ -9,6 +9,7 @@ describe('pest bonus', () => {
   it('Goldilocks zones', () => {
     expect(zoneFor(null, r).key).toBe('none');
     expect(zoneFor(110, r).key).toBe('slow');
+    expect(zoneFor(90, r).key).toBe('crawl'); // red on both ends (Nathan 2026-12-16)
     expect(zoneFor(135, r).key).toBe('sweet');
     expect(zoneFor(160, r).key).toBe('sweet');
     expect(zoneFor(170, r).key).toBe('fast');

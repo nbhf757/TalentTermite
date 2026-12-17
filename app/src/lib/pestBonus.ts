@@ -16,10 +16,14 @@ export async function loadBonus(asTech?: string): Promise<Bonus> {
   return data as Bonus;
 }
 
-export type Zone = { key: 'none' | 'slow' | 'sweet' | 'fast' | 'rush'; label: string; tip: string; color: string };
+/** Way-too-slow line: mirrors the rushing line around the sweet spot (Nathan 2026-12-16: "even on both sides, red on both"). */
+export const slowLine = (r: BonusRules) => r.low - (r.rush - r.high);
+export type Zone = { key: 'none' | 'crawl' | 'slow' | 'sweet' | 'fast' | 'rush'; label: string; tip: string; color: string };
 /** Where a $/hr falls in the Goldilocks band. */
 export function zoneFor(perHour: number | null | undefined, r: BonusRules): Zone {
   if (perHour == null) return { key: 'none', label: 'No stops yet', tip: 'Your first finished stop starts the gauge.', color: '#9ca3af' };
+  if (perHour < slowLine(r)) return { key: 'crawl', label: 'Way too slow', color: '#dc2626',
+    tip: `Under $${slowLine(r)}/hr. Too much time between or at stops; talk to Mike about your route.` };
   if (perHour < r.low) return { key: 'slow', label: 'Pick up the pace', color: '#f59e0b',
     tip: `Under $${r.low}/hr. Tighter routing and less time between stops moves you into the sweet spot.` };
   if (perHour <= r.high) return { key: 'sweet', label: 'In the sweet spot', color: '#6aa121',
@@ -30,11 +34,11 @@ export function zoneFor(perHour: number | null | undefined, r: BonusRules): Zone
     tip: `Over $${r.rush}/hr usually means stops are getting cut short. Give each home the time FieldRoutes allots.` };
 }
 
-/** The gauge scale runs from low - 50 to rush + 30 so the sweet spot sits near the middle. */
+/** The gauge is symmetric: red | yellow | green | yellow | red, the sweet spot centered, 30 past each red line. */
 export function gaugeScale(r: BonusRules) {
-  const lo = r.low - 50, hi = r.rush + 30;
+  const crawl = slowLine(r), lo = crawl - 30, hi = r.rush + 30;
   const p = (v: number) => ((v - lo) / (hi - lo)) * 100;
-  return { lo, hi, slowEnd: p(r.low), sweetEnd: p(r.high), fastEnd: p(r.rush) };
+  return { lo, hi, crawlEnd: p(crawl), slowEnd: p(r.low), sweetEnd: p(r.high), fastEnd: p(r.rush) };
 }
 /** Bubble position on the level gauge, 2-98%. */
 export function gaugePos(perHour: number | null | undefined, r: BonusRules): number {

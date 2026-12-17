@@ -304,17 +304,24 @@ function PaceCard({ t, p, today, pts }: { t: TimeData; p: NonNullable<ReturnType
   const fmtT = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
   return (
     <section className="card sb-site" role="button" onClick={() => setOpen(!open)}>
+      {/* Nathan 2026-12-16: "explain it simply, in the graphic itself" */}
       <div className="row-between"><span className="sb-label time">🏁 Pace {p.isToday ? 'today' : 'last workday'}</span>
         <span className="small muted">{open ? 'Less ▴' : 'Details ▾'}</span></div>
-      <div className="sb-site-num"><b>{p.pace == null ? '–' : p.pace}</b> <span className="small muted">pts per hour on site · goal {p.goalPace}</span></div>
+      <div className="sb-site-num"><b>{p.pace == null ? '–' : p.pace}</b> <span className="small muted">points per hour on a job</span></div>
+      <div className="sb-pace-math small">
+        <span><b>{p.pts} pts</b> earned</span><span className="op">÷</span><span><b>{fmtMin(p.job)}</b> on job sites</span><span className="op">=</span><span><b>{p.pace ?? '–'}</b> pts/hr</span>
+      </div>
       <div className="sb-site-bar" role="img" aria-label={`Pace ${p.pace ?? 0} points an hour, goal ${p.goalPace}`}>
         <i style={{ width: at(p.pace ?? 0) }} className={(p.pace ?? 0) >= p.goalPace ? 'met' : ''} />
-        <span className="sb-goal" style={{ left: at(p.goalPace) }}><em>goal</em></span>
-        {p.avgPace != null && <span className="sb-avg" style={{ left: at(p.avgPace) }}><em>your avg</em></span>}
+        <span className="sb-goal" style={{ left: at(p.goalPace) }}><em>goal {p.goalPace}</em></span>
+        {p.avgPace != null && <span className="sb-avg" style={{ left: at(p.avgPace) }}><em>your usual {p.avgPace}</em></span>}
       </div>
-      <div className="small muted">{p.pts} pts in {fmtMin(p.job)} on site · driving {fmtMin(p.driving)}{p.isToday ? ' · updates as jobs finish' : ''}</div>
+      <div className="sb-pace-ends small muted"><span>◀ slower</span><span>faster ▶</span></div>
+      <div className={`small sb-pace-say ${(p.pace ?? 0) >= p.goalPace ? 'ok-text' : ''}`}>{p.pace == null ? 'Starts when your first job is done.'
+        : p.pace >= p.goalPace ? `✅ Ahead of goal pace. A goal day is 100 pts in ${p.goalHours} h.`
+        : `A goal day is 100 pts in ${p.goalHours} h (${p.goalPace}/hr). Finish jobs to raise it; sitting on site to kill time lowers it.`}</div>
       <div className={`small sb-offjob ${pen ? 'warn-text' : 'ok-text'}`}>{p.offMin < 1 ? '✅ No off-job stops' : `🛑 Off-job stops ${fmtMin(p.offMin)}${pen ? ` (−${pen} pts)` : ' (under 15 min, no points lost)'}`}</div>
-      <div className="small muted">Finishing early never hurts. Lunch (30 min) doesn't count.</div>
+      <div className="small muted">Off-job stop = parked somewhere that isn't a job, the shop or an approved supply stop, past your 30 min lunch. −{OFFJOB.points} pts per {OFFJOB.every} min.</div>
       {open && <>
         {p.stops.length > 0 && <div className="sb-detail" onClick={e => e.stopPropagation()}>
           <div className="small"><b>Off-job stops</b></div>

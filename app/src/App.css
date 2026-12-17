@@ -1008,6 +1008,24 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .bonus-ticks span { position: absolute; transform: translateX(-50%); font-size: 11px; }
 .bonus-labels { display: flex; justify-content: space-between; font-size: 11px; color: #6b7280; }
 .bonus-labels .ok { color: #3f6d10; font-weight: 700; }
+.bonus-labels .bad { color: #b91c1c; font-weight: 600; }
 .bonus-zone { border-left: 4px solid; padding: 6px 10px; margin: 8px 0; background: #f9fafb; border-radius: 6px; }
 .bonus-how summary { cursor: pointer; padding: 4px 0; }
 .bonus-line { padding: 8px 0; border-bottom: 1px solid #e5e7eb; }
+
+/* Pace explained in the card (Nathan 2026-12-16) */
+.sb-pace-math { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 2px 0 8px; padding: 6px 8px; background: #eef2ff; border-radius: 8px; }
+.sb-pace-math .op { color: #6b7280; font-weight: 700; }
+.sb-pace-ends { display: flex; justify-content: space-between; margin-top: 16px; font-size: 11px; }
+.sb-pace-say { margin: 4px 0 2px; }
+
+/* Pest tech home: two big actions side by side (Nathan 2026-12-17) */
+.pest-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.pest-action { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 14px; border-radius: 14px; min-height: 118px; font-size: 17px; line-height: 1.2; }
+.pest-action .i { font-size: 28px; }
+.pest-action .sub { font-size: 13px; font-weight: 600; margin-top: auto; }
+.pest-action.see .sub { color: #e8f5d6; }
+.pest-action.ask .sub { color: #7a5c00; }
+.pest-action.see { background: #3f6d10; color: #fff; border: 0; }
+.pest-action.ask { background: #fff7d6; color: #5c4400; border: 1px solid #f0cf5a; }
+.pest-sub-head { margin-bottom: 6px; }

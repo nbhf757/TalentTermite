@@ -133,5 +133,5 @@ export function paceCard(t: TimeData, today: string, ptsByDay: Map<string, numbe
   }
   const offMin = Math.round(t.days.filter(x => x.day === b.day && x.crew === t.crew).reduce((a, x) => a + x.other / Math.max(1, x.trucks), 0));
   return { ...b, pts: ptsByDay.get(b.day) ?? 0, pace: pace(ptsByDay.get(b.day) ?? 0, b.job), goalPace: goalPace(t),
-    avgPace: pace(pts, mins), offMin, stops: offJobStops(t, b.day) };
+    avgPace: pace(pts, mins), goalHours: t.rules.day_onsite_hours, offMin, stops: offJobStops(t, b.day) };
 }
