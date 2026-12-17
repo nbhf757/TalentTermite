@@ -1029,3 +1029,6 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .pest-action.see { background: #3f6d10; color: #fff; border: 0; }
 .pest-action.ask { background: #fff7d6; color: #5c4400; border: 1px solid #f0cf5a; }
 .pest-sub-head { margin-bottom: 6px; }
+.sv-asian { white-space: nowrap; }
+.sv-asian.on { background: var(--amber-bg); border-color: var(--amber); color: var(--amber); }
+.sv-asian-note { background: var(--amber-bg); border-left: 3px solid var(--amber); padding: 8px 10px; border-radius: 6px; margin: 8px 0; }

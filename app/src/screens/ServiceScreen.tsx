@@ -2,7 +2,7 @@ import { CrewBadge } from '../components/CrewCrest';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { CALLBACK_CAUSES, tagCallback, todayET } from '../lib/board';
 import {
-  callbackStats, dayGrade, leftGrade, clock, doorRows, fromMins, loadService, materialLogging, materialTotals, ranges, shortCause, todayStatus, weekdays,
+  asManager, callbackStats, dayGrade, leftGrade, clock, doorRows, fromMins, loadService, materialLogging, materialTotals, ranges, shortCause, todayStatus, weekdays,
   type ServiceCallback, type ServiceData,
 } from '../lib/service';
 import MaterialsView from './MaterialsView';
@@ -23,6 +23,10 @@ export default function ServiceScreen({ onClose, initial }: { onClose?: () => vo
   const [range, setRangeRaw] = useState<Range>(() => (sessionStorage.getItem('talent_sv_range') as Range | null) ?? 'week');
   const [data, setData] = useState<ServiceData | null>(initial ?? null);
   const [err, setErr] = useState('');
+  // Nathan 2026-12-17: admins can flip to exactly what Ian (service manager, not admin) sees.
+  const [asIan, setAsIanRaw] = useState(() => sessionStorage.getItem('talent_sv_as_ian') === '1');
+  const setAsIan = (v: boolean) => { setAsIanRaw(v); sessionStorage.setItem('talent_sv_as_ian', v ? '1' : '0'); };
+  const shown = data && data.admin && asIan ? asManager(data) : data;
   const setTab = (t: Tab) => { setTabRaw(t); sessionStorage.setItem('talent_sv_tab', t); };
   const setRange = (x: Range) => { setRangeRaw(x); sessionStorage.setItem('talent_sv_range', x); };
   const load = useCallback(() => {
@@ -39,24 +43,28 @@ export default function ServiceScreen({ onClose, initial }: { onClose?: () => vo
           <h2 style={{ marginBottom: 2 }}>Service</h2>
           <div className="small muted">Out the door, callbacks and materials · {r[range].label.toLowerCase()}</div>
         </div>
-        {onClose && <button onClick={onClose}>Back</button>}
+        <div className="row" style={{ gap: 8 }}>
+          {data?.admin && <button className={`sv-asian${asIan ? ' on' : ''}`} onClick={() => setAsIan(!asIan)}>{asIan ? '← My view' : '👁 See it as Ian'}</button>}
+          {onClose && <button onClick={onClose}>Back</button>}
+        </div>
       </div>
+      {data?.admin && asIan && <p className="sv-asian-note small">You're seeing the Service tab the way Ian sees it: same crews, callbacks and Accept buttons, but no material costs. Ian lands on this tab when he opens the app.</p>}
       <div className="sv-seg" role="tablist">
         {(Object.keys(r) as Range[]).map(k => <button key={k} className={range === k ? 'on' : ''} onClick={() => setRange(k)}>{r[k].label}</button>)}
       </div>
       {err && <p className="warn small">{err}</p>}
       {!data && !err && <p className="muted">Loading…</p>}
-      {data && <>
-        <Kpis d={data} onTab={setTab} />
+      {data && shown && <>
+        <Kpis d={shown} onTab={setTab} />
         <div className="sv-tabs">
           <button className={tab === 'door' ? 'on' : ''} onClick={() => setTab('door')}>🚚 Out the door</button>
-          <button className={tab === 'callbacks' ? 'on' : ''} onClick={() => setTab('callbacks')}>🔁 Callbacks{data.callbacks.some(c => !c.cause) && <span className="sv-dot" />}</button>
+          <button className={tab === 'callbacks' ? 'on' : ''} onClick={() => setTab('callbacks')}>🔁 Callbacks{shown.callbacks.some(c => !c.cause) && <span className="sv-dot" />}</button>
           <button className={tab === 'materials' ? 'on' : ''} onClick={() => setTab('materials')}>🧱 Materials used</button>
           <button className={tab === 'load' ? 'on' : ''} onClick={() => setTab('load')}>📦 Load list</button>
         </div>
-        {tab === 'door' && <Door d={data} />}
-        {tab === 'callbacks' && <Callbacks d={data} onSaved={load} />}
-        {tab === 'materials' && <Materials d={data} />}
+        {tab === 'door' && <Door d={shown} />}
+        {tab === 'callbacks' && <Callbacks d={shown} onSaved={load} />}
+        {tab === 'materials' && <Materials d={shown} />}
       </>}
       {tab === 'load' && <div className="sv-load"><p className="small muted">What each job needs, from the signed proposal or FieldRoutes items and the material recipes. Use it to load trucks the night before.</p><MaterialsView /></div>}
     </div>

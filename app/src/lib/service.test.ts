@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrivalGrade, dayGrade, leftGrade, callbackStats, clock, doorRows, materialLogging, materialTotals, ranges, todayStatus, weekdays, type ServiceData } from './service';
+import { arrivalGrade, asManager, dayGrade, leftGrade, callbackStats, clock, doorRows, materialLogging, materialTotals, ranges, todayStatus, weekdays, type ServiceData } from './service';
 
 const base: ServiceData = {
   from: '2026-12-14', to: '2026-12-16', today: '2026-12-16', admin: false, materials_since: '2026-12-16',
@@ -116,5 +116,16 @@ describe('out by 8:00 + first job by 9:00 (Nathan 2026-12-16)', () => {
     expect(dayGrade({ kind: 'crew', left_at: '07:50' }, r)).toBe('none');
     expect(leftGrade({ kind: 'crew', left_at: '08:01' }, r)).toBe(false);
     expect(leftGrade({ kind: 'pest', left_at: '08:30' }, r)).toBeNull();
+  });
+});
+
+describe('see it as Ian', () => {
+  it('drops admin and material costs, keeps everything else', () => {
+    const d = { ...base, admin: true, materials: { ...base.materials, used: [{ crew: 'Vanguard', material: 'Block', unit: 'ea', qty: 4, cost: 12, uncosted: false, visits: 1 }] } } as ServiceData;
+    const v = asManager(d);
+    expect(v.admin).toBe(false);
+    expect(v.materials.used[0].cost).toBeUndefined();
+    expect(v.materials.used[0].qty).toBe(4);
+    expect(v.callbacks).toBe(d.callbacks);
   });
 });
