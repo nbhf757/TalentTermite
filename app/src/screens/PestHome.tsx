@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { findingLabel, fmtStart, loadToday, money, payRuleText, promptStops, statusLabel, towardNextText, type Board, type Stop, type Today } from '../lib/pest';
 import PestBoard from './PestBoard';
+import PestBonus from '../components/PestBonus';
 import PestLeadSheet from './PestLeadSheet';
 import ReviewAsk from '../components/ReviewAsk';
 import type { ReviewLink } from '../lib/reviews';
@@ -81,6 +82,9 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
 
       {/* Nathan 2026-12-15: the game is the first thing a tech sees */}
       <PestBoard part="top" today={data.day} preview={previewBoard} asTech={asTech ? data.tech : undefined} />
+
+      {/* Weekly production bonus with the Goldilocks gauge (Nathan 2026-12-16). Mike on his own page sees every tech. */}
+      {!preview && <PestBonus asTech={asTech || pick ? data.tech : undefined} />}
 
       <p className="small muted" style={{ marginTop: 8 }}>At each home, pop the crawl door or attic hatch and look. Wet, fungus, rotten, sagging? Tap that home below, snap it, send it.</p>
 

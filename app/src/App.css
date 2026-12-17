@@ -994,3 +994,20 @@ button.primary.danger { background: #b91c1c; border-color: #b91c1c; }
 .game-streak-tip { color: #374151; margin-top: 2px; }
 .game-streak > div:not(.game-week) { flex: 1 1 calc(100% - 46px); }
 .game-streak .game-week { margin-left: 36px; }
+
+/* Pest weekly bonus + Goldilocks level gauge (Dec 16 2026) */
+.bonus-big { display: flex; gap: 10px; margin: 6px 0 10px; }
+.bonus-big > div { flex: 1; background: #f9fafb; border-radius: 10px; padding: 8px; }
+.bonus-val { font-size: 22px; font-weight: 900; color: #3f6d10; }
+.bonus-val.dark { color: #111827; }
+.bonus-level { margin: 8px 0 4px; }
+.bonus-tube { position: relative; height: 22px; border-radius: 11px; overflow: hidden; border: 1px solid #d1d5db; background: #f3f4f6; }
+.bonus-tube span { position: absolute; top: 0; bottom: 0; }
+.bonus-bubble { position: absolute; top: 2px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #fff; border: 3px solid #6aa121; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .6s ease; }
+.bonus-ticks { position: relative; height: 16px; }
+.bonus-ticks span { position: absolute; transform: translateX(-50%); font-size: 11px; }
+.bonus-labels { display: flex; justify-content: space-between; font-size: 11px; color: #6b7280; }
+.bonus-labels .ok { color: #3f6d10; font-weight: 700; }
+.bonus-zone { border-left: 4px solid; padding: 6px 10px; margin: 8px 0; background: #f9fafb; border-radius: 6px; }
+.bonus-how summary { cursor: pointer; padding: 4px 0; }
+.bonus-line { padding: 8px 0; border-bottom: 1px solid #e5e7eb; }

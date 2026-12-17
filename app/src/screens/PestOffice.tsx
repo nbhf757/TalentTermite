@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { todayET } from '../lib/board';
 import PestBoard from './PestBoard';
+import PestBonus from '../components/PestBonus';
 import PestHome from './PestHome';
 import PestLeads from './PestLeads';
 
@@ -23,7 +24,7 @@ export default function PestOffice({ onClose }: { onClose: () => void }) {
           <button className={tab === 'route' ? 'primary' : ''} onClick={() => setTab('route')}>👀 View as tech</button>
         </div>
       </div>
-      {tab === 'board' ? <div className="screen"><PestBoard today={todayET()} /></div>
+      {tab === 'board' ? <div className="screen"><PestBoard today={todayET()} /><PestBonus /></div>
         : tab === 'leads' ? <PestLeads />
         : <>
           <p className="small muted" style={{ margin: '0 16px' }}>This is exactly what the tech sees on their phone. Pick a tech at the top right.</p>
