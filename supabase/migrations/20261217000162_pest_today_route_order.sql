@@ -1,6 +1,7 @@
 -- Pest techs (via Nathan 2026-12-17): "anytime" stops (FR timeWindow AT, start 08:00) were listed first instead of in
 -- route order. Stops now follow the FieldRoutes route: spotID ascending (spots are the route's slots in order),
 -- then start time. Done stops keep their place (marked ✓ in the app) so the list matches the route in FieldRoutes.
+-- 'anytime' = FR timeWindow AT, so the app shows "Any" instead of the 8:00 placeholder start.
 create or replace function public.pest_today(p_tech text default null, p_day date default null)
  returns jsonb language plpgsql stable security definer set search_path to 'public'
 as $function$
@@ -16,7 +17,7 @@ begin
         'id', a.appointment_id, 'customer_id', a.customer_id, 'customer', a.customer_name,
         'address', concat_ws(', ', a.address, a.city), 'type', a.type_name, 'status', a.status, 'start', a.start_time,
         'done_at', public.fr_ts(a.raw->>'timeOut'),
-        'prompt', a.type_name !~* '^Commercial',
+        'prompt', a.type_name !~* '^Commercial', 'anytime', case when a.raw->>'timeWindow' = 'AT' then true end,
         'leads', (select count(*) from pest_leads l where l.appointment_id = a.appointment_id)))
         order by case when a.raw->>'spotID' ~ '^\d+$' then (a.raw->>'spotID')::bigint end nulls last, a.start_time, a.appointment_id), '[]')
       from sched_appts a
