@@ -150,6 +150,10 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d0: number; mid0: { x: number; y: number }; f0: Point; b0: Box; ftPerPx: number } | null>(null);
   const pinched = useRef(false);
+  // Move mode + slide state. Hooks must stay above the early return below: when the first walls arrive
+  // (an assessor sketch loaded, or the first wall drawn) the extra hook crashed the app to a white screen.
+  const [moveMode, setMoveMode] = useState(false);
+  const sliding = useRef<{ x: number; y: number; b0: Box; fpp: number } | null>(null);
 
   const active = sections.find(s => s.id === activeId)!;
   const all = sections.filter(s => s.walls.length);
@@ -204,8 +208,6 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
     setGrab(g);
   };
   // Two fingers zoom and slide the drawing (Nathan 2026-12-14); they never place or move anything.
-  const [moveMode, setMoveMode] = useState(false);
-  const sliding = useRef<{ x: number; y: number; b0: Box; fpp: number } | null>(null);
   const fingerDown = (e: PointerEvent<SVGSVGElement>) => {
     // Move mode, or the right / middle mouse button: slide the drawing (John 2026-12-15)
     if ((moveMode && fingers.current.size === 0) || e.button === 1 || e.button === 2) {
