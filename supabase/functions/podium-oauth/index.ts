@@ -7,9 +7,10 @@
 // Deployed with verify_jwt = false (a browser redirect carries no Supabase token); the setup key guards it.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
+// Supabase serves function responses on its own domain as plain text (no HTML), so pages are plain text.
 const page = (title: string, body: string, status = 200) => new Response(
-  `<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><body style="font-family:system-ui;max-width:560px;margin:40px auto;padding:0 16px"><h2>${title}</h2>${body}</body>`,
-  { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+  `${title}\n\n${body.replace(/<br>/g, '\n').replace(/<li>/g, '- ').replace(/<\/(p|li|ul)>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')}`,
+  { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const SCOPES = 'read_locations read_messages write_messages read_contacts write_contacts';
 
@@ -21,6 +22,19 @@ Deno.serve(async req => {
   const redirect = `${url}/functions/v1/podium-oauth`;
   const q = new URL(req.url).searchParams;
   const get = async (k: string) => (await admin.from('app_secrets').select('value').eq('key', k).maybeSingle()).data?.value as string | undefined;
+
+  // Health check (x-sync-key = app_secrets gps_sync): refresh the token and count locations; sends nothing.
+  if (q.get('check') && req.headers.get('x-sync-key') && req.headers.get('x-sync-key') === await get('gps_sync')) {
+    const refresh = await get('podium_refresh');
+    const r = await fetch('https://api.podium.com/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_id: id, client_secret: secret, grant_type: 'refresh_token', refresh_token: refresh }) });
+    const t = await r.json().catch(() => null);
+    if (!r.ok || !t?.access_token) return Response.json({ ok: false, step: 'refresh', status: r.status });
+    if (t.refresh_token && t.refresh_token !== refresh) await admin.from('app_secrets').upsert({ key: 'podium_refresh', value: t.refresh_token });
+    const lr = await fetch('https://api.podium.com/v4/locations', { headers: { Authorization: `Bearer ${t.access_token}` } });
+    const lj = await lr.json().catch(() => null);
+    return Response.json({ ok: lr.ok, locations: (lj?.data ?? []).length, rotated: !!t.refresh_token && t.refresh_token !== refresh });
+  }
 
   // Step 1: start (guarded by the setup key)
   if (!q.get('code')) {
@@ -53,7 +67,7 @@ Deno.serve(async req => {
   const map = { foundation: pick(/foundation/i) ?? only, pest: pick(/pest|termite/i) ?? only };
   const { data: st } = await admin.from('sched_settings').select('value').eq('key', 'reviews').maybeSingle();
   if (st) await admin.from('sched_settings').update({ value: { ...st.value, podium_location: map, podium_locations: locs } }).eq('key', 'reviews');
-  return page('Podium is connected ✓',
+  return page('Podium is connected',
     `<p>Review texts will go out from Talent's Podium number.</p><p><b>Locations found:</b></p><ul>${locs.map(l => `<li>${esc(l.name)}</li>`).join('') || '<li>none</li>'}</ul>`
-    + `<p>Foundation → ${esc(locs.find(l => l.uid === map.foundation)?.name ?? 'not matched')}<br>Pest → ${esc(locs.find(l => l.uid === map.pest)?.name ?? 'not matched')}</p><p>You can close this page.</p>`);
+    + `<p>Foundation: ${esc(locs.find(l => l.uid === map.foundation)?.name ?? 'not matched')}<br>Pest: ${esc(locs.find(l => l.uid === map.pest)?.name ?? 'not matched')}</p><p>You can close this page.</p>`);
 });
