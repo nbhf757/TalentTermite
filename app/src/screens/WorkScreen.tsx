@@ -162,7 +162,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                 <div className="line-name">
                   {l.item.name}
                   {l.item.rep_notes && <div className="muted small">{l.item.rep_notes}</div>}
-                  {isPermitItem(l.item.name) && permitStuck && <div className="muted small">Added automatically: piers or a beam replacement need a permit.</div>}
+                  {isPermitItem(l.item.name) && permitStuck && <div className="muted small">Added automatically: piers, beams and strong posts need a permit.</div>}
                 </div>
                 {g.key === 'recurring' ? (() => {
                   const b = byId.get(l.itemId)!;
@@ -197,7 +197,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                 )}
                 <strong className="line-total">{$(l.total)}</strong>
                 {isPermitItem(l.item.name) && permitStuck
-                  ? <span className="muted small" title="Piers or a beam replacement need a permit">auto</span>
+                  ? <span className="muted small" title="Piers, beams and strong posts need a permit">auto</span>
                   : <button className="x" title="Remove" onClick={() => set({ lines: work.lines.filter(x => x.key !== l.key) })}>×</button>}
               </div>
             ))}
@@ -335,7 +335,7 @@ export function workIsSellable(work: Work, book: PriceBook, totals: Totals, meth
   if (lines.some(l => isEncapsulation(l.item.name)) && !(work.ventCount && work.ventCount > 0)) problems.push('Count the crawl space vents for the encapsulation.');
   if (work.lines.some(l => byId.get(l.itemId)?.unit === 'hour' && !(l.note ?? '').trim())) problems.push('Describe each hourly work line.');
   if (work.lines.some(l => needsPermit(byId.get(l.itemId)?.name ?? '', l.variant)) && !lines.some(l => isPermitItem(l.item.name)))
-    problems.push('Piers or a beam replacement need the Pull Permit line.');
+    problems.push('Piers, beams and strong posts need the Pull Permit line.');
   if (lines.some(l => l.item.name === TOP_DOWN_SUBFLOOR) && !work.topDownAck) problems.push('Confirm demo, dumpster, and flooring notice for the top-down subfloor.');
   return { quote: q, down: dp, problems };
 }

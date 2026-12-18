@@ -11,9 +11,9 @@ describe('needsPermit', () => {
     expect(needsPermit('Push Pier')).toBe(true);
     expect(needsPermit('Beam')).toBe(true);
     expect(needsPermit('Beam', 'replace')).toBe(true);
-    expect(needsPermit('Beam', 'reinforce')).toBe(false);
-    expect(needsPermit('Supplemental Beam (6x6x8)')).toBe(false);
-    expect(needsPermit('Strong Post')).toBe(false);
+    expect(needsPermit('Beam', 'reinforce')).toBe(true);
+    expect(needsPermit('Supplemental Beam (6x6x8)')).toBe(true);
+    expect(needsPermit('Strong Post')).toBe(true);
     expect(needsPermit('Floor Joist 2x8x12')).toBe(false);
   });
 });
@@ -28,13 +28,13 @@ describe('withAutoPermit', () => {
     expect(b.map(l => l.itemId)).toEqual(['b', 'permit']);
   });
   it('leaves other work alone', () => {
-    const l = [{ key: '1', itemId: 'j', qty: 1 }, { key: '2', itemId: 'b', qty: 1, variant: 'reinforce' }];
+    const l = [{ key: '1', itemId: 'j', qty: 1 }];
     expect(withAutoPermit(l, nameOf, 'permit', key)).toBe(l);
   });
-  it('removes the automatic permit when the pier or beam replacement goes', () => {
-    const a = withAutoPermit([{ key: '1', itemId: 'b', qty: 1 }], nameOf, 'permit', key);
-    const reinforce = a.map(l => (l.itemId === 'b' ? { ...l, variant: 'reinforce' } : l));
-    expect(withAutoPermit(reinforce, nameOf, 'permit', key).map(l => l.itemId)).toEqual(['b']);
+  it('removes the automatic permit when the pier or beam work goes', () => {
+    const a = withAutoPermit([{ key: '1', itemId: 'j', qty: 1 }, { key: '2', itemId: 's', qty: 1 }], nameOf, 'permit', key);
+    expect(a.map(l => l.itemId)).toEqual(['j', 's', 'permit']);
+    expect(withAutoPermit(a.filter(l => l.itemId !== 's'), nameOf, 'permit', key).map(l => l.itemId)).toEqual(['j']);
   });
   it('keeps a permit the rep added by hand', () => {
     const l = [{ key: '1', itemId: 'j', qty: 1 }, { key: '2', itemId: 'permit', qty: 1 }];

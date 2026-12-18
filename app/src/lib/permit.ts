@@ -1,4 +1,4 @@
-// Permit fee (Nathan 2026-12-18): any proposal with pier work or a beam replacement gets a $500
+// Permit fee (Nathan 2026-12-18): any proposal with pier work, beam work or a Strong Post gets a $500
 // "Pull Permit" line automatically. The rep can't take it off while that work is on the proposal,
 // and it comes off by itself when the last pier or beam replacement is removed.
 // The price comes from the price book (Prices editor), $500 as of 2026-12-18.
@@ -8,10 +8,10 @@ export const PULL_PERMIT = 'Pull Permit';
 const OLD_PERMIT = 'Permit';
 export const isPermitItem = (name: string) => name === PULL_PERMIT || name === OLD_PERMIT;
 
-/** Pier items (shim, rebuild, push pier...) and the Beam item when it's a replacement (the default). */
-export function needsPermit(name: string, variant?: string): boolean {
-  if (/\bpiers?\b/i.test(name)) return true;
-  return name === 'Beam' && (variant ?? 'replace') === 'replace';
+/** Pier items (shim, rebuild, push pier...), any beam work (replace, reinforce, supplemental) and Strong Post
+ *  (Nathan 2026-12-18). variant is kept for callers; every beam variant needs the permit now. */
+export function needsPermit(name: string, _variant?: string): boolean { // eslint-disable-line @typescript-eslint/no-unused-vars
+  return /\bpiers?\b|\bbeams?\b|\bstrong post\b/i.test(name);
 }
 
 type L = { key: string; itemId: string; qty: number | null; variant?: string; autoPermit?: boolean };
