@@ -113,5 +113,6 @@ describe('down payment', () => {
     expect(serverTotals(c, ['b']).down.amount).toBe(0);
     expect(notices(true).join(' ')).toMatch(/due at closing.*1\.5% per month.*45 days/is);
     expect(notices(false).join(' ')).toMatch(/45 days after completion/);
+    expect(notices(false).join(' ')).toMatch(/\$250 cancellation fee/);
   });
 });

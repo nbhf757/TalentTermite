@@ -12,12 +12,15 @@ export const INTRO =
   'covering your crawlspace and foundation, attic, interior, and exterior. Below are the findings and the work we recommend.';
 
 /** Interest wording from Talent's signed proposals (Nathan 2026-12-15). */
+/** Same-day cancellation fee (Lindsey's feedback, Nathan approved 2026-12-18). */
+export const CANCELLATION_NOTICE = 'Cancelling scheduled work on the day it is scheduled carries a $250 cancellation fee.';
 export const INTEREST_NOTICE = 'Talent Termite LLC reserves the right to charge interest at the rate of 1.5% per month (18% annually) on any outstanding balance beginning 45 days after completion of the work.';
 /** Notices under the warranty. closing = real estate repairs paid at closing, with no down payment (Nathan 2026-12-15). */
 export const notices = (closing = false) => [
   'If financing through Regions Bank, application approval is required before we can schedule the work.',
   closing ? 'Payment is due at closing. No down payment is required.'
     : 'All jobs over $4,000 require a 25% down payment before starting the work, unless the whole job is financed.',
+  CANCELLATION_NOTICE,
   INTEREST_NOTICE,
 ];
 export const NOTICES = notices(false);
