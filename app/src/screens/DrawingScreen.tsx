@@ -186,6 +186,21 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
           setSections([...sections, s]); setActiveId(s.id);
         }}>+ Section</button>
       </div>
+      {/* Tyler 2026-12-15: start a drawing over, or throw away a section. Undo brings it back. */}
+      <div className="chips" style={{ margin: '4px 0' }}>
+        <button className="small" disabled={!active.walls.length && !(active.marks ?? []).length} onClick={() => {
+          if (!confirm(`Erase everything drawn in "${active.label}" (walls and marks) and start it over? Undo brings it back.`)) return;
+          update({ walls: [], marks: [], origin: null, overridePerimeterLf: null, overrideAreaSf: null, nameHidden: false });
+          setPending([]); setSelected(null); setSelCorner(null);
+        }}>Start this section over</button>
+        {sections.length > 1 && activeId !== sections[0].id && (
+          <button className="small" onClick={() => {
+            if (!confirm(`Delete the section "${active.label}"? Undo brings it back.`)) return;
+            setSections(ss => ss.filter(s => s.id !== activeId)); setActiveId(sections[0].id);
+            setPending([]); setSelected(null); setSelCorner(null);
+          }}>Delete this section</button>
+        )}
+      </div>
 
       <div className="row">
         <label>Name <input value={active.label ?? ''} onChange={e => update({ label: e.target.value })} /></label>
