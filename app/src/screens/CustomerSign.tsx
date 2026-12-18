@@ -6,11 +6,12 @@ import { useEffect, useState } from 'react';
 import SignaturePad from '../components/SignaturePad';
 import { METHOD_LABEL, chosenBlocks, type DocBlock, type PaymentMethod, type ProposalDoc } from '../lib/proposalDoc';
 import { supabase } from '../lib/supabase';
+import { pingView, startViewTimer } from '../lib/viewTimer';
 
 type View =
   | { state: 'loading' }
   | { state: 'error'; message: string; reload?: boolean }
-  | { state: 'open'; number: number; doc: ProposalDoc; updated_at: string; customer_name: string; rep_name: string; payment_method: PaymentMethod; portal_url: string | null }
+  | { state: 'open'; view_id?: string | null; number: number; doc: ProposalDoc; updated_at: string; customer_name: string; rep_name: string; payment_method: PaymentMethod; portal_url: string | null }
   | { state: 'signed'; number: number; brand?: string; phone?: string; emailed?: boolean; card?: boolean; portal_url?: string | null };
 
 async function call(body: Record<string, unknown>) {
@@ -84,6 +85,12 @@ export default function CustomerSign({ token }: { token: string }) {
     }).catch((e: Error & { reload?: boolean }) => setView({ state: 'error', message: e.message }));
   };
   useEffect(load, [token]);
+  // Time on screen for this open, shown to the rep on Open proposals.
+  const viewId = view.state === 'open' ? view.view_id : null;
+  useEffect(() => {
+    if (!viewId) return;
+    return startViewTimer((secs, final) => pingView(token, viewId, secs, final));
+  }, [token, viewId]);
 
   const sign = async () => {
     if (view.state !== 'open') return;
