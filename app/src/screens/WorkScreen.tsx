@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Totals } from '../lib/footprint';
 import type { BookItem, PriceBook } from '../lib/priceBook';
 import {
@@ -6,6 +6,7 @@ import {
 } from '../lib/pricing';
 import type { Suggestion } from '../lib/suggestions';
 import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, TOP_DOWN_SUBFLOOR, VARIANTS } from '../lib/variants';
+import { isPermitItem, needsPermit, permitLocked, PULL_PERMIT, withAutoPermit } from '../lib/permit';
 import ProposalExtras from '../components/ProposalExtras';
 import RepPhotos from '../components/RepPhotos';
 import type { RepPhoto } from '../lib/repPhotos';
@@ -13,7 +14,7 @@ import type { Photo } from '../lib/pastWork';
 import { buildPackages, defaultPackaging, PACKAGE_DEFS, type PackageKey, type Packaging, type PkgKey } from '../lib/packages';
 import type { Bundle } from '../lib/priceBook';
 
-export type WorkLine = { key: string; itemId: string; qty: number | null; note?: string; variant?: string } & PriceOverride; // qty null = follow the drawing
+export type WorkLine = { key: string; itemId: string; qty: number | null; note?: string; variant?: string; autoPermit?: boolean } & PriceOverride; // qty null = follow the drawing; autoPermit = added for piers/beam replacement
 export type Work = {
   lines: WorkLine[]; discountPct: number; approver: string; down: { amount?: number; pct?: number }; packaging?: Packaging; topDownAck?: boolean;
   military?: boolean;   // military discount: under 10% doesn't flag the manager
@@ -58,7 +59,15 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
   const dp = downPayment(q.total, work.down, q.requiredDown);
   const ongoing = recurringSummary(lines.map(l => l.item), work.military ? MILITARY_PCT : 0);
 
-  const set = (patch: Partial<Work>) => onChange({ ...work, ...patch });
+  // Piers or a beam replacement add the $500 Pull Permit line by themselves (Nathan 2026-12-18).
+  const permitItem = byName.get(PULL_PERMIT) ?? byName.get('Permit');
+  const nameOf = (id: string) => byId.get(id)?.name;
+  const permitted = (ls: WorkLine[]) => withAutoPermit(ls, nameOf, permitItem?.id);
+  const set = (patch: Partial<Work>) => onChange({ ...work, ...patch, ...(patch.lines ? { lines: permitted(patch.lines) } : {}) });
+  // A draft saved before this rule (or before prices loaded) gets its permit when opened.
+  const permitFix = permitted(work.lines);
+  useEffect(() => { if (permitFix !== work.lines) onChange({ ...work, lines: permitFix }); });
+  const permitStuck = permitLocked(work.lines, nameOf);
   /** The lines after adding one item, by the usual rules (null = can't add it). */
   const withItem = (cur: WorkLine[], item: BookItem): WorkLine[] | null => {
     // Hourly work can be added more than once (each with its own hours, rate and description).
@@ -153,6 +162,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                 <div className="line-name">
                   {l.item.name}
                   {l.item.rep_notes && <div className="muted small">{l.item.rep_notes}</div>}
+                  {isPermitItem(l.item.name) && permitStuck && <div className="muted small">Added automatically: piers or a beam replacement need a permit.</div>}
                 </div>
                 {g.key === 'recurring' ? (() => {
                   const b = byId.get(l.itemId)!;
@@ -186,7 +196,9 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                   </select>
                 )}
                 <strong className="line-total">{$(l.total)}</strong>
-                <button className="x" title="Remove" onClick={() => set({ lines: work.lines.filter(x => x.key !== l.key) })}>×</button>
+                {isPermitItem(l.item.name) && permitStuck
+                  ? <span className="muted small" title="Piers or a beam replacement need a permit">auto</span>
+                  : <button className="x" title="Remove" onClick={() => set({ lines: work.lines.filter(x => x.key !== l.key) })}>×</button>}
               </div>
             ))}
             {g.key === 'moisture' && hasEncap && (
@@ -322,6 +334,8 @@ export function workIsSellable(work: Work, book: PriceBook, totals: Totals, meth
   if (dp.belowRequired) problems.push(`Down payment is below the required ${q.requiredDownPct}% (${q.requiredDown.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}). Set it under Down payment below, or pick financing for the whole job.`);
   if (lines.some(l => isEncapsulation(l.item.name)) && !(work.ventCount && work.ventCount > 0)) problems.push('Count the crawl space vents for the encapsulation.');
   if (work.lines.some(l => byId.get(l.itemId)?.unit === 'hour' && !(l.note ?? '').trim())) problems.push('Describe each hourly work line.');
+  if (work.lines.some(l => needsPermit(byId.get(l.itemId)?.name ?? '', l.variant)) && !lines.some(l => isPermitItem(l.item.name)))
+    problems.push('Piers or a beam replacement need the Pull Permit line.');
   if (lines.some(l => l.item.name === TOP_DOWN_SUBFLOOR) && !work.topDownAck) problems.push('Confirm demo, dumpster, and flooring notice for the top-down subfloor.');
   return { quote: q, down: dp, problems };
 }
