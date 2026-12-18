@@ -7,6 +7,9 @@ import { lineTotal, recurringSummary } from './pricing';
 import { variantDescription } from './variants';
 
 export type PackageKey = 'structural' | 'water' | 'moisture' | 'exterior' | 'termite' | 'attic' | 'ongoing';
+/** A built-in package, or a bundle the price editors set up ("b:<bundle id>", Nathan 2026-12-18). */
+export type PkgKey = PackageKey | `b:${string}`;
+export const isBundleKey = (k: string): k is `b:${string}` => k.startsWith('b:');
 
 export const PACKAGE_DEFS: Record<PackageKey, { name: string; pitch: string; order: number }> = {
   structural: { order: 1, name: 'Structural Repair Package', pitch: 'Restores the strength of the framing that supports your floors.' },
@@ -31,17 +34,18 @@ export function packageFor(item: Pick<BookItem, 'section' | 'name'>): PackageKey
 }
 
 export type Packaging = {
-  names: Partial<Record<PackageKey, string>>;   // rep renames
-  moves: Record<string, PackageKey>;             // line key -> package, when the rep moves a line
+  names: Partial<Record<PkgKey, string>>;       // rep renames
+  moves: Record<string, PkgKey>;                 // line key -> package, when the rep moves a line (or added a bundle)
+  bundles?: Record<string, { name: string; pitch: string | null }>; // bundle packages on this proposal, by key
   combineWater: boolean;                         // fold water management into moisture control
   showPackagePrices: boolean;                    // default: one total only
-  declined?: PackageKey[];                       // whole packages the customer chose to leave out (Nathan 2026-12-03)
+  declined?: PkgKey[];                       // whole packages the customer chose to leave out (Nathan 2026-12-03)
 };
 export const defaultPackaging = (): Packaging => ({ names: {}, moves: {}, combineWater: true, showPackagePrices: false });
 
 export type PkgLine = { key: string; item: BookItem; qty: number; variant?: string; note?: string };
 export type Package = {
-  key: PackageKey; name: string; pitch: string;
+  key: PkgKey; name: string; pitch: string;
   lines: PkgLine[]; scope: string[];
   price: number;                        // one-time and start-up charges
   recurring: Record<string, number>;    // ongoing charges by interval (month, quarter, ...)
@@ -68,19 +72,21 @@ export function scopeText(l: PkgLine): string {
 
 /** recurringOffPct: military takes 10% off recurring charges too (Nathan 2026-12-04). */
 export function buildPackages(lines: PkgLine[], p: Packaging, recurringOffPct = 0): Package[] {
-  const groups = new Map<PackageKey, PkgLine[]>();
+  const groups = new Map<PkgKey, PkgLine[]>();
   for (const l of lines) {
-    let k = p.moves[l.key] ?? packageFor(l.item);
+    let k: PkgKey = p.moves[l.key] ?? packageFor(l.item);
+    if (isBundleKey(k) && !p.bundles?.[k]) k = packageFor(l.item); // bundle no longer on this proposal
     if (k === 'water' && p.combineWater && !p.moves[l.key]) k = 'moisture';
     groups.set(k, [...(groups.get(k) ?? []), l]);
   }
   return [...groups.entries()]
-    .sort(([a], [b]) => PACKAGE_DEFS[a].order - PACKAGE_DEFS[b].order)
+    .sort(([a], [b]) => (isBundleKey(a) ? 0 : PACKAGE_DEFS[a].order) - (isBundleKey(b) ? 0 : PACKAGE_DEFS[b].order))
     .map(([key, ls]) => {
       const hasWater = ls.some(l => packageFor(l.item) === 'water');
-      const def = PACKAGE_DEFS[key];
+      const bundle = isBundleKey(key) ? p.bundles![key] : null;
+      const def = bundle ? { name: bundle.name, pitch: bundle.pitch ?? '' } : PACKAGE_DEFS[key as PackageKey];
       const autoName = key === 'moisture' && hasWater ? 'Crawl Space Waterproofing & Moisture Control Package' : def.name;
-      const warranties = key === 'ongoing' ? [] : ['1-year workmanship warranty'];
+      const warranties = key === 'ongoing' || ls.every(l => l.item.section === 'recurring') ? [] : ['1-year workmanship warranty'];
       if (ls.some(l => /^(dehumidifier|full encapsulation)/i.test(l.item.name))) warranties.push('Aprilaire 5-year dehumidifier warranty');
       return {
         key, name: p.names[key]?.trim() || autoName, pitch: def.pitch, lines: ls,

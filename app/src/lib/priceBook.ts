@@ -17,7 +17,10 @@ export type BookItem = PriceItem & {
   re_only?: boolean;
 };
 export type BookSource = 'live' | 'cache' | 'none';
-export type PriceBook = { items: BookItem[]; source: BookSource; loadedAt: string | null };
+/** A package the price editors set up (Ricky's feedback, Nathan 2026-12-18): the rep adds every item with one tap and
+ *  the customer sees one package with one price. Items keep their book prices. */
+export type Bundle = { id: string; name: string; pitch: string | null; item_ids: string[]; sort_order: number };
+export type PriceBook = { items: BookItem[]; source: BookSource; loadedAt: string | null; bundles?: Bundle[] };
 
 const CACHE_KEY = 'talent.priceBook.v1';
 
@@ -27,8 +30,8 @@ function readCache(): PriceBook | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
-    const c = JSON.parse(raw) as { items: BookItem[]; loadedAt: string };
-    return c.items?.length ? { items: c.items, source: 'cache', loadedAt: c.loadedAt } : null;
+    const c = JSON.parse(raw) as { items: BookItem[]; loadedAt: string; bundles?: Bundle[] };
+    return c.items?.length ? { items: c.items, source: 'cache', loadedAt: c.loadedAt, bundles: c.bundles ?? [] } : null;
   } catch { return null; }
 }
 
@@ -46,8 +49,10 @@ export async function loadPriceBook(): Promise<PriceBook> {
         re_unit_price: d.re_unit_price == null ? null : Number(d.re_unit_price),
       })) as BookItem[];
       const loadedAt = new Date().toISOString();
-      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ items, loadedAt })); } catch { /* storage full or blocked */ }
-      return { items, source: 'live', loadedAt };
+      const { data: b } = await supabase.from('bundles').select('id,name,pitch,item_ids,sort_order').eq('active', true).order('sort_order');
+      const bundles = (b ?? []) as Bundle[];
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ items, loadedAt, bundles })); } catch { /* storage full or blocked */ }
+      return { items, source: 'live', loadedAt, bundles };
     }
   }
   return readCache() ?? emptyBook();

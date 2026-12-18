@@ -52,3 +52,17 @@ describe('beam replace or reinforce', () => {
     expect(items.some(i => i.name === 'Girder')).toBe(false);
   });
 });
+
+describe('bundle packages (Nathan 2026-12-18)', () => {
+  it('puts bundle lines in one package, first, under the bundle name', () => {
+    const [a, b, c] = items.filter(i => i.section !== 'recurring').slice(0, 3);
+    const lines = [a, b, c].map((item, n) => ({ key: `k${n}`, item, qty: 1 }));
+    const p = { ...defaultPackaging(), moves: { k0: 'b:x' as const, k1: 'b:x' as const }, bundles: { 'b:x': { name: 'Basic Crawl Space Package', pitch: 'Dry and clean.' } } };
+    const out = buildPackages(lines, p);
+    expect(out[0].key).toBe('b:x');
+    expect(out[0].name).toBe('Basic Crawl Space Package');
+    expect(out[0].lines.map(l => l.key)).toEqual(['k0', 'k1']);
+    // a bundle that is no longer on the proposal falls back to the usual packages
+    expect(buildPackages(lines, { ...p, bundles: {} }).some(x => x.key === 'b:x')).toBe(false);
+  });
+});

@@ -2,6 +2,7 @@
 // Each rep's device picks up new prices the next time it loads them online.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import BundleEditor from '../components/BundleEditor';
 
 type Row = {
   id: string; section: string; name: string; unit: string; description: string | null; rep_notes: string | null;
@@ -71,6 +72,7 @@ export default function PriceEditor({ onClose, onMaterials, onEducation }: { onC
         </span>
       </div>
       <p className="muted small">Prices are never shown per item to customers; they set the package totals. Blank minimum = no minimum.</p>
+      <details className="card" style={{ marginBottom: 12 }}><summary><strong>Packages</strong> (bundles reps add in one tap)</summary><BundleEditor items={rows} /></details>
       <input placeholder="Find an item" value={filter} onChange={e => setFilter(e.target.value)} style={{ width: '100%', marginBottom: 12 }} />
       {SECTIONS.map(([key, title]) => {
         const items = shown.filter(r => r.section === key);

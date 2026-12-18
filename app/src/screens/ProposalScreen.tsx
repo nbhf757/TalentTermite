@@ -7,7 +7,7 @@ import { COMPANY, FINANCING, INTRO, WARRANTY, notices } from '../lib/terms';
 import SignaturePad from '../components/SignaturePad';
 import PortalSteps from '../components/PortalSteps';
 import { INTERVAL, METHOD_LABEL, ONGOING_LABEL, money as $, declinedText, packagePriceText, proposalView, recurringNote, totalLabel, type PaymentMethod } from '../lib/proposalDoc';
-import { defaultPackaging, type PackageKey } from '../lib/packages';
+import { defaultPackaging, type PkgKey } from '../lib/packages';
 import { BRANDS, customerReady, type Brand, type Customer } from './CustomerScreen';
 import type { Work } from './WorkScreen';
 import { commentsMissing, type Answers } from '../lib/inspection';
@@ -42,8 +42,8 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
   const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff, closing } = proposalView({ book, totals, work, method: signoff.method });
   // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
   const canChoose = allPackages.length > 1;
-  const isOut = (k: PackageKey) => declined.some(p => p.key === k);
-  const toggle = (k: PackageKey) => {
+  const isOut = (k: PkgKey) => declined.some(p => p.key === k);
+  const toggle = (k: PkgKey) => {
     const pk = work.packaging ?? defaultPackaging();
     const cur = pk.declined ?? [];
     onWork({ ...work, packaging: { ...pk, declined: cur.includes(k) ? cur.filter(x => x !== k) : [...cur, k] } });

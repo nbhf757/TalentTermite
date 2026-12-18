@@ -10,7 +10,8 @@ import ProposalExtras from '../components/ProposalExtras';
 import RepPhotos from '../components/RepPhotos';
 import type { RepPhoto } from '../lib/repPhotos';
 import type { Photo } from '../lib/pastWork';
-import { buildPackages, defaultPackaging, PACKAGE_DEFS, type PackageKey, type Packaging } from '../lib/packages';
+import { buildPackages, defaultPackaging, PACKAGE_DEFS, type PackageKey, type Packaging, type PkgKey } from '../lib/packages';
+import type { Bundle } from '../lib/priceBook';
 
 export type WorkLine = { key: string; itemId: string; qty: number | null; note?: string; variant?: string } & PriceOverride; // qty null = follow the drawing
 export type Work = {
@@ -58,18 +59,37 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
   const ongoing = recurringSummary(lines.map(l => l.item), work.military ? MILITARY_PCT : 0);
 
   const set = (patch: Partial<Work>) => onChange({ ...work, ...patch });
-  const addItem = (item: BookItem) => {
+  /** The lines after adding one item, by the usual rules (null = can't add it). */
+  const withItem = (cur: WorkLine[], item: BookItem): WorkLine[] | null => {
     // Hourly work can be added more than once (each with its own hours, rate and description).
-    if ((item.unit !== 'hour' && work.lines.some(l => l.itemId === item.id)) || !allowed(item)) return;
+    const hasEncapNow = cur.some(l => isEncapsulation(byId.get(l.itemId)?.name ?? ''));
+    if ((item.unit !== 'hour' && cur.some(l => l.itemId === item.id)) || (hasEncapNow && includedWithEncapsulation(item.name))) return null;
     // One vapor barrier and one encapsulation per job; encapsulation replaces the items it includes.
-    const keep = work.lines.filter(l => {
+    const keep = cur.filter(l => {
       const n = byId.get(l.itemId)?.name ?? '';
       if (isVaporBarrier(item.name) && isVaporBarrier(n)) return false;
       if (isEncapsulation(item.name) && (isEncapsulation(n) || includedWithEncapsulation(n))) return false;
       return true;
     });
-    set({ lines: [...keep, { key: crypto.randomUUID(), itemId: item.id, qty: item.unit === 'hour' ? 1 : null }] });
+    return [...keep, { key: crypto.randomUUID(), itemId: item.id, qty: item.unit === 'hour' ? 1 : null }];
   };
+  const addItem = (item: BookItem) => { const next = withItem(work.lines, item); if (next) set({ lines: next }); };
+  // Bundle packages (Ricky's feedback, Nathan 2026-12-18): every item in one tap, shown to the customer as one package.
+  const bundleKey = (b: Bundle) => `b:${b.id}` as PkgKey;
+  const addBundle = (b: Bundle) => {
+    let cur = work.lines;
+    const pk = work.packaging ?? defaultPackaging();
+    const moves = { ...pk.moves };
+    for (const id of b.item_ids) {
+      const item = byId.get(id); if (!item) continue;
+      const have = cur.find(l => l.itemId === id && item.unit !== 'hour');
+      if (have) { moves[have.key] = bundleKey(b); continue; } // already on the proposal: move it into the bundle
+      const next = withItem(cur, item); if (!next) continue;
+      cur = next; moves[next[next.length - 1].key] = bundleKey(b);
+    }
+    set({ lines: cur, packaging: { ...pk, moves, bundles: { ...pk.bundles, [bundleKey(b)]: { name: b.name, pitch: b.pitch } } } });
+  };
+  const bundleOn = (b: Bundle) => { const k = bundleKey(b), pk = work.packaging; return !!pk?.bundles?.[k] && work.lines.some(l => pk.moves[l.key] === k); };
   const patchLine = (key: string, p: Partial<WorkLine>) => set({ lines: work.lines.map(l => (l.key === key ? { ...l, ...p } : l)) });
 
   const pending = suggestions.filter(s => s.itemNames.some(n => { const i = byName.get(n); return i && allowed(i) && !work.lines.some(l => l.itemId === i.id); }) || (!s.itemNames.length && s.note));
@@ -95,6 +115,16 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
           </section>
         );
       })()}
+
+      {(book.bundles ?? []).some(b => b.item_ids.some(id => byId.has(id))) && (
+        <section className="card suggest">
+          <h3>Packages</h3>
+          <p className="small">Add a whole package with one tap. The customer sees it as one package with one price, not item by item.</p>
+          <span className="chips">{(book.bundles ?? []).filter(b => b.item_ids.some(id => byId.has(id))).map(b => (
+            <button key={b.id} className="chip" disabled={bundleOn(b)} title={b.item_ids.map(id => byId.get(id)?.name).filter(Boolean).join(', ')}
+              onClick={() => addBundle(b)}>{bundleOn(b) ? '✓' : '+'} {b.name}</button>))}</span>
+        </section>
+      )}
 
       {pending.length > 0 && (
         <section className="card suggest">
@@ -195,7 +225,8 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                 {p.lines.map(l => (
                   <div key={l.key} className="pkg-line">
                     <span>{l.item.name}</span>
-                    <select value={p.key} onChange={e => setPk({ moves: { ...pk.moves, [l.key]: e.target.value as PackageKey } })}>
+                    <select value={p.key} onChange={e => setPk({ moves: { ...pk.moves, [l.key]: e.target.value as PkgKey } })}>
+                      {Object.entries(pk.bundles ?? {}).map(([k, b]) => <option key={k} value={k}>{b.name.replace(' Package', '')}</option>)}
                       {(Object.keys(PACKAGE_DEFS) as PackageKey[]).map(k => <option key={k} value={k}>{PACKAGE_DEFS[k].name.replace(' Package', '')}</option>)}
                     </select>
                   </div>
