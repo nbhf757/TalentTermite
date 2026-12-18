@@ -49,3 +49,13 @@ describe('crawl-only inspection skips the attic (Nathan 2026-12-14)', () => {
     expect(_ATTIC.every(k => !off[k])).toBe(true);
   });
 });
+
+describe('skip any section (Tyler 2026-12-15)', async () => {
+  const { skipSection, sectionSkipped, sectionKeys, progress } = await import('./inspection');
+  it('marks a whole section Not inspected and back', () => {
+    const on = skipSection({}, 'interior', true);
+    expect(sectionSkipped(on, 'interior')).toBe(true);
+    expect(progress(on).done).toBe(sectionKeys('interior').length);
+    expect(sectionSkipped(skipSection(on, 'interior', false), 'interior')).toBe(false);
+  });
+});

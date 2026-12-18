@@ -22,17 +22,21 @@ export const optionsFor = (p: Point): string[] | null => {
 
 /** Attic points on a crawl-space-only inspection (Nathan 2026-12-14): they count as answered and are never findings. */
 export const NOT_INSPECTED = 'Not inspected';
-export const ATTIC_KEYS = SECTIONS.find(s => s.key === 'attic')?.points.map(p => p.key) ?? [];
-export const atticSkipped = (answers: Answers) => ATTIC_KEYS.length > 0 && ATTIC_KEYS.every(k => answers[k]?.value === NOT_INSPECTED);
-/** Marks every attic point Not inspected, or clears them again (back to unanswered). */
-export function skipAttic(answers: Answers, on: boolean): Answers {
+export const sectionKeys = (key: string) => SECTIONS.find(s => s.key === key)?.points.map(p => p.key) ?? [];
+export const ATTIC_KEYS = sectionKeys('attic');
+/** Any section can be skipped when it wasn't inspected (Tyler 2026-12-15: crawl-only inspection, no interior or attic). */
+export const sectionSkipped = (answers: Answers, key: string) => { const ks = sectionKeys(key); return ks.length > 0 && ks.every(k => answers[k]?.value === NOT_INSPECTED); };
+/** Marks every point of the section Not inspected, or clears them again (back to unanswered). */
+export function skipSection(answers: Answers, key: string, on: boolean): Answers {
   const next = { ...answers };
-  for (const k of ATTIC_KEYS) {
+  for (const k of sectionKeys(key)) {
     if (on) next[k] = { value: NOT_INSPECTED };
     else if (next[k]?.value === NOT_INSPECTED) delete next[k];
   }
   return next;
 }
+export const atticSkipped = (answers: Answers) => sectionSkipped(answers, 'attic');
+export const skipAttic = (answers: Answers, on: boolean) => skipSection(answers, 'attic', on);
 
 export const isAnswered = (p: Point, a?: Answer) => {
   if (!a || a.value.trim() === '') return false;
