@@ -56,6 +56,13 @@ export const TERMS_DRAFT = [
       'explain what we found, and any additional work will be quoted separately and done only with your written approval.',
   },
   {
+    // Lindsey's feedback, Nathan approved 2026-12-18 ("Yes, with notice and cure").
+    title: 'Termination for cause',
+    text:
+      'Either party may end this agreement for cause only after giving the other written notice of the problem and ' +
+      '10 days to correct it. If the problem is corrected within that time, the agreement continues.',
+  },
+  {
     title: 'Agreement',
     text:
       'Signing below accepts this proposal and enters into a service agreement with Talent for the work and prices shown. ' +
