@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { findingLabel, fmtStart, loadToday, money, payRuleText, statusLabel, towardNextText, type Board, type Stop, type Today } from '../lib/pest';
+import { findingLabel, fmtStart, loadToday, refreshToday, money, payRuleText, statusLabel, towardNextText, type Board, type Stop, type Today } from '../lib/pest';
 import PestBoard from './PestBoard';
 import PestBonus from '../components/PestBonus';
 import PestLeadSheet from './PestLeadSheet';
@@ -28,6 +28,12 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
   const [flash, setFlash] = useState('');
   const [view, setView] = useState<null | 'see' | 'review' | 'bonus' | 'stats'>(null);
   const [rev, setRev] = useState<string | null>(null); // which finished stop has the review ask open
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = () => {
+    if (preview || refreshing) return;
+    setRefreshing(true);
+    refreshToday(pick).then(setData).catch(e => setErr((e as Error).message)).finally(() => setRefreshing(false));
+  };
   const reviewPts = 25;
   const load = useCallback(() => {
     if (preview) return;
@@ -80,7 +86,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
       <p className="small muted">Happy customer? Let them scan your code or text them the link. Every 4-5 star review that names you is +{reviewPts} pts.</p>
       <section className="card">
         <div className="row-between" style={{ marginTop: 8 }}><strong>Finished today</strong><span className="small muted">{done.length}</span></div>
-        {done.length === 0 && <p className="small muted">Finish a stop in FieldRoutes and it shows up here.</p>}
+        {done.length === 0 && <p className="small muted">Finish a stop in FieldRoutes and it shows up here within about 10 minutes.</p>}
         {done.map(s => (
           <div key={s.id} className="pest-review-row">
             <button className="pest-stop" onClick={() => setRev(rev === s.id ? null : s.id)}>
@@ -91,6 +97,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
             {rev === s.id && <ReviewAsk appointmentId={s.id} preview={reviewPreview} />}
           </div>
         ))}
+        <button className="link" disabled={refreshing} onClick={refresh}>{refreshing ? 'Checking FieldRoutes…' : 'Just finished one? Check FieldRoutes now'}</button>
       </section>
     </div>
   );

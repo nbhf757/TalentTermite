@@ -154,6 +154,14 @@ export async function loadToday(tech?: string): Promise<Today> {
   return data as Today;
 }
 
+/** Matt (Dec 17): a stop finished in FieldRoutes didn't show yet. Ask the server for a fresh pull of today's route
+ *  (throttled to once per 2 minutes for everyone), wait a moment, then reload. Falls back to a plain reload. */
+export async function refreshToday(tech?: string): Promise<Today> {
+  const { data } = await sb().rpc('pest_refresh_today').then(r => r, () => ({ data: null }));
+  if ((data as { started?: boolean } | null)?.started) await new Promise(r => setTimeout(r, 12_000));
+  return loadToday(tech);
+}
+
 /** asTech: office or the lead sees the board exactly as that tech does ("View as tech"). */
 /** The tech page shows the board in two places (game on top, More stats at the bottom); share one request. */
 const boardInFlight = new Map<string, { at: number; p: Promise<Board> }>();
