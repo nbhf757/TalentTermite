@@ -283,8 +283,11 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
     const done = walls.length === 0 || (walls.length >= 3 && !closingWall(walls));
     // An empty added section starts wherever the rep presses (John 2026-12-15), on a nearby corner or wall if close.
     const anywhere = walls.length === 0 && others.length > 0 && onBranch;
+    // Pressed right on a wall (this section's or another's): start there even if this shape isn't closed yet
+    // (Tyler 2026-12-17: "I'm only able to pull new walls off of corners").
+    const onAWall = !!wallEl || !!(e.target as Element).closest('.dd-other-hit');
     const from = anywhere ? branchPoint(p, shapes, tolFt) ?? { x: Math.round(p.x), y: Math.round(p.y) }
-      : !nearDot && done && onBranch ? branchPoint(p, shapes, tolFt) : null;
+      : !nearDot && (done || onAWall) && onBranch ? branchPoint(p, shapes, onAWall ? tolFt * 1.5 : tolFt) : null;
     setFrozen({ cx, cy, px: pxPerFt });
     setDrag({ sx: p.x, sy: p.y, wall: null, onWall: wallEl ? Number(wallEl.getAttribute('data-i')) : null, from, at: null });
   };
@@ -334,7 +337,8 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
         {others.map(x => (
           <g key={x.id} className={`fp-other ${x.extra ? 'fp-extra' : ''}`}>
             {x.pts.length > 3 && <polygon points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}
-            <polyline points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-wall" fill="none" strokeWidth={sw} />
+            <polyline points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="dd-other-hit" fill="none" stroke="transparent" strokeWidth={20 / pxPerFt} />
+            <polyline points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-wall" fill="none" strokeWidth={sw} pointerEvents="none" />
             {x.pts.length > 3 && x.label && <text x={x.pts.reduce((t, p) => t + p.x, 0) / x.pts.length} y={x.pts.reduce((t, p) => t + p.y, 0) / x.pts.length} fontSize={fs} textAnchor="middle" className="fp-name">{x.label}</text>}
           </g>
         ))}
@@ -344,7 +348,7 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
           const a = pts[i], b = pts[i + 1], dim = dims.find(d => d.i === i), at = dim && labelAt(dim, dim.text.length * fs * 0.55, fs, fs * 0.3);
           return (
             <g key={i} className="dd-wall" data-i={i}>
-              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={14 / pxPerFt} />
+              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={20 / pxPerFt} />
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={sel === i ? 'fp-wall dd-sel' : 'fp-wall'} strokeWidth={sw} />
               {dim && at && <text x={at.x} y={at.y} fontSize={fs} textAnchor="middle" dominantBaseline="central" className="fp-label" pointerEvents="none">{dim.text}</text>}
             </g>
@@ -359,7 +363,7 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
         <circle cx={o.x} cy={o.y} r={4 / pxPerFt} className="fp-start" />
         <circle cx={last.x} cy={last.y} r={6 / pxPerFt} className="dd-end" />
       </svg>
-      <p className="muted small">Drag anywhere to draw the next wall from the blue dot. Walls snap to {angle === 'any' ? 'any angle (whole degrees)' : angle === '45' ? '45°' : 'right angles'} and whole feet, and land right on a corner or wall you drag near (green ring). Once a shape is closed, drag off one of its corners or walls to start a new section there (a bump-out or porch). {walls.length === 0 && others.length > 0 ? ' This section is empty: press where it starts and drag out its first wall.' : ''} Two fingers zoom and slide the drawing; on a computer, the mouse wheel zooms and ✋ Move (or the right mouse button) slides it. Tap a wall to type its exact length.</p>
+      <p className="muted small">Drag anywhere to draw the next wall from the blue dot. Walls snap to {angle === 'any' ? 'any angle (whole degrees)' : angle === '45' ? '45°' : 'right angles'} and whole feet, and land right on a corner or wall you drag near (green ring). Press on any corner or wall and drag to start a new wall from that spot (a bump-out, porch, wall liner or the line between two halves of a duplex). {walls.length === 0 && others.length > 0 ? ' This section is empty: press where it starts and drag out its first wall.' : ''} Two fingers zoom and slide the drawing; on a computer, the mouse wheel zooms and ✋ Move (or the right mouse button) slides it. Tap a wall to type its exact length.</p>
       <div className="row">
         <div className="chips angle-chips" role="group" aria-label="Wall angles">
           <button className={angle === 'square' ? 'opt active' : 'opt'} onClick={() => setAngle('square')}>Square</button>
