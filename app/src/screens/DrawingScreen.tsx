@@ -167,6 +167,12 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
   return (
     <div className="screen">
       {doorMissing.length > 0 && <ul className="warn small">{doorMissing.map(d => <li key={d}>{d} You can't go on until this is done.</li>)}</ul>}
+      {/* Tyler 2026-12-15: a slab home has no crawl space door. One tap sets the crawl space sections to slab. */}
+      {doorMissing.some(d => d.includes('crawl space door')) && (
+        <button className="small" onClick={() => setSections(ss => ss.map(s => (s.areaType === 'crawlspace' ? { ...s, areaType: 'slab' as AreaType } : s)))}>
+          No crawl space: this home is on a slab
+        </button>
+      )}
       <h2>Foundation drawing</h2>
 
       <div className="tabs">
