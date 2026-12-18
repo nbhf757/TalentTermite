@@ -135,6 +135,13 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
     const s = { ...newSection(sections.length + 1), origin: start, walls: [wall] };
     setSections(ss => [...ss, s]); setActiveId(s.id);
   };
+  // Tyler 2026-12-15: slide the whole section (foundation walls) in Edit shape; lengths stay the same.
+  const secOrigin0 = useRef<Point | null>(null);
+  const moveSection = (dx: number, dy: number, end?: boolean) => {
+    if (end) { secOrigin0.current = null; return; }
+    if (!secOrigin0.current) secOrigin0.current = active.origin ?? { x: 0, y: 0 };
+    update({ origin: { x: secOrigin0.current.x + dx, y: secOrigin0.current.y + dy } });
+  };
   const marks = numberedMarks(sections);
   const counts = productCounts(sections);
   const sel = marks.find(m => m.id === selected) ?? null;
@@ -256,15 +263,15 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
       {mode === 'mark' && markKind === 'door' && <p className="door-hint">Tap the wall where the crawl space door is.</p>}
 
       {mode === 'shape' ? (<>
-        <p className="muted small" style={{ marginTop: 0 }}>Press and drag any corner to move it. Tap a <strong>+</strong> in the middle of a wall to add a corner there (for bump-outs), then drag it. Tap a corner to select it.</p>
+        <p className="muted small" style={{ marginTop: 0 }}>Press inside the shape and drag to move the whole section (lengths stay the same). Press and drag any corner to move it. Tap a <strong>+</strong> in the middle of a wall to add a corner there (for bump-outs), then drag it. Tap a corner to select it.</p>
         <PlanEditor sections={sections} activeId={activeId} mode="shape"
           onCorner={(i, p) => update(moveCorner(active, i, p))} onAddCorner={w => update(addCorner(active, w))}
-          selCorner={selCorner} onSelectCorner={setSelCorner} />
+          selCorner={selCorner} onSelectCorner={setSelCorner} onMoveSection={moveSection} />
         <div className="chips">
           <button disabled={selCorner == null} onClick={() => { if (selCorner != null) update(removeCorner(active, selCorner)); setSelCorner(null); }}>Remove selected corner</button>
         </div>
       </>) : mode === 'mark' ? (<>
-        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it; tap it to select it. Beams, joists, damaged lumber, drain lines and fences: press at the start and drag to the end in any direction, or tap the start, then the end. Ends land right on a pier, beam, house corner or wall when you are close. Inaccessible area, pool, deck, driveway, shed: press and drag from one corner to the opposite corner. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. To change the words, size or spot of a name on the drawing (like the garage or porch from an assessor sketch), tap the name. Two fingers zoom and slide the drawing. Notes and text show on the customer's proposal and the crew map.</p>
+        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it (press the middle of a line or box to move the whole thing, its ends to stretch it); tap it to select it, and tap Done to let go of it. Tapping right beside an icon picks it instead of adding another. Beams, joists, damaged lumber, drain lines and fences: press at the start and drag to the end in any direction, or tap the start, then the end. Ends land right on a pier, beam, house corner or wall when you are close. Inaccessible area, pool, deck, driveway, shed: press and drag from one corner to the opposite corner. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. To change the words, size or spot of a name on the drawing (like the garage or porch from an assessor sketch), tap the name. Two fingers zoom and slide the drawing. Notes and text show on the customer's proposal and the crew map.</p>
         <div className="palette">
           {GROUPS.map(g => (
             <div key={g} className="palette-group">
@@ -290,7 +297,8 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
         </div>
         <PlanEditor sections={sections} activeId={activeId} mode="mark" pending={pending} toPtRef={toPtRef}
           placing={isLineKind(markKind) ? 'line' : isAreaKind(markKind) ? 'area' : 'pin'} onBox={addBox}
-          onTap={onTap} onMove={moveMark} onResize={onResize} selected={selected} onSelect={setSelected} onLine={addLine} onNameTap={nameToText} />
+          onTap={onTap} onMove={moveMark} onResize={onResize} selected={selected} onSelect={setSelected} onLine={addLine} onNameTap={nameToText}
+          onMoveWhole={(id, pts) => patchMark(id, { pts })} />
         {(isLineKind(markKind) || isAreaKind(markKind)) && pending.length > 0 && (
           <div className="chips">
             <span className="small">{isAreaKind(markKind) ? 'Now tap the opposite corner.' : `Now tap where the ${kindInfo(markKind).label.toLowerCase()} ends.`}</span>
@@ -300,7 +308,7 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
         {sel && sel.kind === 'text' && (
           <div className="card mark-edit">
             <div className="row-between"><strong>Text on the drawing</strong>
-              <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></div>
+              <span><button onClick={() => setSelected(null)}>Done</button> <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></span></div>
             <textarea autoFocus rows={2} placeholder="Type what should show on the drawing (e.g. Sump pit here, standing water 2 in.)" value={sel.note ?? ''}
               onChange={e => patchMark(sel.id, { note: e.target.value })} />
             <div className="chips">
@@ -314,7 +322,7 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
         {sel && sel.kind !== 'text' && (
           <div className="card mark-edit">
             <div className="row-between"><strong>{sel.n ? `${sel.n}. ` : ''}{kindInfo(sel.kind).label}</strong>
-              <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></div>
+              <span><button onClick={() => setSelected(null)}>Done</button> <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></span></div>
             {kindInfo(sel.kind).sized && (
               <div className="row">
                 {!kindInfo(sel.kind).noCount && <label>How many<input inputMode="numeric" className="joist-count" value={sel.count ?? ''}

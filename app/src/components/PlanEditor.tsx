@@ -9,7 +9,9 @@ import { gridStep, kindInfo, labelAt, lineMid, numberedMarks, snapPoint, textExt
 import { corners } from '../lib/shapeEdit';
 import { isPanWheel } from './DragDraw';
 
-type Grab = { type: 'mark'; id: string; idx: number } | { type: 'corner'; idx: number } | { type: 'resize'; id: string };
+type Grab = { type: 'mark'; id: string; idx: number } | { type: 'corner'; idx: number } | { type: 'resize'; id: string }
+  // Tyler 2026-12-15: move a whole line or box (same length and size), or the whole section in Edit shape
+  | { type: 'whole'; id: string; from: Point; pts0: Point[] } | { type: 'section'; from: Point };
 
 /** Icon for a product or finding, drawn at (x, y) with radius r. Shared by the drawing and the palette. */
 export function MarkIcon({ kind, x, y, r, n, sw }: { kind: MarkKind; x: number; y: number; r: number; n?: number; sw: number }) {
@@ -122,7 +124,7 @@ export function DrawnText({ x, y, text, ft, color = '#111827', placeholder }: { 
 
 type Box = { x: number; y: number; w: number; h: number; span: number };
 
-export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onResize, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef, placing = 'pin', onBox, onLine, onNameTap }: {
+export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onResize, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef, placing = 'pin', onBox, onLine, onNameTap, onMoveWhole, onMoveSection }: {
   sections: Section[]; activeId: string; mode?: 'view' | 'mark' | 'shape'; pending?: Point[];
   /** What the armed tool draws (Nathan 2026-12-11): 'line' taps land on piers and beams instead of picking them;
    *  'area' boxes are pressed and dragged corner to corner (onBox). */
@@ -136,6 +138,10 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   onCorner?: (idx: number, p: Point) => void; onAddCorner?: (wall: number) => void;
   selCorner?: number | null; onSelectCorner?: (i: number | null) => void;
   toPtRef?: MutableRefObject<ToPt | null>;
+  /** Moves a whole mark to these points (a line or box keeps its length and size). */
+  onMoveWhole?: (id: string, pts: Point[]) => void;
+  /** Edit shape: the whole section slid by (dx, dy) ft since the press; end = the press is over. */
+  onMoveSection?: (dx: number, dy: number, end?: boolean) => void;
 }) {
   const ref = useRef<SVGSVGElement>(null);
   const [grab, setGrab] = useState<Grab | null>(null);
@@ -202,6 +208,7 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
     e.stopPropagation(); frozen.current = box; moved.current = false; downAt.current = toPt(e);
     ref.current?.setPointerCapture?.(e.pointerId);
     // A line tool pressed on a pier, beam or line draws a new line from there (its end handles still move).
+    if (g.type === 'whole' || g.type === 'section') { if (downAt.current) setGrab({ ...g, from: downAt.current }); return; }
     if (mode === 'mark' && placing === 'line' && g.type === 'mark' && g.idx === 0 && !pending.length && downAt.current) {
       const a = snapPoint(downAt.current, marks, tol, walls); setBox1({ a, b: a, line: true, fromMark: true }); return;
     }
@@ -250,7 +257,10 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
     if (!grab) return;
     const p = toPt(e); if (!p) return;
     moved.current = true;
-    if (grab.type === 'mark') onMove?.(grab.id, grab.idx, p); else if (grab.type === 'resize') onResize?.(grab.id, p); else onCorner?.(grab.idx, p);
+    const r1 = (n: number) => Math.round(n * 10) / 10;
+    if (grab.type === 'whole') { const dx = p.x - grab.from.x, dy = p.y - grab.from.y; onMoveWhole?.(grab.id, grab.pts0.map(q => ({ x: r1(q.x + dx), y: r1(q.y + dy) }))); }
+    else if (grab.type === 'section') onMoveSection?.(r1(p.x - grab.from.x), r1(p.y - grab.from.y));
+    else if (grab.type === 'mark') onMove?.(grab.id, grab.idx, p); else if (grab.type === 'resize') onResize?.(grab.id, p); else onCorner?.(grab.idx, p);
   };
   const end = (e: PointerEvent<SVGSVGElement>) => {
     if (sliding.current) { sliding.current = null; justDragged.current = true; return; }
@@ -274,14 +284,22 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
       // Drawing a line: a tap on a pier, beam or line end puts the point there (Nathan 2026-12-11) instead of picking the mark.
       if (grab.type === 'mark' && placing === 'line' && downAt.current) onTap?.(snapPoint(downAt.current, marks, tol, walls));
       // Otherwise a tap on a mark or corner selects it
-      else if (grab.type === 'mark') onSelect?.(selected === grab.id ? null : grab.id); else if (grab.type === 'corner') onSelectCorner?.(selCorner === grab.idx ? null : grab.idx);
+      else if (grab.type === 'mark' || grab.type === 'whole') onSelect?.(selected === grab.id ? null : grab.id); else if (grab.type === 'corner') onSelectCorner?.(selCorner === grab.idx ? null : grab.idx);
     }
+    if (grab.type === 'section') onMoveSection?.(0, 0, true);
     justDragged.current = true; setGrab(null);
   };
   const click = (e: MouseEvent<SVGSVGElement>) => {
     if (justDragged.current) { justDragged.current = false; return; }
     if (mode !== 'mark') return;
-    const p = toPt(e); if (p) onTap?.(placing === 'line' ? snapPoint(p, marks, tol, walls) : p);
+    const p = toPt(e); if (!p) return;
+    // Tyler 2026-12-15: a tap just beside a vent cover (or any icon) picks that one instead of adding another
+    if (placing === 'pin') {
+      const near = marks.filter(m => m.pts.length === 1 && m.kind !== 'text').map(m => ({ m, d: Math.hypot(m.pts[0].x - p.x, m.pts[0].y - p.y) }))
+        .filter(x => x.d <= Math.max(r * 1.6, 22 * ftPerPx())).sort((a, b) => a.d - b.d)[0]; // about a fingertip
+      if (near) { onSelect?.(selected === near.m.id ? null : near.m.id); return; }
+    }
+    onTap?.(placing === 'line' ? snapPoint(p, marks, tol, walls) : p);
   };
 
   const activeCorners = mode === 'shape' ? corners(active) : [];
@@ -300,7 +318,8 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
         const isActive = s.id === activeId, extra = s.areaType === 'porch' || (!s.includeInTotals && s.areaType !== 'attic');
         return (
           <g key={s.id} className={`${extra ? 'fp-extra' : ''} ${isActive ? '' : 'fp-other'}`}>
-            {s.walls.length > 2 && <polygon points={pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}
+            {s.walls.length > 2 && <polygon points={pts.map(p => `${p.x},${p.y}`).join(' ')} className={`fp-fill${isActive && mode === 'shape' && onMoveSection ? ' mark-handle' : ''}`}
+              onPointerDown={isActive && mode === 'shape' && onMoveSection ? start({ type: 'section', from: { x: 0, y: 0 } }) : undefined} />}
             {s.walls.map((_w, i) => {
               const a = pts[i], b = pts[i + 1];
               return (
@@ -330,7 +349,8 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
         return (
           <g key={m.id} className={selected === m.id ? 'mark-selected' : undefined}>
             <rect x={x} y={y} width={w} height={h} fill={k.fill ?? 'url(#hatch)'} fillOpacity={k.fill ? 0.75 : 1} stroke={k.color} strokeWidth={sw}
-              strokeDasharray={k.fill ? undefined : `${sw * 3} ${sw * 2}`} />
+              strokeDasharray={k.fill ? undefined : `${sw * 3} ${sw * 2}`}
+              onPointerDown={mode === 'mark' ? start({ type: 'whole', id: m.id, from: { x: 0, y: 0 }, pts0: m.pts }) : undefined} />
             <text x={x + w / 2} y={y + h / 2} fontSize={fs * 0.8} textAnchor="middle" dominantBaseline="central" fill="#374151" pointerEvents="none">{k.fill ? k.label.replace(/ \/.*$/, '') : `Inaccessible ${Math.round(w * h)} sf`}</text>
             {mode === 'mark' && m.pts.map((q, i) => <circle key={i} cx={q.x} cy={q.y} r={r * 0.6} fill="#fff" stroke="#6b7280" strokeWidth={sw} className="mark-handle" onPointerDown={start({ type: 'mark', id: m.id, idx: i })} />)}
           </g>
@@ -358,7 +378,7 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
           <g key={m.id} className={selected === m.id ? 'mark-selected' : undefined}>
             {m.pts.length > 1 && <polyline points={m.pts.map(q => `${q.x},${q.y}`).join(' ')} fill="none" stroke={k.color}
               strokeWidth={sw * (isBeam ? 3 : m.kind === 'damaged_lumber' ? 2.4 : 1.6)} strokeDasharray={isBeam ? undefined : `${sw * 4} ${sw * 2}`} strokeLinecap="round"
-              onPointerDown={mode === 'mark' ? start({ type: 'mark', id: m.id, idx: 0 }) : undefined} />}
+              onPointerDown={mode === 'mark' ? start(placing === 'line' && selected !== m.id ? { type: 'mark', id: m.id, idx: 0 } : { type: 'whole', id: m.id, from: { x: 0, y: 0 }, pts0: m.pts }) : undefined} />}
             {mode === 'mark' && m.pts.slice(1).map((q, i) => (
               <circle key={i} cx={q.x} cy={q.y} r={r * 0.55} fill="#fff" stroke={k.color} strokeWidth={sw} className="mark-handle" onPointerDown={start({ type: 'mark', id: m.id, idx: i + 1 })} />
             ))}
