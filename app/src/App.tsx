@@ -96,6 +96,7 @@ export default function App() {
   const [serviceFirst, setServiceFirst] = useState(true); // service_managers.start_here (Ian yes, Lindsey no)
   const [serviceManager, setServiceManager] = useState(false); // Service tab (public.service_managers, e.g. Ian)
   const [homeUser, setHomeUser] = useState(false); // Nathan's home screen (public.home_users)
+  const [agentRep, setAgentRep] = useState(false); // rep who also has an agent list (public.agent_reps, e.g. Jared)
   const [pestLead, setPestLead] = useState(false); // pest lead (Mike Lemley) sees every tech (public.pest_techs.is_lead)
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
   const [view, setViewRaw] = useState<View | null>(null);
@@ -114,7 +115,8 @@ export default function App() {
       supabase.rpc('is_service_manager'),
       supabase.rpc('service_access'),
       supabase.rpc('is_home_user'),
-    ]).then(([{ data }, own, lead, pe, pt, sm, sa, hu]) => {
+      supabase.rpc('my_agent_rep'),
+    ]).then(([{ data }, own, lead, pe, pt, sm, sa, hu, ar]) => {
       setPestLead(!!pt?.lead);
       const r = data?.role ?? '';
       const o = own.data === true;
@@ -123,8 +125,9 @@ export default function App() {
       const svcFirst = (sa.data as { start_here?: boolean } | null)?.start_here !== false;
       setServiceManager(svc); setServiceFirst(svcFirst);
       const home = hu.data === true; setHomeUser(home);
+      const agentR = typeof ar.data === 'string' && ar.data !== ''; setAgentRep(agentR);
       setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o); setCrewLead(lead); setPriceEditor(p);
-      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc, serviceFirst: svcFirst, home }));
+      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc, serviceFirst: svcFirst, home, agentRep: agentR }));
     });
   }, [session]);
   // Search: Ctrl+K or Cmd+K, or / when not typing in a box.
@@ -376,12 +379,12 @@ export default function App() {
 
   // Which screen the rep is on and which proposal, sent with each feedback note.
   const v: View = view ?? 'proposal';
-  const fbScreen = v === 'home' ? 'Home' : v === 'crew' ? 'Crews' : v === 'pest' ? 'Pest techs' : v === 'service' ? 'Service' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
+  const fbScreen = v === 'home' ? 'Home' : v === 'agents' ? 'My agents' : v === 'crew' ? 'Crews' : v === 'pest' ? 'Pest techs' : v === 'service' ? 'Service' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
     : v === 'schedule' ? 'Schedule' : v === 'owners' ? 'Owners' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager, serviceFirst, home: homeUser });
+  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager, serviceFirst, home: homeUser, agentRep });
   const tabs = barTabs(allTabs);
   const phone = splitForPhone(tabs);
   const canPrices = allTabs.some(t => t.view === 'prices');
@@ -425,6 +428,7 @@ export default function App() {
       )}
       {v === 'home' && homeUser ? <main><OwnerHome /></main>
       : v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
+      : v === 'agents' && agentRep ? <main><AgentHome /></main>
       : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
       : v === 'crew' ? <main>{['admin', 'manager', 'office'].includes(role) ? <CrewGameScreen canPickCrew /> : <CrewLeadHome />}</main>

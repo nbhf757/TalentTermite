@@ -4,6 +4,8 @@ import { barTabs, splitForPhone, startView, tabsFor } from './nav';
 describe('nav', () => {
   it('gives reps Schedule, Proposal and Open only', () => {
     expect(tabsFor('rep').map(t => t.view)).toEqual(['schedule', 'proposal', 'open']);
+    expect(tabsFor('rep', { agentRep: true }).map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'agents']);
+    expect(tabsFor('office', { agentRep: true }).some(t => t.view === 'agents')).toBe(false);
   });
   it('gives admins every tab, Prices last', () => {
     expect(tabsFor('admin').map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'service', 'sales', 'pest', 'wdis', 'margin', 'prices']);
