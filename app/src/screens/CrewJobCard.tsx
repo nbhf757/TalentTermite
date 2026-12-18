@@ -5,6 +5,7 @@ import { expectedHours, type TimeData } from '../lib/crewTime';
 import { clockLine, navLink } from '../lib/crewToday';
 import { fmtClock, photoState, type JobPhotos } from '../lib/crewPhotos';
 import { useState } from 'react';
+import CrewLeadSheet from './CrewLeadSheet';
 
 const fmtTime = (t?: string) => {
   if (!t) return '';
@@ -22,6 +23,8 @@ export default function CrewJobCard({ n, v, d, t, onSave, onMore, photos, review
 }) {
   const [ask, setAsk] = useState(false); // "take your after photos first?" before an app Done
   const [mine, setMine] = useState<string[] | null>(null); // shared job: items this crew did (unsaved edits)
+  const [lead, setLead] = useState(false); // "Customer wants more work" sheet (crew upsell leads, Dec 18 2026)
+  const [leadMsg, setLeadMsg] = useState('');
   const fr = v.status === 1;
   const res = v.check?.result ?? (fr ? 'done' : undefined);
   const done = res === 'done';
@@ -38,6 +41,8 @@ export default function CrewJobCard({ n, v, d, t, onSave, onMore, photos, review
   const lines = (v.lines ?? []).filter(l => l !== v.type || (v.lines ?? []).length > 1);
   const ps = photoState(photos, done);
   const cam = photos && !('none' in photos) ? photos : null;
+  if (lead) return <CrewLeadSheet appointmentId={v.id} customer={v.customer} address={v.address} onClose={() => setLead(false)}
+    onSent={m => { setLead(false); setLeadMsg(m); }} />;
   return (
     <section className={`card ct-job${done ? ' done' : res === 'partial' ? ' part' : res === 'blocked' ? ' blocked' : ''}`}>
       <div className="ct-job-top">
@@ -79,6 +84,9 @@ export default function CrewJobCard({ n, v, d, t, onSave, onMore, photos, review
         </button>
         {<button className="link small" onClick={onMore}>{res === 'partial' ? '½ Part done (change)' : res === 'blocked' ? "Couldn't (change)" : 'Not all done?'}</button>}
       </div>
+      {v.day <= d.today && (leadMsg
+        ? <div className="small ct-lead-sent">💡 {leadMsg}</div>
+        : <button className="link small ct-lead" onClick={() => setLead(true)}>💡 Customer wants more work? Send a lead</button>)}
       {!v.reservice && v.day === d.today && <ReviewAsk appointmentId={v.id} preview={reviewPreview} />}
     </section>
   );

@@ -11,6 +11,8 @@ import CrewMaterials from '../components/CrewMaterials';
 import { loadLogged, type LoggedMap, type VisitMaterials } from '../lib/crewMaterials';
 import CrewBonus from '../components/CrewBonus';
 import { loadBonus, sharedByVisit, type BonusData } from '../lib/crewBonus';
+import { crewItemLabel, crewLeadLine, loadCrewLeads, type CrewLeads } from '../lib/crewLeads';
+import { payRuleText, statusLabel } from '../lib/pest';
 
 const fmtTime = (t?: string) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`; };
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -39,6 +41,9 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
   const [bonus, setBonus] = useState<BonusData | null>(previewBonus ?? null);
   const [bonusOpen, setBonusOpen] = useState(false);
   useEffect(() => { if (!previewBonus) loadBonus(crew).then(setBonus).catch(() => setBonus(null)); }, [crew, previewBonus]);
+  // The lead's own upsell leads and referral pay (Dec 18 2026); only the signed-in crew lead gets any.
+  const [leads, setLeads] = useState<CrewLeads | null>(null);
+  useEffect(() => { if (!preview && !crew) loadCrewLeads().then(setLeads).catch(() => setLeads(null)); }, [crew, preview]);
   const load = useCallback(() => {
     if (preview) return;
     loadGame(crew).then(d => { setData(d); withReviews(d).then(x => setData(cur => (cur && cur.today === x.today && cur.crew === x.crew ? { ...cur, reviews: x.reviews, review_points: x.review_points } : cur))); loadTime(d.crew).then(t => { setTime(t); setData(cur => (cur ? { ...cur, offjob: offJobFromTime(t) } : cur)); }).catch(() => setTime(null)); loadPhotos(crew).then(setPhotos).catch(() => setPhotos(null));
@@ -202,6 +207,8 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
 
       {time && pc && <PaceCard t={time} p={pc} today={data.today} pts={ptsByDay} />}
 
+      {leads && <CrewLeadsCard d={leads} month={data.today.slice(0, 7)} />}
+
       {bonus && <button className="sb-bonus-btn" onClick={() => { setBonusOpen(true); window.scrollTo(0, 0); }}>💵 My bonus <span className="muted">›</span></button>}
 
       <div className="sb-stats two">
@@ -249,6 +256,21 @@ export default function CrewScoreboard({ onFull, crew, preview, previewTime, pre
 
       <button className="ct-full" onClick={onFull}>📊 Full scoreboard</button>
     </div>
+  );
+}
+
+/** The lead's upsell leads: count, pay toward the next $50, and the last few with where they stand. */
+function CrewLeadsCard({ d, month }: { d: CrewLeads; month: string }) {
+  return (
+    <section className="card">
+      <h3 className="game-h">💡 Your leads</h3>
+      <div className="small">{crewLeadLine(d, month)}</div>
+      <div className="small muted">{payRuleText(d.pay)}. Tap "Customer wants more work?" on a job to send one.</div>
+      {d.recent.length > 0 && <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+        {d.recent.slice(0, 4).map(r => <li key={r.id}>{r.customer ?? 'Customer'}: {r.findings.map(crewItemLabel).join(', ')} · <b>{statusLabel(r.status)}</b>
+          {r.counts === false && r.not_counted ? <span className="muted"> (doesn't count: {r.not_counted})</span> : null}</li>)}
+      </ul>}
+    </section>
   );
 }
 

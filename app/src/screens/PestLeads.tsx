@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { crewItemLabel } from '../lib/crewLeads';
 import { STATUS, findingLabel, leadClosed, leadFunnel, leadOpen, loadLeads, photoUrls, setLeadCounts, setLeadStatus, statusLabel, type Lead, type LeadStatus } from '../lib/pest';
 
 const $ = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
@@ -64,10 +65,10 @@ function LeadCard({ l, onChange, preview }: { l: Lead; onChange: (l: Lead) => vo
         <span className={`pest-status ${leadClosed(l) ? 'no_sale' : l.status}`}>{leadClosed(l) ? 'Closed' : statusLabel(l.status)}</span>
       </div>
       <div className="small" style={{ margin: '6px 0' }}>
-        <strong>{l.tech_name ?? 'Tech'}</strong> · {when(l.created_at)}{l.fr_customer_id ? ` · FR #${l.fr_customer_id}` : ''}
+        <strong>{l.tech_name ?? 'Tech'}</strong>{l.source === 'crew' ? ` (${l.crew ?? 'crew'} crew lead)` : ''} · {when(l.created_at)}{l.fr_customer_id ? ` · FR #${l.fr_customer_id}` : ''}
         {l.alert && !l.alert.ok && <span className="warn-text"> · email didn't go out</span>}
       </div>
-      <ul className="small" style={{ margin: '4px 0', paddingLeft: 18 }}>{l.findings.map(k => <li key={k}>{findingLabel(k)}</li>)}</ul>
+      <ul className="small" style={{ margin: '4px 0', paddingLeft: 18 }}>{l.findings.map(k => <li key={k}>{k.startsWith('u_') ? crewItemLabel(k) : findingLabel(k)}</li>)}</ul>
       {l.note && <p className="small" style={{ margin: '4px 0' }}>“{l.note}”</p>}
       {l.homeowner && <p className="small" style={{ margin: '4px 0' }}>Homeowner: {l.homeowner === 'told' ? 'tech told them' : 'not home'}</p>}
       <p className="small" style={{ margin: '4px 0' }}>

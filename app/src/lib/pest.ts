@@ -95,6 +95,8 @@ export type Lead = {
   auto_booked?: string | null; auto_sold?: string | null; status_by?: string | null;
   /** Counts toward the $50 sets? Not when we were already going out, no photo, or the office marked it */
   counts?: boolean | null; not_counted?: string | null; homeowner?: 'told' | 'not_home' | null;
+  /** 'crew': a crew lead's upsell lead from a job (Dec 18 2026); crew = which crew */
+  source?: 'pest' | 'crew'; crew?: string | null;
 };
 export const STATUS: { key: LeadStatus; label: string }[] = [
   { key: 'new', label: 'New' }, { key: 'booked', label: 'Inspection booked' }, { key: 'sold', label: 'Sold' }, { key: 'no_sale', label: 'No sale' },
