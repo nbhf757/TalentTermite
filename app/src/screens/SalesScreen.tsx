@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   NOT_CONNECTED, PERIODS, isOpen, loadAllTimeSold, loadScorecard, periodRange, scoreReps, teamRow,
   type PeriodKey, type RepScore,
@@ -128,7 +128,7 @@ function Scorecard() {
           })}
         </table>
       </div>
-      {open && <RepDetail r={rows.find(r => r.rep.employee_id === open)!} data={data} today={today} />}
+      {open && rows.some(r => r.rep.employee_id === open) && <RepDetail r={rows.find(r => r.rep.employee_id === open)!} data={data} today={today} onClose={() => setOpen(null)} />}
       <p className="small muted">Won and close rate follow the customer, whoever entered the sale; Sold follows FieldRoutes' Sold by. Most sales sign within a week of the inspection, so the current month's close rate still rises. Nothing here changes FieldRoutes.</p>
       <p className="small muted"><strong>Not full data:</strong> WDIs count by whose route the visit sat on in FieldRoutes; January to July most WDIs sat on William Silva's and Andrew Ames' routes, so the WDI team's counts are low for those months. Calls, texts and talk time aren't connected.</p>
     </>
@@ -138,7 +138,7 @@ function Scorecard() {
 function Row({ r, onClick, active, total }: { r: RepScore; onClick?: () => void; active?: boolean; total?: boolean }) {
   return (
     <tr className={`${total ? 'total-row' : ''}${active ? ' active' : ''}`} onClick={onClick} style={onClick ? { cursor: 'pointer' } : undefined}>
-      <td>{r.rep.name}</td><td>{r.quotedCount}</td><td>{$(r.quotedValue)}</td><td>{$(r.openValue)}</td><td>{r.inspections}{r.foundation > 0 && <span className="muted small"> ({r.foundation} fdn)</span>}</td><td>{r.sitDowns}</td><td>{r.wdis}</td>
+      <td>{r.rep.name}{onClick && <span className="muted small"> {active ? '▾' : '▸'}</span>}</td><td>{r.quotedCount}</td><td>{$(r.quotedValue)}</td><td>{$(r.openValue)}</td><td>{r.inspections}{r.foundation > 0 && <span className="muted small"> ({r.foundation} fdn)</span>}</td><td>{r.sitDowns}</td><td>{r.wdis}</td>
       <td>{r.won}</td><td>{pct(r.closeRate)}</td><td>{days(r.medianDays)}</td>
       <td>{r.soldCount}</td><td>{$(r.soldValue)}</td><td>{$(r.avgSale)}</td>
       <td className={r.cancelledCount ? 'warn-text' : ''}>{r.cancelledCount ? `${r.cancelledCount} (${$(r.cancelledValue)})` : '0'}</td><td>{r.upcoming}</td>
@@ -146,13 +146,16 @@ function Row({ r, onClick, active, total }: { r: RepScore; onClick?: () => void;
   );
 }
 
-function RepDetail({ r, data, today }: { r: RepScore; data: Awaited<ReturnType<typeof loadScorecard>>; today: string }) {
+function RepDetail({ r, data, today, onClose }: { r: RepScore; data: Awaited<ReturnType<typeof loadScorecard>>; today: string; onClose: () => void }) {
   const id = r.rep.employee_id;
+  // John (Dec 15): "nothing happens when I tap a rep" - the list opened below the long table, off screen. Scroll to it.
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => { ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [id]);
   const notWon = data.ins.filter(i => i.employee_id === id && !i.won_sub);
   const sold = data.sold.filter(s => s.employee_id === id);
   return (
-    <section className="card">
-      <strong>{r.rep.name}</strong>
+    <section className="card" ref={ref}>
+      <div className="row-between"><strong>{r.rep.name}</strong><button className="small" onClick={onClose}>Close</button></div>
       <div className="two-col">
         <div>
           <div className="small"><strong>Sold ({sold.length})</strong></div>
