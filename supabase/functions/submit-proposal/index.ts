@@ -771,6 +771,15 @@ const appUrl = () => (Deno.env.get('APP_URL') || 'https://talenttermite.netlify.
 const tokenHash = (t: string) => sha256(new TextEncoder().encode(t));
 const SIGN_DAYS = 30;
 
+/** Subject of the "review and sign" email: personal and plain, no internal proposal number (Nathan 2026-12-18).
+ *  e.g. "Nathan, your proposal from John at Talent Foundation Solutions". */
+function signSubject(firstName: string, repName: string, brand: string) {
+  const first = (firstName || '').trim();
+  const rep = (repName || '').trim().split(/\s+/)[0] || '';
+  const from = rep && rep.toLowerCase() !== 'talent' ? `from ${rep} at ${brand}` : `from ${brand}`;
+  return first ? `${first}, your proposal ${from}` : `Your proposal ${from}`;
+}
+
 async function emailToSign(db: Db, id: string, number: number, to: string | null, firstName: string, doc: Doc, pdf: Uint8Array, repName: string) {
   if (!to) return { emailed: false, note: 'No customer email on file, so the proposal was not emailed.' };
   const raw = crypto.getRandomValues(new Uint8Array(32));
@@ -779,7 +788,7 @@ async function emailToSign(db: Db, id: string, number: number, to: string | null
   await db.from('proposals').update({ sign_token_hash: await tokenHash(token), sign_expires_at: expires.toISOString(), sign_email_to: to }).eq('id', id).throwOnError();
   const link = `${appUrl()}/?sign=${token}`;
   const e = await sendEmail({
-    to: [to], fromName: doc.brand, subject: `Your ${doc.brand} proposal (#${number})`,
+    to: [to], fromName: doc.brand, subject: signSubject(firstName, repName, doc.brand),
     html: `<p>Hi ${esc(firstName || 'there')},</p><p>Thank you for meeting with ${esc(repName)}. Your proposal is attached so you can look it over.</p>` +
       `<p>When you are ready, you can review and sign it online:</p>` +
       `<p><a href="${esc(link)}" style="display:inline-block;padding:12px 18px;background:#3d7a1f;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Review and sign</a></p>` +
