@@ -69,7 +69,7 @@ export default function PestHome({ canPick = false, startTech, preview, previewB
         {data.stops.length === 0 && <p className="small muted">No jobs on your route today.</p>}
         {data.stops.map(s => (
           <button key={s.id} className="pest-stop" onClick={() => setSheet({ stop: s })}>
-            <span className={`pest-dot${s.status === 1 ? ' done' : ''}`}>{s.status === 1 ? '✓' : fmtStart(s.start)}</span>
+            <span className={`pest-dot${s.status === 1 ? ' done' : ''}`}>{s.status === 1 ? '✓' : s.anytime ? 'Any' : fmtStart(s.start)}</span>
             <span className="pest-stop-main"><strong>{short(s)}</strong><span className="small muted">{s.address} · {s.type}</span></span>
             <span className="pest-stop-go">{s.leads ? 'Sent ✓' : 'Saw something ›'}</span>
           </button>

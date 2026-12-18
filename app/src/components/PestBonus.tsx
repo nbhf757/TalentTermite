@@ -23,11 +23,13 @@ export default function PestBonus({ asTech, preview }: { asTech?: string; previe
   const last = b.rows.filter(r => !r.current && r.on_bonus);
   if (!cur.length) return null;
 
+  const speed = b.rows.filter(r => r.current && r.speed_only);
   if (b.all) return (
     <section className="card">
       <h3 className="game-h">Weekly bonus, all techs</h3>
-      <p className="game-sub">Week of {fmtWeek(b.week)} so far. Only you and the owners see this list.</p>
+      <p className="game-sub">Week of {fmtWeek(b.week)} so far. Only Mike, the office managers and the owners see this list.</p>
       {cur.map(r => <TechLine key={r.tech} r={r} rules={b.rules} last={last.find(x => x.tech === r.tech)} />)}
+      {speed.map(r => <TechLine key={r.tech} r={r} rules={b.rules} />)}
       <Footnote rules={b.rules} />
     </section>
   );
@@ -90,10 +92,11 @@ function TechLine({ r, rules, last }: { r: BonusRow; rules: BonusRules; last?: B
     <div className="bonus-line">
       <div className="row-between">
         <strong>{r.tech}</strong>
-        <span><b>{m(r.bonus)}</b> <span className="small muted">bonus</span></span>
+        {r.speed_only ? <span className="small muted">speed only, not on this bonus</span>
+          : <span><b>{m(r.bonus)}</b> <span className="small muted">bonus</span></span>}
       </div>
       <div className="small muted">{m(r.production)} on {r.hours} h{r.hours_src === 'estimate' ? ' (est.)' : ''} · <b style={{ color: z.color }}>{r.per_hour != null ? `$${r.per_hour}/hr` : '–'} {z.label.toLowerCase()}</b>
-        {last ? ` · last week ${m(last.bonus)}` : ''}</div>
+        {last && !r.speed_only ? ` · last week ${m(last.bonus)}` : ''}</div>
       <Level perHour={r.per_hour} rules={rules} />
     </div>
   );

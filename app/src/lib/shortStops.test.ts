@@ -15,9 +15,12 @@ describe('short-stop digest email', () => {
     expect(m.html.indexOf('Corey Mallard')).toBeLessThan(m.html.indexOf('Cody Weagly'));
     expect(m.html).toContain('Sent by Claude for Nathan');
   });
-  it('reads GPS against the limit', () => {
-    expect(gpsNote(null, 15)).toBe('no GPS match');
-    expect(gpsNote(22, 15)).toContain('logging issue');
-    expect(gpsNote(6, 15)).toContain('short on GPS too');
+  it('reads GPS against the limit and says why there is no GPS', () => {
+    expect(gpsNote({ gps_min: null }, 15)).toBe('no GPS match');
+    expect(gpsNote({ gps_min: 22, gps_status: 'match' }, 15)).toContain('logging issue');
+    expect(gpsNote({ gps_min: '6', gps_status: 'match' }, 15)).toContain('short on GPS too');
+    expect(gpsNote({ gps_min: null, gps_status: 'not_parked' }, 15)).toContain('not parked here');
+    expect(gpsNote({ gps_min: null, gps_status: 'no_data' }, 15)).toContain("can't check");
+    expect(gpsNote({ gps_min: null, gps_status: 'no_truck', other_truck: 'F-350', other_min: 20 }, 15)).toContain('F-350 was parked there 20 min');
   });
 });

@@ -37,7 +37,9 @@ export const findingsFor = (spot: Spot) => FINDINGS.filter(f => f.spot === spot)
 export const findingLabel = (key: string) => FINDINGS.find(f => f.key === key)?.label ?? (key === 'other' ? 'Other' : key);
 
 export type Stop = { id: string; customer_id?: string; customer?: string; address?: string; type?: string; status: number;
-  start?: string; done_at?: string; prompt?: boolean; leads?: number };
+  start?: string; done_at?: string; prompt?: boolean; leads?: number;
+  /** FieldRoutes "anytime" window: start is a placeholder 8:00 */
+  anytime?: boolean };
 export type LeadStatus = 'new' | 'booked' | 'sold' | 'no_sale';
 export type RecentLead = { id: string; at: string; customer?: string; findings: string[]; status: LeadStatus;
   counts?: boolean; not_counted?: string; earned?: number; sales_credit?: number };

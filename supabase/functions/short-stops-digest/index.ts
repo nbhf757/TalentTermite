@@ -1,6 +1,6 @@
 // Short-stop digest (Nathan 2026-12-15): one email each weekday at 6 PM ET listing every FieldRoutes stop completed in
 // under 15 minutes that day (any service, any crew, pest tech or rep), grouped by person, with GPS minutes when the
-// truck has a match. Recipients and the minute limit: sched_settings 'short_stops'. Nothing is sent on a day with none.
+// truck has a match (short_stops_gps: own-truck check + reason when none; GPS pulled for all trucks at 5:40 PM). Recipients and the minute limit: sched_settings 'short_stops'. Nothing is sent on a day with none.
 // Called only by pg_cron (short_stops_fire) with header x-sync-key = app_secrets.gps_sync; deployed with verify_jwt = false.
 // Body { day?: 'YYYY-MM-DD', dry?: true } (dry returns the email without sending). Read-only toward FieldRoutes.
 // Secrets: MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET, MAIL_FROM (same Microsoft Graph sender as proposals).
@@ -30,7 +30,7 @@ Deno.serve(async req => {
     const { data: s } = await db.from('sched_settings').select('value').eq('key', 'short_stops').maybeSingle();
     const to = ((s?.value?.to ?? []) as string[]).filter(Boolean);
     const limit = Number(s?.value?.minutes ?? 15);
-    const { data: stops, error } = await db.rpc('short_stops', { p_day: day });
+    const { data: stops, error } = await db.rpc('short_stops_gps', { p_day: day });
     if (error) throw new Error(error.message);
     const list = (stops ?? []) as ShortStop[];
     const mail = digestEmail(day, limit, list);
