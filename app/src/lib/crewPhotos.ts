@@ -6,18 +6,20 @@ import { supabase } from './supabase';
 export type JobPhotos = { photos: number; first: string | null; last: string | null; url: string | null; camera: string | null } | { none: true };
 export type PhotoData = { day: string; jobs: Record<string, JobPhotos> };
 
-/** Minutes between the first and last photo for them to count as a "before" and an "after". */
+/** Minutes between the first and last photo for them to count as a "before" and an "after". Once the job is finished,
+ *  10 minutes is enough: a short job (a 30-minute dehumidifier check) can't have photos 30 minutes apart (William, Dec 18). */
 export const AFTER_GAP_MIN = 30;
+export const AFTER_GAP_DONE_MIN = 10;
 
 export type PhotoState = { before: boolean; after: boolean; noJob: boolean; text: string };
 
-/** Before = any photo at the job today; after = another photo 30+ minutes after the first. */
+/** Before = any photo at the job today; after = another photo 30+ minutes after the first (10+ once the job is done). */
 export function photoState(p: JobPhotos | undefined, finished: boolean): PhotoState | null {
   if (!p) return null;
   if ('none' in p) return { before: false, after: false, noJob: true, text: 'No CompanyCam job at this address yet. Open CompanyCam and start one.' };
   const before = p.photos > 0;
   const gap = p.first && p.last ? (new Date(p.last).getTime() - new Date(p.first).getTime()) / 60000 : 0;
-  const after = p.photos >= 2 && gap >= AFTER_GAP_MIN;
+  const after = p.photos >= 2 && gap >= (finished ? AFTER_GAP_DONE_MIN : AFTER_GAP_MIN);
   const text = after ? 'Before and after photos are in CompanyCam.'
     : before ? (finished ? 'Still need after photos.' : 'Before photos in. Take after photos when you finish.')
     : finished ? 'No photos in CompanyCam today. Take before and after photos.' : 'Take before photos when you get there.';
