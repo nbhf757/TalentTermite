@@ -6,7 +6,9 @@ import { supabase } from './supabase';
 
 export type BonusRules = { pct: number; rate: number; ot_after: number; ot_mult: number; target: number; low: number; high: number; rush: number };
 export type BonusRow = { tech: string; week: string; current: boolean; production: number; hours: number; hours_src: 'payroll' | 'estimate';
-  days: number; per_hour: number | null; wages: number; cap: number; bonus: number; short: number; goal_hours: number; on_bonus: boolean };
+  days: number; per_hour: number | null; wages: number; cap: number; bonus: number; short: number; goal_hours: number; on_bonus: boolean;
+  /** Shown for the $/hr gauge only, no bonus (Mike Lemley, Nathan 2026-12-17) */
+  speed_only?: boolean };
 export type Bonus = { week: string; today: string; all: boolean; rules: BonusRules; rows: BonusRow[] };
 
 export async function loadBonus(asTech?: string): Promise<Bonus> {
