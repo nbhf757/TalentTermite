@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { STATUS, findingLabel, leadFunnel, loadLeads, photoUrls, setLeadCounts, setLeadStatus, statusLabel, type Lead, type LeadStatus } from '../lib/pest';
+import { STATUS, findingLabel, leadClosed, leadFunnel, leadOpen, loadLeads, photoUrls, setLeadCounts, setLeadStatus, statusLabel, type Lead, type LeadStatus } from '../lib/pest';
 
 const $ = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -15,7 +15,7 @@ export default function PestLeads({ preview }: { preview?: Lead[] }) {
   if (err) return <div className="screen"><p className="warn-text">{err}</p></div>;
   if (!leads) return <div className="screen"><p className="muted">Loading tech leads…</p></div>;
   const f = leadFunnel(leads);
-  const list = show === 'open' ? leads.filter(l => l.status === 'new' || l.status === 'booked') : leads;
+  const list = show === 'open' ? leads.filter(leadOpen) : leads;
   const update = (l: Lead) => setLeads(leads.map(x => (x.id === l.id ? l : x)));
   return (
     <div className="screen">
@@ -61,7 +61,7 @@ function LeadCard({ l, onChange, preview }: { l: Lead; onChange: (l: Lead) => vo
     <section className={`card pest-lead ${l.status}`}>
       <div className="row-between" style={{ marginTop: 8 }}>
         <div><strong>{l.customer_name ?? 'Customer'}</strong><div className="small muted">{l.address}</div></div>
-        <span className={`pest-status ${l.status}`}>{statusLabel(l.status)}</span>
+        <span className={`pest-status ${leadClosed(l) ? 'no_sale' : l.status}`}>{leadClosed(l) ? 'Closed' : statusLabel(l.status)}</span>
       </div>
       <div className="small" style={{ margin: '6px 0' }}>
         <strong>{l.tech_name ?? 'Tech'}</strong> · {when(l.created_at)}{l.fr_customer_id ? ` · FR #${l.fr_customer_id}` : ''}
@@ -72,8 +72,8 @@ function LeadCard({ l, onChange, preview }: { l: Lead; onChange: (l: Lead) => vo
       {l.homeowner && <p className="small" style={{ margin: '4px 0' }}>Homeowner: {l.homeowner === 'told' ? 'tech told them' : 'not home'}</p>}
       <p className="small" style={{ margin: '4px 0' }}>
         {l.counts === false
-          ? <><span className="warn-text">Doesn't count toward the $50: {l.not_counted}</span> <button className="link small" onClick={() => flipCounts(true)}>Count it</button></>
-          : <><span className="muted">Counts toward the tech's $50.</span> <button className="link small" onClick={() => flipCounts(false)}>Doesn't count (reason in office note)</button></>}
+          ? <><span className="warn-text">Doesn't count toward the $50{leadClosed(l) ? ', closed' : ''}: {l.not_counted}</span> <button className="link small" onClick={() => flipCounts(true)}>Count it (reopen)</button></>
+          : <><span className="muted">Counts toward the tech's $50.</span> <button className="link small" onClick={() => flipCounts(false)}>Doesn't count, close it (reason in office note)</button></>}
       </p>
       {(l.auto_booked || l.auto_sold) && (
         <p className="small ok" style={{ margin: '4px 0' }}>

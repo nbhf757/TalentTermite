@@ -35,7 +35,10 @@ describe('pest techs', () => {
   it('counts the lead funnel', () => {
     const l = (status: Lead['status'], sold_amount: number | null = null) => ({ status, sold_amount } as Lead);
     expect(leadFunnel([l('new'), l('booked'), l('sold', 6500), l('sold', 1200), l('no_sale')]))
-      .toEqual({ total: 5, new: 1, booked: 1, sold: 2, no_sale: 1, sold_amount: 7700 });
+      .toEqual({ total: 5, new: 1, booked: 1, sold: 2, no_sale: 1, closed: 0, sold_amount: 7700 });
+    // Lindsey (Dec 17): "doesn't count" closes the lead: off New and Open
+    const off = { ...l('new'), counts: false };
+    expect(leadFunnel([l('new'), off])).toMatchObject({ total: 2, new: 1, closed: 1 });
   });
 
   it('gives the office a Pest tab and opens pest logins on their page', () => {

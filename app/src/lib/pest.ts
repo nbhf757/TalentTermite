@@ -239,9 +239,12 @@ export async function photoUrls(paths: string[]): Promise<string[]> {
 }
 
 /** Lead funnel for the office: counts by status and sold $. */
+/** Lindsey (Dec 17): once the office marks a lead "doesn't count" it's closed: off the New (call them) count and the Open list. */
+export const leadClosed = (l: Lead) => l.counts === false && (l.status === 'new' || l.status === 'booked');
+export const leadOpen = (l: Lead) => (l.status === 'new' || l.status === 'booked') && !leadClosed(l);
 export function leadFunnel(leads: Lead[]) {
-  const by = (s: LeadStatus) => leads.filter(l => l.status === s).length;
-  return { total: leads.length, new: by('new'), booked: by('booked'), sold: by('sold'), no_sale: by('no_sale'),
+  const by = (s: LeadStatus) => leads.filter(l => l.status === s && !leadClosed(l)).length;
+  return { total: leads.length, new: by('new'), booked: by('booked'), sold: by('sold'), no_sale: by('no_sale'), closed: leads.filter(leadClosed).length,
     sold_amount: leads.reduce((a, l) => a + (l.status === 'sold' ? Number(l.sold_amount ?? 0) : 0), 0) };
 }
 
