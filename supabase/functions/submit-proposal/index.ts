@@ -812,19 +812,22 @@ const methodOf = (pm: string | null, plan: string | null): Payload['payment_meth
   pm === 'financing' ? (plan === 'regions_5yr' ? 'finance_5yr' : 'finance_sac') : (pm === 'check_cash' || pm === 'card' ? pm : '');
 
 /** Count the open and email the rep who sent it (email only, never text; Nathan 2026-12-04). At most one email per 12 hours. */
-async function noteView(db: Db, id: string, number: number, repId: string, cust: { first_name: string | null; last_name: string | null; phone?: string | null; address?: string | null }, total: number) {
-  const { data, error } = await db.rpc('record_proposal_view', { pid: id });
+async function noteView(db: Db, id: string, number: number, repId: string, cust: { first_name: string | null; last_name: string | null; phone?: string | null; address?: string | null }, total: number): Promise<string | null> {
+  let viewId: string | null = null;
+  const { data, error } = await db.rpc('start_proposal_view', { pid: id });
   if (error) throw error;
-  const v = (data as { view_count: number; notify: boolean }[] | null)?.[0];
-  if (!v?.notify) return;
+  const v = (data as { view_id: string; view_count: number; notify: boolean }[] | null)?.[0];
+  if (v) viewId = v.view_id;
+  if (!v?.notify) return viewId;
   const { data: u } = await db.auth.admin.getUserById(repId);
   const to = u?.user?.email;
-  if (!to) return;
+  if (!to) return viewId;
   const e = await sendEmail({ to: [to], fromName: 'Talent Proposals', ...viewEmail(number, cust, total, v.view_count), attachments: [] });
   if ('response' in e) await db.from('fr_sync_log').insert({ proposal_id: id, action: 'email_rep_viewed', response: { body: e.response }, ok: e.ok });
+  return viewId;
 }
 
-type PublicReq = { action: 'view' | 'sign'; token?: string; updated_at?: string; name?: string; signature?: string; method?: string; agree?: boolean; declined?: unknown };
+type PublicReq = { action: 'view' | 'sign' | 'ping'; token?: string; view_id?: string; seconds?: number; updated_at?: string; name?: string; signature?: string; method?: string; agree?: boolean; declined?: unknown };
 async function customerLink(db: Db, req: Request, b: PublicReq) {
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(b.token ?? '')) return json({ error: 'This link is not valid.' }, 404);
   type LinkRow = { id: string; number: number; status: string; doc: Doc; total: number; down_payment_amount: number | null; payment_method: string | null;
@@ -840,9 +843,14 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
   const cust = r.customer as unknown as { first_name: string | null; last_name: string | null; email: string | null; fr_customer_id: string | null };
   const repName = (r.rep as unknown as { full_name: string } | null)?.full_name ?? 'Talent';
 
+  if (b.action === 'ping') { // how long the page stayed on screen (Nathan 2026-12-18)
+    if (/^[0-9a-f-]{36}$/i.test(b.view_id ?? '') && Number.isFinite(Number(b.seconds)))
+      await db.rpc('ping_proposal_view', { pid: r.id, vid: b.view_id, secs: Math.round(Number(b.seconds)) });
+    return json({ ok: true });
+  }
   if (b.action === 'view') {
-    await noteView(db, r.id, r.number, r.rep_id, cust, Number(r.total)).catch(e => console.error('view', (e as Error).message));
-    return json({ signed: false, number: r.number, doc, updated_at: r.updated_at, payment_method: methodOf(r.payment_method, r.financing_plan),
+    const viewId = await noteView(db, r.id, r.number, r.rep_id, cust, Number(r.total)).catch(e => { console.error('view', (e as Error).message); return null; });
+    return json({ signed: false, view_id: viewId, number: r.number, doc, updated_at: r.updated_at, payment_method: methodOf(r.payment_method, r.financing_plan),
       customer_name: `${cust.first_name ?? ''} ${cust.last_name ?? ''}`.trim(), rep_name: repName, portal_url: await portalUrl(db) });
   }
 
@@ -905,6 +913,32 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
   }
 }
 
+// ---------- re-send the "Review and sign" email (Nathan 2026-12-18) ----------
+// Reps re-send their own; office (Lindsey), managers and admins (John, Nathan) any. Sends a fresh link (the old one stops
+// working) with the saved NOT SIGNED PDF. An email typed here replaces the one on the customer record.
+type ResendReq = { action: 'resend'; proposal_id?: string; email?: string };
+async function resend(db: Db, me: { id: string; role: string | null }, b: ResendReq) {
+  if (!/^[0-9a-f-]{36}$/i.test(b.proposal_id ?? '')) return json({ error: 'Missing proposal.' }, 400);
+  const { data: r } = await db.from('proposals')
+    .select('id, number, status, doc, rep_id, unsigned_pdf_path, customer_id, customer:customers(first_name, email), rep:profiles!proposals_rep_id_fkey(full_name)')
+    .eq('id', b.proposal_id!).maybeSingle() as unknown as { data: { id: string; number: number; status: string; doc: Doc; rep_id: string; unsigned_pdf_path: string | null;
+      customer_id: string; customer: { first_name: string | null; email: string | null } | null; rep: { full_name: string | null } | null } | null };
+  if (!r) return json({ error: 'Proposal not found.' }, 404);
+  if (r.rep_id !== me.id && !['office', 'manager', 'admin'].includes(me.role ?? '')) return json({ error: 'Only the rep who wrote it, the office or a manager can re-send it.' }, 403);
+  if (!['sent', 'viewed'].includes(r.status)) return json({ error: `#${r.number} is ${r.status}, so it can't be re-sent.` }, 409);
+  const email = (b.email ?? '').trim() || r.customer?.email || '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: 'Type the customer\'s email.' }, 400);
+  if (!r.unsigned_pdf_path) return json({ error: 'This proposal has no saved PDF. Use "Open to sign" and save it again.' }, 409);
+  const { data: file, error: fe } = await db.storage.from('proposals').download(r.unsigned_pdf_path);
+  if (fe || !file) return json({ error: 'Could not load the saved PDF. Try again.' }, 500);
+  if (email !== r.customer?.email) await db.from('customers').update({ email, updated_at: new Date().toISOString() }).eq('id', r.customer_id);
+  const sent = await emailToSign(db, r.id, r.number, email, r.customer?.first_name ?? '', r.doc, new Uint8Array(await file.arrayBuffer()), r.rep?.full_name ?? 'Talent');
+  if (!sent.emailed) return json({ error: sent.note ?? 'The email did not go out.' }, 502);
+  const { data: cnt } = await db.from('proposals').select('resend_count').eq('id', r.id).single();
+  await db.from('proposals').update({ resend_count: (cnt?.resend_count ?? 0) + 1, last_resent_at: new Date().toISOString(), last_resent_by: me.id }).eq('id', r.id);
+  return json({ ok: true, number: r.number, to: email });
+}
+
 // ---------- handler ----------
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -915,13 +949,14 @@ Deno.serve(async req => {
   let p: Payload;
   try { p = await req.json(); } catch { return json({ error: 'Bad request' }, 400); }
   const pub = p as unknown as PublicReq;
-  if (pub.action === 'view' || pub.action === 'sign') return customerLink(db, req, pub);
+  if (pub.action === 'view' || pub.action === 'sign' || pub.action === 'ping') return customerLink(db, req, pub);
 
   const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json({ error: 'Sign in again to send this proposal.' }, 401);
-  const { data: rep } = await db.from('profiles').select('id, full_name, active').eq('id', u.user.id).maybeSingle();
+  const { data: rep } = await db.from('profiles').select('id, full_name, active, role').eq('id', u.user.id).maybeSingle();
   if (!rep?.active) return json({ error: 'Your login is not set up as a Talent user yet. Ask Nathan or John.' }, 403);
+  if ((p as unknown as { action?: string }).action === 'resend') return resend(db, rep, p as unknown as ResendReq);
 
   if (!/^[0-9a-f-]{36}$/i.test(p.client_ref ?? '')) return json({ error: 'Missing client_ref' }, 400);
   if (!p.lines?.length) return json({ error: 'The proposal has no work on it.' }, 400);
