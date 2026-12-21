@@ -113,6 +113,13 @@ describe('drawing marks, Nathan 2026-12-11', () => {
     const s = { marks: [{ id: 'j', kind: 'joist' as const, pts: [{ x: 1, y: 1 }], count: 2, size: '2x8x12' }, { id: 'j2', kind: 'joist' as const, pts: [{ x: 0, y: 0 }, { x: 0, y: 8 }], count: 3, size: '2x8x12' }] };
     expect(productCounts([s])).toEqual(['5 x 2x8x12 joists']);
   });
+  it('exclusion: screen vents are counted, custom drip edge is totaled in feet', () => {
+    expect(kindInfo('screen_vent').group).toBe('Exclusion');
+    const s = { marks: [
+      { id: 'v1', kind: 'screen_vent' as const, pts: [{ x: 1, y: 1 }] }, { id: 'v2', kind: 'screen_vent' as const, pts: [{ x: 5, y: 1 }] },
+      { id: 'd1', kind: 'drip_edge' as const, pts: [{ x: 0, y: 0 }, { x: 30, y: 0 }] }, { id: 'd2', kind: 'drip_edge' as const, pts: [{ x: 0, y: 0 }, { x: 0, y: 12.4 }] }] };
+    expect(productCounts([s])).toEqual(['2 screen vents', 'Custom drip edge (42 ft)']);
+  });
   it('Sentricon stations are counted; outside details and termite findings are not', () => {
     const s = { marks: [
       { id: 's1', kind: 'sentricon' as const, pts: [{ x: 1, y: 1 }] }, { id: 's2', kind: 'sentricon' as const, pts: [{ x: 2, y: 1 }] },

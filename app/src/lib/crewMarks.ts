@@ -26,7 +26,7 @@ export type MarkKind =
   | 'pier' | 'beam' | 'joist' | 'hanger'
   | 'dehu' | 'sump' | 'drain' | 'vapor' | 'vent_cover'
   | 'termite' | 'termite_damage' | 'sentricon'
-  | 'exclusion' | 'damage' | 'damaged_lumber' | 'rot' | 'water' | 'repair' | 'door' | 'access' | 'note'
+  | 'exclusion' | 'screen_vent' | 'drip_edge' | 'damage' | 'damaged_lumber' | 'rot' | 'water' | 'repair' | 'door' | 'access' | 'note'
   | 'area' | 'tree' | 'fence' | 'pool' | 'deck' | 'driveway' | 'shed'
   | 'text';
 /** count/size: joists and beams, e.g. 4 of 2x8x12, or 3 of 6x6x8.
@@ -36,8 +36,8 @@ export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; co
 // glyph: a bold letter with no circle (T termite evidence, S Sentricon); burst: letters in a red jagged circle (TD);
 // hammer: repair; tree: outside detail (Nathan 2026-12-11); vent: a louvered vent cover (Nathan 2026-12-14).
 export type Shape = 'pin' | 'square' | 'x' | 'z' | 'line' | 'area' | 'text' | 'hammer' | 'glyph' | 'burst' | 'tree' | 'vent';
-export type Group = 'Structural' | 'Moisture' | 'Termite' | 'Findings' | 'Areas' | 'Outside' | 'Text';
-export const GROUPS: Group[] = ['Structural', 'Moisture', 'Termite', 'Findings', 'Areas', 'Outside', 'Text'];
+export type Group = 'Structural' | 'Moisture' | 'Termite' | 'Exclusion' | 'Findings' | 'Areas' | 'Outside' | 'Text';
+export const GROUPS: Group[] = ['Structural', 'Moisture', 'Termite', 'Exclusion', 'Findings', 'Areas', 'Outside', 'Text'];
 export type KindInfo = {
   kind: MarkKind; label: string; plural: string; color: string; shape: Shape; group: Group;
   letter?: string;      // drawn on the icon (lines: in a circle at the middle of the line)
@@ -77,7 +77,10 @@ export const MARK_KINDS: KindInfo[] = [
   { kind: 'termite', label: 'Termite evidence', plural: 'termite evidence', color: '#7c2d12', shape: 'glyph', letter: 'T', group: 'Termite', numbered: true },
   { kind: 'termite_damage', label: 'Termite damage', plural: 'termite damage', color: '#dc2626', shape: 'burst', letter: 'TD', group: 'Termite', numbered: true },
   { kind: 'sentricon', label: 'Sentricon station', plural: 'Sentricon stations', color: '#15803d', shape: 'glyph', letter: 'S', group: 'Termite' },
-  { kind: 'exclusion', label: 'Exclusion (rodent entry)', plural: 'exclusion points', color: '#dc2626', shape: 'x', group: 'Findings', numbered: true },
+  // Exclusion group (Bishop Pearce 2026-12-21): rodent entry X, plus screen vents and custom drip edge to quote.
+  { kind: 'exclusion', label: 'Exclusion (rodent entry)', plural: 'exclusion points', color: '#dc2626', shape: 'x', group: 'Exclusion', numbered: true },
+  { kind: 'screen_vent', label: 'Screen vent', plural: 'screen vents', color: '#dc2626', shape: 'vent', group: 'Exclusion' },
+  { kind: 'drip_edge', label: 'Custom drip edge', plural: 'custom drip edge', color: '#b45309', shape: 'line', solid: true, letter: 'DE', group: 'Exclusion' },
   { kind: 'damage', label: 'Damage', plural: 'damage', color: '#c0392b', shape: 'pin', group: 'Findings', numbered: true, sized: true, noCount: true, fixed: true, sizeLabel: 'Type', sizes: DAMAGE_TYPES },
   // Damaged lumber (Tyler 2026-12-14): a red dashed line along the bad joist, beam or sill, numbered, with what it is.
   { kind: 'damaged_lumber', label: 'Damaged lumber', plural: 'damaged lumber', color: '#b91c1c', shape: 'line', group: 'Findings', numbered: true, sized: true, noCount: true, sizeLabel: 'What', sizes: DAMAGED_LUMBER },
@@ -298,6 +301,10 @@ export function productCounts(sections: Pick<Section, 'marks'>[]): string[] {
     const ms = all.filter(m => m.kind === k.kind);
     if (!ms.length) continue;
     if (k.kind === 'area') { out.push(`${ms.length} ${ms.length === 1 ? 'inaccessible area' : k.plural} (${Math.round(ms.reduce((t, m) => t + boxSf(m.pts[0], m.pts[1]), 0))} sq ft)`); continue; }
+    if (k.kind === 'drip_edge') { // quoted by the foot (Bishop 2026-12-21)
+      const ft = ms.reduce((t, m) => t + m.pts.slice(1).reduce((u, q, i) => u + Math.hypot(q.x - m.pts[i].x, q.y - m.pts[i].y), 0), 0);
+      out.push(`${k.label} (${Math.round(ft)} ft)`); continue;
+    }
     if (k.noCount) {
       const by = new Map<string, number>();
       for (const m of ms) { const size = (m.size ?? '').trim() || `${(k.sizeLabel ?? 'size').toLowerCase()} not set`; by.set(size, (by.get(size) ?? 0) + 1); }
