@@ -1106,18 +1106,18 @@
       "sort_order": 260
     },
     {
-      "id": "fallback:Permit",
+      "id": "fallback:Pull Permit",
       "waste_factor": 1,
       "section": "foundation",
-      "name": "Permit",
+      "name": "Pull Permit",
       "unit": "lump",
       "qty_source": "manual",
-      "unit_price": 800,
+      "unit_price": 500,
       "min_price": null,
       "initial_price": null,
       "recurring_price": null,
       "recurring_interval": null,
-      "description": "Building permit and inspections for the structural work.",
+      "description": "Pull the building permit and schedule the inspections for the structural work.",
       "rep_notes": null,
       "sort_order": 290
     },
