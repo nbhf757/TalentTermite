@@ -57,3 +57,13 @@ describe('referral pay text', () => {
     expect(money(1250)).toBe('$1,250');
   });
 });
+
+describe('payTotals', () => {
+  it('adds up leads, earned and owed across techs', async () => {
+    const { payTotals } = await import('./pest');
+    const row = (o: Partial<import('./pest').PayRow>) => ({ tech: 'x', sent: 0, counted: 0, not_counted: 0, booked: 0, sets: 0, set_pay: 0,
+      sold: 0, sales_credit: 0, sold_pay: 0, earned: 0, toward_next: 0, earned_to_date: 0, paid_to_date: 0, owed: 0, last_paid: null, ...o });
+    expect(payTotals([row({ sent: 6, counted: 5, earned: 50, owed: 250 }), row({ sent: 2, counted: 1, sold: 1, earned: 200, owed: 0 })]))
+      .toEqual({ sent: 8, counted: 6, sold: 1, earned: 250, owed: 250 });
+  });
+});

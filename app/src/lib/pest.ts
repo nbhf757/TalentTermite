@@ -354,3 +354,38 @@ export function streakTip(streak: number, todayPct: number | null | undefined, r
   return { icon: '🔥', title: `Keep your ${streak}-day streak going`,
     body: `Hit ${how} again today. ${next ? `${next.charAt(0).toUpperCase()}${next.slice(1)}.` : "You're at the top multiplier, keep it there."} Days off don't break it.${today}` };
 }
+
+// ---- Tech leads + referral pay dashboard (Nathan 2026-12-18): Lindsey, John and Nathan only (server checks
+// sched_settings pest_game.pay_viewers). Owed = all referral pay earned to date minus payouts marked paid.
+export type PayRow = { tech: string; sent: number; counted: number; not_counted: number; booked: number;
+  sets: number; set_pay: number; sold: number; sales_credit: number; sold_pay: number; earned: number; toward_next: number;
+  earned_to_date: number; paid_to_date: number; owed: number; last_paid: string | null };
+export type PayLead = { id: string; at: string; tech: string; customer: string | null; address: string | null; status: LeadStatus;
+  counts: boolean; not_counted: string | null; sold_amount: number | null; findings: string[] };
+export type Payout = { id: string; tech: string; amount: number; paid_on: string; note: string | null; by: string | null };
+export type ReferralPay = { from: string; to: string; today: string; rules: { set_size: number; set_pay: number; credit_pct: number; commission_pct: number };
+  rows: PayRow[]; leads: PayLead[]; payouts: Payout[] };
+
+export async function canSeePestPay(): Promise<boolean> {
+  if (!supabase) return false;
+  const { data } = await supabase.rpc('pest_pay_viewer');
+  return data === true;
+}
+export async function loadReferralPay(from: string, to: string): Promise<ReferralPay> {
+  const { data, error } = await sb().rpc('pest_referral_pay', { p_from: from, p_to: to });
+  if (error) throw new Error(error.message);
+  return data as ReferralPay;
+}
+export async function markReferralPaid(tech: string, amount: number, note?: string) {
+  const { error } = await sb().rpc('pest_referral_mark_paid', { p_tech: tech, p_amount: amount, p_note: note ?? null });
+  if (error) throw new Error(error.message);
+}
+export async function undoReferralPaid(id: string) {
+  const { error } = await sb().rpc('pest_referral_undo_paid', { p_id: id });
+  if (error) throw new Error(error.message);
+}
+/** Totals across techs for the header tiles. */
+export function payTotals(rows: PayRow[]) {
+  return rows.reduce((t, r) => ({ sent: t.sent + r.sent, counted: t.counted + r.counted, sold: t.sold + r.sold,
+    earned: t.earned + Number(r.earned), owed: t.owed + Number(r.owed) }), { sent: 0, counted: 0, sold: 0, earned: 0, owed: 0 });
+}
