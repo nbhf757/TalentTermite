@@ -14,6 +14,7 @@ export type RepPhoto = {
   id: string;     // "<ms>-<n>": also the file name
   note: string;   // what the customer should see here
   path?: string;  // '<user id>/<id>.jpg' in the 'rep-photos' bucket, once uploaded
+  cc?: string;    // CompanyCam photo id, when it was picked from CompanyCam (Nathan 2026-12-21)
 };
 
 export const MAX_REP_PHOTOS = 12;

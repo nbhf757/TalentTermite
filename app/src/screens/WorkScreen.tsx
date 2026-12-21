@@ -38,8 +38,9 @@ const INTERVAL: Record<string, string> = { month: '/mo', quarter: '/qtr', year: 
 const EVERY: Record<string, string> = { month: 'Monthly', quarter: 'Quarterly', year: 'Yearly', service: 'Per service' };
 const $ = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
-export default function WorkScreen({ book, totals, suggestions, work, onChange, photos = [], extrasFor = 'proposal' }: {
+export default function WorkScreen({ book, totals, suggestions, work, onChange, photos = [], extrasFor = 'proposal', property }: {
   book: PriceBook; totals: Totals; suggestions: Suggestion[]; work: Work; onChange: (w: Work) => void; photos?: Photo[];
+  property?: { address: string; city: string }; // customer address, for this home's CompanyCam photos
   extrasFor?: string; // 'proposal', or 'pre-listing report' on a WDI (Nathan 2026-12-11)
 }) {
   const byId = useMemo(() => new Map(book.items.map(i => [i.id, i])), [book]);
@@ -313,7 +314,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
       <ProposalExtras items={lines.map(l => ({ key: l.key, name: l.item.name }))} photos={photos}
         education={work.education} onEducation={ids => set({ education: ids })}
         picks={work.pastWorkPicks} onPicks={p => set({ pastWorkPicks: p })} what={extrasFor} />
-      <RepPhotos list={work.repPhotos ?? []} onChange={l => set({ repPhotos: l })} what={extrasFor} />
+      <RepPhotos list={work.repPhotos ?? []} onChange={l => set({ repPhotos: l })} what={extrasFor} property={property} />
     </div>
   );
 }

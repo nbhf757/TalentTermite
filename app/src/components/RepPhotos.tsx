@@ -2,16 +2,19 @@
 // customer to notice, adds a short note to each, and they go on the proposal (or pre-listing report) under "What we saw".
 // Not a replacement for CompanyCam. Photos stay on the device until they upload, so no signal never loses one.
 import { useRef, useState } from 'react';
+import CompanyCamPicker from './CompanyCamPicker';
 import { MAX_REP_PHOTOS, NOTE_MAX, dropLocal, keepPhoto, pendingCount, uploadOne, useRepPhotoUrl, type RepPhoto } from '../lib/repPhotos';
 
-export default function RepPhotos({ list, onChange, what = 'proposal' }: {
+export default function RepPhotos({ list, onChange, what = 'proposal', property }: {
   list: RepPhoto[]; onChange: (l: RepPhoto[]) => void; what?: string;
+  property?: { address: string; city: string }; // customer address: finds this home's CompanyCam photos (Nathan 2026-12-21)
 }) {
   // Uploads finish after the rep may have typed notes: always build on the newest list and callback.
   const latest = useRef(list); latest.current = list;
   const change = useRef(onChange); change.current = onChange;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [cc, setCc] = useState(false);
 
   const upload = async (ps: RepPhoto[]) => {
     for (const p of ps) {
@@ -47,10 +50,15 @@ export default function RepPhotos({ list, onChange, what = 'proposal' }: {
     <section className="card rep-photos">
       <h3>Photos for the customer</h3>
       <p className="small muted" style={{ marginTop: 0 }}>
-        Show the customer what you saw: take or pick a photo and add a short note. They go on the {what} under "What we saw". Optional. Keep taking your CompanyCam photos as usual.
+        Show the customer what you saw: take a photo or pick ones already in CompanyCam, and add a short note. They go on the {what} under "What we saw". Optional. Keep taking your CompanyCam photos as usual.
       </p>
       {list.map((p, i) => <RepPhotoRow key={p.id} p={p} first={i === 0} last={i === list.length - 1}
         onNote={t => note(p.id, t)} onRemove={() => remove(p.id)} onMove={d => move(i, d)} />)}
+      {list.length < MAX_REP_PHOTOS && property && (cc
+        ? <CompanyCamPicker address={property.address} city={property.city} room={MAX_REP_PHOTOS - list.length} what={what}
+            already={list.map(p => p.cc).filter((x): x is string => !!x)}
+            onAdd={ps => change.current([...latest.current, ...ps].slice(0, MAX_REP_PHOTOS))} onClose={() => setCc(false)} />
+        : <button className="rep-add rep-cc" onClick={() => setCc(true)}>🗂️ Pick from CompanyCam photos of this home</button>)}
       {list.length < MAX_REP_PHOTOS && (
         <label className={`rep-add${busy ? ' busy' : ''}`}>
           📷 {busy ? 'Adding…' : list.length ? 'Add another photo' : 'Take or add a photo'}
@@ -76,6 +84,7 @@ function RepPhotoRow({ p, first, last, onNote, onRemove, onMove }: {
   return (
     <div className="rep-row">
       <div className="rep-thumb">{url ? <img src={url} alt="" /> : <span className="muted small">…</span>}
+        {p.cc && <span className="rep-cc-tag" title="From CompanyCam">CC</span>}
         {!p.path && <span className="rep-wait" title="Saved on this iPad, uploads when you have signal">⏳</span>}</div>
       <div className="rep-body">
         <textarea rows={2} maxLength={NOTE_MAX} value={p.note} onChange={e => onNote(e.target.value)}

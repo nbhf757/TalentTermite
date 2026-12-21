@@ -465,7 +465,8 @@ export default function App() {
           <InspectionScreen answers={answers} onChange={setAnswers} comments={comments} onComments={setComments} />
         )}
         {shownStep === 'Work' && (
-          <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} photos={photos} extrasFor={wdi.on ? 'pre-listing report' : 'proposal'} />
+          <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} photos={photos} extrasFor={wdi.on ? 'pre-listing report' : 'proposal'}
+            property={{ address: customer.address, city: customer.city }} />
         )}
         {shownStep === 'Proposal' && (
           <ProposalScreen photos={photos} plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
