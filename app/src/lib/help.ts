@@ -61,6 +61,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-21-drawing2', date: 'Dec 21, 2026', title: 'Box tool, Repeat, Redo', roles: STAFF,
+    text: 'Drawing: ▭ Box draws a whole rectangle in one drag, corner to corner. Select a joist, beam or pier and tap Repeat for more of them at 16 in, 24 in, 8 ft or any spacing. Redo sits next to Undo; a two-finger tap undoes and a three-finger tap redoes. Wall lengths no longer sit on top of each other.' },
   { id: '2026-12-21-drawing', date: 'Dec 21, 2026', title: 'Detached garages and sheds, easier beams and joists', roles: STAFF,
     text: 'Drawing: new + Detached garage / shed button. The building sits beside the house, never snaps onto it, is not crawl space, and its outside walls count toward the exterior perimeter for termite treatment (uncheck Exterior perimeter if you are not treating it). Marks: the product you pick keeps adding until you tap it again or tap Select / move; with nothing picked, taps only select and one finger slides the drawing. Beams and joists go only straight across or up and down. Tap a beam or joist to select it, drag it to move it, and tap Duplicate for a copy right beside it.' },
   { id: '2026-12-14-void', date: 'Dec 14, 2026', title: 'Void a proposal', roles: STAFF,
