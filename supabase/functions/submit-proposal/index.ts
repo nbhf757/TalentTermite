@@ -15,7 +15,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
 import { signedEmail, viewEmail } from './notify.ts';
-import { BOX_FILL, cleanMap, cleanPlan, fitter, gridStep, labelAt, lineMid, rgbOf, textLines, wallLabels, type CrewMap } from './crewmap.ts';
+import { BOX_FILL, cleanMap, cleanPlan, fitter, gridStep, lineMid, placeLabels, rgbOf, textLines, type CrewMap } from './crewmap.ts';
 import { cleanBlockPhotos, cleanSeen, loadBlockPhotos, withPastWork } from './pastwork.ts';
 
 const cors = {
@@ -379,15 +379,23 @@ function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: n
     page.drawLine({ start: { x: x0 + len, y: y0 - 3 }, end: { x: x0 + len, y: y0 + 3 }, thickness: 1, color: sc });
     page.drawText(`${bar} ft  (grid ${step} ft)`, { x: x0 + len + 4, y: y0 - 2.5, size: 7, font: reg, color: sc });
   }
-  for (const s of map.sections) {
+  // Exterior dimensions on every wall, just outside the shape (Nathan 2026-12-04), kept off each other and off the
+  // building names (Nathan 2026-12-21). Placed in feet with sizes in feet (points / scale), then drawn in points.
+  const ptFt = 1 / f.scale, lenSize = 7.5;
+  const nameBoxes = map.sections.filter(s => s.label && s.pts.length > 2).map(s => {
+    const cx = s.pts.reduce((t, p) => t + p.x, 0) / s.pts.length, cy = s.pts.reduce((t, p) => t + p.y, 0) / s.pts.length;
+    const w = reg.widthOfTextAtSize(clean(s.label!).slice(0, 30), 8) * ptFt, h = 8 * ptFt;
+    return { x: cx - w / 2, y: cy - h, w, h: h * 1.4 };
+  });
+  const dims = lengths ? placeLabels(map.sections.map(s => ({ pts: s.pts, size: lenSize })),
+    t => ({ w: reg.widthOfTextAtSize(clean(t), lenSize) * ptFt, h: lenSize * ptFt }), 3 / lenSize, nameBoxes) : [];
+  for (const [si, s] of map.sections.entries()) {
     const pts = s.pts.map(f.at), col = s.extra ? rgb(0.75, 0.54, 0.24) : rgb(0.17, 0.18, 0.2);
     for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: s.extra ? 1 : 1.8, color: col });
-    // Exterior dimensions on every wall, just outside the shape (Nathan 2026-12-04).
-    if (lengths) for (const l of wallLabels(s.pts)) {
-      const m = f.at(l), o = f.at({ x: l.x + l.nx, y: l.y + l.ny }), k = Math.hypot(o.x - m.x, o.y - m.y) || 1;
-      const t = clean(l.text), size = 7.5, w = reg.widthOfTextAtSize(t, size);
-      const c = labelAt({ x: m.x, y: m.y, nx: (o.x - m.x) / k, ny: (o.y - m.y) / k }, w, size, 3);
-      page.drawText(t, { x: c.x - w / 2, y: c.y - size * 0.35, size, font: reg, color: s.extra ? muted : rgb(0.17, 0.18, 0.2) });
+    for (const l of dims[si] ?? []) {
+      const t = clean(l.text), c = f.at(l), w = reg.widthOfTextAtSize(t, lenSize);
+      if (l.leader) page.drawLine({ start: f.at({ x: l.leader.x1, y: l.leader.y1 }), end: f.at({ x: l.leader.x2, y: l.leader.y2 }), thickness: 0.4, color: muted });
+      page.drawText(t, { x: c.x - w / 2, y: c.y - lenSize * 0.35, size: lenSize, font: reg, color: s.extra ? muted : rgb(0.17, 0.18, 0.2) });
     }
     if (s.label && pts.length > 2) {
       const cx = pts.reduce((t, p) => t + p.x, 0) / pts.length, cy = pts.reduce((t, p) => t + p.y, 0) / pts.length;

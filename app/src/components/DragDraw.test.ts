@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addWall, closingWall, MIN_VIEW_FT, snapWall, viewFit } from './DragDraw';
+import { addWall, boxFrom, closingWall, MIN_VIEW_FT, snapWall, viewFit } from './DragDraw';
 import { perimeterLf } from '../lib/footprint';
 
 describe('drag-to-draw snapping', () => {
@@ -54,5 +54,13 @@ describe('opening view (Nathan 2026-12-11)', () => {
   it('still fits a big drawing', () => {
     const f = viewFit({ x: 0, y: 0, w: 200, h: 100 }, 340, 300);
     expect(340 / f.px).toBeGreaterThanOrEqual(200);
+  });
+});
+
+describe('Box tool (Nathan 2026-12-21)', () => {
+  it('makes a whole-foot box from any two corners', () => {
+    expect(boxFrom({ x: 0, y: 0 }, { x: 20.4, y: 11.6 })).toEqual({ at: { x: 0, y: 0 }, w: 20, h: 12 });
+    expect(boxFrom({ x: 10, y: 10 }, { x: 2, y: 4 })).toEqual({ at: { x: 2, y: 4 }, w: 8, h: 6 });
+    expect(boxFrom({ x: 0, y: 0 }, { x: 10, y: 0.2 })).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crewMap, drawingProblems, duplicateMark, isStraightKind, straighten, joistText, kindInfo, lineMid, numberedMarks, productCounts, snapPoint, wallLabels, type Mark } from './crewMarks';
+import { crewMap, drawingProblems, placeLabels, repeatDir, repeatMark, duplicateMark, isStraightKind, straighten, joistText, kindInfo, lineMid, numberedMarks, productCounts, snapPoint, wallLabels, type Mark } from './crewMarks';
 import { cleanMap, fitter } from '../../../supabase/functions/submit-proposal/crewmap';
 import type { Section } from './footprint';
 
@@ -177,5 +177,56 @@ describe('beam / joist lines (Nathan 2026-12-21)', () => {
     expect(duplicateMark({ kind: 'joist', pts: [{ x: 0, y: 5 }, { x: 20, y: 5 }] }).pts).toEqual([{ x: 0, y: 7 }, { x: 20, y: 7 }]);
     expect(duplicateMark({ kind: 'beam', pts: [{ x: 4, y: 0 }, { x: 4, y: 30 }] }).pts).toEqual([{ x: 6, y: 0 }, { x: 6, y: 30 }]);
     expect(duplicateMark({ kind: 'pier', pts: [{ x: 1, y: 1 }] }).pts).toEqual([{ x: 3, y: 3 }]);
+  });
+});
+
+describe('wall lengths never overlap (Nathan 2026-12-21)', () => {
+  const measure = (t: string, s: number) => ({ w: t.length * s * 0.55, h: s });
+  const overlaps = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+    Math.abs(a.x - b.x) * 2 < a.w + b.w - 1e-6 && Math.abs(a.y - b.y) * 2 < a.h + b.h - 1e-6;
+  it('labels a shared wall once', () => {
+    const house = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }, { x: 0, y: 0 }];
+    const garage = [{ x: 20, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 0 }];
+    const [a, b] = placeLabels([{ pts: house, size: 2 }, { pts: garage, size: 2 }], measure);
+    expect(a.length).toBe(4);
+    expect(b.length).toBe(3); // the 20 ft wall at x = 20 is already labelled
+  });
+  it('moves labels apart when walls sit on top of each other (the "1420\'" in the video)', () => {
+    const pts = [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 21 }, { x: 0, y: 21 }, { x: 0, y: 0 }, { x: 0, y: 21 }, { x: 14, y: 21 }];
+    const [ls] = placeLabels([{ pts, size: 2 }], measure);
+    const boxes = ls.map(l => ({ x: l.x, y: l.y, w: l.w, h: l.h }));
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i], boxes[j])).toBe(false);
+  });
+  it('keeps a length off a building name', () => {
+    const pts = [{ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 6, y: 4 }, { x: 0, y: 4 }, { x: 0, y: 0 }];
+    const name = { x: -2, y: -4, w: 10, h: 3 }; // sits right where the top wall's length would go
+    const [ls] = placeLabels([{ pts, size: 2 }], measure, 0.3, [name]);
+    for (const l of ls) expect(overlaps({ x: l.x, y: l.y, w: l.w, h: l.h }, { x: name.x + name.w / 2, y: name.y + name.h / 2, w: name.w, h: name.h })).toBe(false);
+  });
+});
+
+describe('PDF wall lengths match the app', () => {
+  it('server placeLabels gives the same spots', async () => {
+    const srv = await import('../../../supabase/functions/submit-proposal/crewmap');
+    const wdi = await import('../../../supabase/functions/submit-wdi/crewmap');
+    const measure = (t: string, s: number) => ({ w: t.length * s * 0.55, h: s });
+    const pts = [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 21 }, { x: 0, y: 21 }, { x: 0, y: 0 }, { x: 0, y: 21 }, { x: 14, y: 21 }];
+    const app = placeLabels([{ pts, size: 2 }], measure);
+    expect(srv.placeLabels([{ pts, size: 2 }], measure)).toEqual(app);
+    expect(wdi.placeLabels([{ pts, size: 2 }], measure)).toEqual(app);
+  });
+});
+
+describe('Repeat rows (Nathan 2026-12-21)', () => {
+  it('adds joists 16 in apart going down', () => {
+    const j = { kind: 'joist' as const, pts: [{ x: 0, y: 0 }, { x: 20, y: 0 }] };
+    const rows = repeatMark(j, 3, 16 / 12, 90);
+    expect(rows.map(r => r.pts[0].y)).toEqual([1.33, 2.67, 4]);
+    expect(rows.every(r => r.pts[1].x === 20)).toBe(true);
+    expect(repeatDir(j)).toBe(90);
+    expect(repeatDir({ pts: [{ x: 0, y: 0 }, { x: 0, y: 9 }] })).toBe(0);
+  });
+  it('adds piers every 8 ft to the right', () => {
+    expect(repeatMark({ kind: 'pier' as const, pts: [{ x: 2, y: 3 }] }, 2, 8, 0).map(r => r.pts[0])).toEqual([{ x: 10, y: 3 }, { x: 18, y: 3 }]);
   });
 });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DrawingScreen, { newSection, sectionIsExtra } from './screens/DrawingScreen';
+import DrawingBoundary from './components/DrawingBoundary';
 import { drawingProblems, proposalPlan, woodCounts } from './lib/crewMarks';
 import InspectionScreen from './screens/InspectionScreen';
 import WorkScreen, { emptyWork, type Work } from './screens/WorkScreen';
@@ -460,7 +461,7 @@ export default function App() {
           onChange={setWdi} onSend={sendWdi} onDrawing={() => setStep('Drawing')}
           // Repairs from a WDI are real estate work: RE prices, due at closing, no down payment (Nathan 2026-12-15).
           onMakeProposal={() => { setWdi({ ...wdi, on: false }); setWork({ ...work, closing: true, down: {} }); setStep('Proposal'); }} />}
-        {shownStep === 'Drawing' && <DrawingScreen sections={sections} setSections={setSections} />}
+        {shownStep === 'Drawing' && <DrawingBoundary><DrawingScreen sections={sections} setSections={setSections} /></DrawingBoundary>}
         {shownStep === 'Inspection' && (
           <InspectionScreen answers={answers} onChange={setAnswers} comments={comments} onComments={setComments} />
         )}

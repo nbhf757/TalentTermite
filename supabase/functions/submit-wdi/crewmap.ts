@@ -100,6 +100,58 @@ export const labelAt = (l: { x: number; y: number; nx: number; ny: number }, w: 
   return { x: l.x + l.nx * d, y: l.y + l.ny * d };
 };
 
+/** Same as the app's placeLabels (app/src/lib/crewMarks.ts); keep in step.
+ *  Wall lengths placed so no two overlap (Nathan 2026-12-21: "1420'" in his video, and lengths over the house name).
+ *  Each shape's labels go just outside their wall, as labelAt does. A label that would touch one already placed, or an
+ *  obstacle (a building's name), slides along its wall, then steps further out with a short leader line back to the
+ *  wall. A wall two shapes share (same length, same spot) is labelled once. Units are the caller's (ft on screen, points
+ *  on the PDF); `measure` gives a label's width and height at the shape's size. */
+export type PlacedLabel = { i: number; x: number; y: number; w: number; h: number; text: string; leader: { x1: number; y1: number; x2: number; y2: number } | null };
+export type LabelBox = { x: number; y: number; w: number; h: number };
+export function placeLabels(
+  shapes: { pts: Pt[]; size: number }[], measure: (text: string, size: number) => { w: number; h: number },
+  gapFrac = 0.3, obstacles: LabelBox[] = [],
+): PlacedLabel[][] {
+  const placed: LabelBox[] = [...obstacles];
+  const seen: { x: number; y: number; text: string; h: number }[] = [];
+  const hit = (b: LabelBox) => {
+    let area = 0;
+    for (const o of placed) {
+      const ox = Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x), oy = Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y);
+      if (ox > 0 && oy > 0) area += ox * oy;
+    }
+    return area;
+  };
+  return shapes.map(({ pts, size }) => {
+    const out: PlacedLabel[] = [];
+    for (const l of wallLabels(pts)) {
+      const { w, h } = measure(l.text, size), gap = h * gapFrac;
+      if (seen.some(s => s.text === l.text && Math.hypot(s.x - l.x, s.y - l.y) < Math.max(s.h, h))) continue; // shared wall
+      seen.push({ x: l.x, y: l.y, text: l.text, h });
+      const a = pts[l.i], b = pts[l.i + 1], len = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+      const room = Math.max(0, len / 2 - (Math.abs(ux) * w + Math.abs(uy) * h) / 2); // how far it can slide and stay beside its wall
+      const base = labelAt(l, w, h, gap), d0 = Math.hypot(base.x - l.x, base.y - l.y);
+      const cands: { x: number; y: number; out: number; along: number }[] = [];
+      for (const out of [0, 1.15, 2.3]) for (const t of [0, 0.5, -0.5, 1, -1]) {
+        if (out === 0 || t === 0 || Math.abs(t) === 1) cands.push({ x: l.x + ux * t * room, y: l.y + uy * t * room, out, along: t * room });
+      }
+      let best: { c: LabelBox; area: number; out: number; along: number } | null = null;
+      for (const c of cands) {
+        const d = d0 + c.out * h, x = c.x + l.nx * d, y = c.y + l.ny * d, box = { x: x - w / 2, y: y - h / 2, w, h }, area = hit(box);
+        if (!best || area < best.area - 1e-9) best = { c: box, area, out: c.out, along: c.along };
+        if (area === 0) break;
+      }
+      const bx = best!.c;
+      placed.push(bx);
+      const cx = bx.x + w / 2, cy = bx.y + h / 2, foot = { x: l.x + ux * best!.along, y: l.y + uy * best!.along };
+      const edge = d0 - Math.abs(l.nx) * w / 2 - Math.abs(l.ny) * h / 2 + best!.out * h; // label's near edge, from the wall
+      out.push({ i: l.i, x: cx, y: cy, w, h, text: l.text,
+        leader: best!.out > 0 ? { x1: foot.x, y1: foot.y, x2: foot.x + l.nx * edge, y2: foot.y + l.ny * edge } : null });
+    }
+    return out;
+  });
+}
+
 /** Outside details drawn as filled boxes (Nathan 2026-12-11); any other box is a hatched Inaccessible area. Same as app crewMarks fill. */
 export const BOX_FILL: Record<string, { fill: string; label: string }> = {
   pool: { fill: '#bae6fd', label: 'Pool' }, deck: { fill: '#fde68a', label: 'Deck' },

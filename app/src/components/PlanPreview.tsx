@@ -1,13 +1,14 @@
 // The drawing as the customer sees it in the proposal (Nathan 2026-12-04): outline, wall lengths, numbered marks
 // and a short legend. Same data the PDF draws (CrewMap from lib/crewMarks).
 import { fitBox } from '../lib/footprint';
-import { labelAt, textExtent, TEXT_FT, wallLabels, type CrewMap } from '../lib/crewMarks';
+import { labelLayout, textExtent, TEXT_FT, type CrewMap } from '../lib/crewMarks';
 import { DrawnText, GridScale, MarkIcon } from './PlanEditor';
 
 export default function PlanPreview({ map }: { map: CrewMap }) {
   const texts = map.marks.filter(m => m.shape === 'text');
   const box = fitBox([...map.sections.flatMap(s => s.pts), ...map.marks.flatMap(m => m.pts), ...texts.map(m => textExtent({ ...m, textFt: m.size }).corner)]);
   const fs = box.span / 26, sw = box.span / 150, r = box.span / 40;
+  const dims = labelLayout(map.sections.map(s => ({ pts: s.pts, size: fs * 0.85, name: s.label, nameSize: fs * 0.8 })));
   return (
     <div className="plan-preview">
       <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className="footprint" role="img" aria-label="Foundation drawing">
@@ -21,7 +22,8 @@ export default function PlanPreview({ map }: { map: CrewMap }) {
           <g key={i} className={s.extra ? 'fp-extra' : ''}>
             {s.pts.length > 3 && <polygon points={s.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}
             <polyline points={s.pts.map(p => `${p.x},${p.y}`).join(' ')} fill="none" className="fp-wall" strokeWidth={sw} />
-            {wallLabels(s.pts).map((l, k) => { const t = fs * 0.85, c = labelAt(l, l.text.length * t * 0.55, t, t * 0.3); return <text key={k} x={c.x} y={c.y} fontSize={t} textAnchor="middle" dominantBaseline="central" className="fp-label">{l.text}</text>; })}
+            {dims[i].map((l, k) => <g key={k}>{l.leader && <line x1={l.leader.x1} y1={l.leader.y1} x2={l.leader.x2} y2={l.leader.y2} className="fp-leader" strokeWidth={sw * 0.6} />}
+              <text x={l.x} y={l.y} fontSize={l.h} textAnchor="middle" dominantBaseline="central" className="fp-label">{l.text}</text></g>)}
             {s.label && s.pts.length > 3 && (() => {
               const cx = s.pts.reduce((t, p) => t + p.x, 0) / s.pts.length, cy = s.pts.reduce((t, p) => t + p.y, 0) / s.pts.length;
               return <text x={cx} y={cy} fontSize={fs * 0.8} textAnchor="middle" className="fp-name">{s.label}</text>;

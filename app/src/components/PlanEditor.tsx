@@ -5,7 +5,7 @@
 //  - shape: press and drag a corner of the section being edited; tap a "+" in the middle of a wall to add a corner
 import { useEffect, useRef, useState, type MouseEvent, type MutableRefObject, type PointerEvent } from 'react';
 import { fitBox, placedVertices, type Point, type Section } from '../lib/footprint';
-import { gridStep, kindInfo, labelAt, straighten, lineMid, numberedMarks, snapPoint, textExtent, textLines, TEXT_FT, wallLabels, type MarkKind } from '../lib/crewMarks';
+import { gridStep, kindInfo, labelLayout, straighten, lineMid, numberedMarks, snapPoint, textExtent, textLines, TEXT_FT, type MarkKind } from '../lib/crewMarks';
 import { corners } from '../lib/shapeEdit';
 import { isPanWheel } from './DragDraw';
 
@@ -124,7 +124,7 @@ export function DrawnText({ x, y, text, ft, color = '#111827', placeholder }: { 
 
 type Box = { x: number; y: number; w: number; h: number; span: number };
 
-export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onResize, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef, placing = 'pin', onBox, onLine, onNameTap, onMoveWhole, onMoveSection, lineKind = null, straight = false }: {
+export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onResize, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef, placing = 'pin', onBox, onLine, onNameTap, onMoveWhole, onMoveSection, lineKind = null, straight = false, ghosts = [] }: {
   sections: Section[]; activeId: string; mode?: 'view' | 'mark' | 'shape'; pending?: Point[];
   /** What the armed tool draws (Nathan 2026-12-11): 'line' taps land on piers and beams instead of picking them;
    *  'area' boxes are pressed and dragged corner to corner (onBox). */
@@ -133,6 +133,8 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   lineKind?: MarkKind | null;
   /** Beams and joists: the line being drawn goes only straight across or up and down (Nathan 2026-12-21). */
   straight?: boolean;
+  /** Faint copies shown before they are added (the Repeat rows preview, Nathan 2026-12-21). */
+  ghosts?: { kind: MarkKind; pts: Point[] }[];
   /** Line tools: press and drag from start to end draws the line in one go (Nathan 2026-12-14), as well as two taps. */
   onLine?: (a: Point, b: Point) => void;
   /** Mark mode: the rep tapped a section's name on the drawing (to reword, resize or move it, Nathan 2026-12-14). */
@@ -185,6 +187,10 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   const tol = box.span / 30; // about an icon's width
   const fs = box.span / 22, sw = box.span / 150, r = box.span / 38;
   const order = [...placed.filter(p => p.s.id !== activeId), ...placed.filter(p => p.s.id === activeId)];
+  // Lengths for every section at once so none overlap; the section being edited gets first pick of the spots.
+  const dimsRev = labelLayout([...order].reverse().map(({ s, pts }) => ({ pts, size: s.id === activeId ? fs : fs * 0.8,
+    name: (s.id !== activeId || mode === 'mark') && s.walls.length > 2 && !s.nameHidden ? s.label : undefined, nameSize: fs * 0.85 })));
+  const dimsFor = (k: number) => dimsRev[order.length - 1 - k] ?? [];
 
   const toPt: ToPt = e => {
     const m = ref.current?.getScreenCTM();
@@ -340,7 +346,7 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
         </pattern>
       </defs>
       <GridScale box={box} sw={sw} fs={fs} />
-      {order.map(({ s, pts }) => {
+      {order.map(({ s, pts }, k0) => {
         const isActive = s.id === activeId, extra = s.areaType === 'porch' || (!s.includeInTotals && s.areaType !== 'attic');
         return (
           <g key={s.id} className={`${extra ? 'fp-extra' : ''} ${isActive ? '' : 'fp-other'}`}>
@@ -355,7 +361,8 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
               );
             })}
             {/* Exterior dimensions on every wall of every section (Nathan 2026-12-04) */}
-            {wallLabels(pts).map((l, k) => { const t = isActive ? fs : fs * 0.8, c = labelAt(l, l.text.length * t * 0.55, t, t * 0.3); return <text key={`d${k}`} x={c.x} y={c.y} fontSize={t} textAnchor="middle" dominantBaseline="central" className="fp-label" pointerEvents="none">{l.text}</text>; })}
+            {dimsFor(k0).map((l, k) => <g key={`d${k}`} pointerEvents="none">{l.leader && <line x1={l.leader.x1} y1={l.leader.y1} x2={l.leader.x2} y2={l.leader.y2} className="fp-leader" strokeWidth={sw * 0.6} />}
+              <text x={l.x} y={l.y} fontSize={l.h} textAnchor="middle" dominantBaseline="central" className="fp-label">{l.text}</text></g>)}
             {(!isActive || (mode === 'mark' && onNameTap)) && s.walls.length > 2 && !s.nameHidden && s.label && (() => {
               const cx = pts.reduce((t, p) => t + p.x, 0) / pts.length, cy = pts.reduce((t, p) => t + p.y, 0) / pts.length;
               // Mark mode: tap the name to make it text the rep can reword, resize and move (Nathan 2026-12-14).
@@ -427,6 +434,9 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
         );
       })}
 
+      {ghosts.length > 0 && <g opacity={0.45} pointerEvents="none">{ghosts.map((g, i) => { const k = kindInfo(g.kind); return g.pts.length > 1
+        ? <polyline key={i} points={g.pts.map(q => `${q.x},${q.y}`).join(' ')} fill="none" stroke={k.color} strokeWidth={sw * (g.kind === 'beam' ? 3 : 1.6)} strokeLinecap="round" />
+        : <MarkIcon key={i} kind={g.kind} x={g.pts[0].x} y={g.pts[0].y} r={r} sw={sw} />; })}</g>}
       {box1?.line && <line x1={box1.a.x} y1={box1.a.y} x2={box1.b.x} y2={box1.b.y} stroke="#111827" strokeWidth={sw * 1.4} strokeDasharray={`${sw * 2} ${sw * 2}`} pointerEvents="none" />}
       {box1 && !box1.line && <rect x={Math.min(box1.a.x, box1.b.x)} y={Math.min(box1.a.y, box1.b.y)} width={Math.abs(box1.b.x - box1.a.x)} height={Math.abs(box1.b.y - box1.a.y)}
         fill="url(#hatch)" fillOpacity={0.6} stroke="#111827" strokeWidth={sw} strokeDasharray={`${sw * 2} ${sw * 2}`} pointerEvents="none" />}

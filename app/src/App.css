@@ -40,6 +40,7 @@ button:disabled { opacity: .5; }
 .fp-fill { fill: #eef7e3; stroke: none; }
 .fp-wall { stroke: #2b2f33; stroke-linecap: round; }
 .fp-label { fill: var(--ink); font-weight: 600; }
+.fp-leader { stroke: #9ca3af; }
 .fp-start { fill: var(--green); }
 .fp-other .fp-fill { fill: #f1f5f9; }
 .fp-other .fp-wall { stroke: #94a3b8; }
@@ -149,6 +150,7 @@ button.wide { width: 100%; padding: 12px; }
 .fp-scale-text { fill: #6b7280; }
 .dd-preview { stroke: #2563eb; stroke-dasharray: 1 0.6; }
 .dd-preview-label { fill: #2563eb; font-weight: 700; }
+.dd-box { fill: rgba(37, 99, 235, 0.08); stroke: #2563eb; stroke-dasharray: 1 0.6; }
 .dd-end { fill: #2563eb; }
 .dd-sel { stroke: #f59e0b !important; }
 .dd-edit { background: #fffbeb; padding: 8px; border-radius: 8px; }

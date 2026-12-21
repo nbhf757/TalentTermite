@@ -131,6 +131,21 @@ export const isStraightKind = (k: MarkKind | null | undefined) => k === 'beam' |
 export function straighten(a: Point, b: Point): Point {
   return Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
 }
+/** Rows of copies (Nathan 2026-12-21, like ArcSite's Array): `count` more of the mark, each `spacingFt` further in
+ *  direction `dirDeg` (0 right, 90 down, 180 left, 270 up). Joists at 16 in, piers every 8 ft along a beam. */
+export function repeatMark<M extends Pick<Mark, 'kind' | 'pts'>>(m: M, count: number, spacingFt: number, dirDeg: number): M[] {
+  const r = (dirDeg * Math.PI) / 180, ux = Math.round(Math.cos(r) * 1e9) / 1e9, uy = Math.round(Math.sin(r) * 1e9) / 1e9;
+  const n = Math.max(0, Math.min(200, Math.floor(count)));
+  return Array.from({ length: n }, (_, k) => ({ ...m, pts: m.pts.map(q => ({
+    x: Math.round((q.x + ux * spacingFt * (k + 1)) * 100) / 100, y: Math.round((q.y + uy * spacingFt * (k + 1)) * 100) / 100 })) }));
+}
+/** The way rows of a line go by default: square to it (joists across a span), down or right. */
+export const repeatDir = (m: Pick<Mark, 'pts'>) => m.pts.length > 1 && Math.abs(m.pts[1].x - m.pts[0].x) < Math.abs(m.pts[1].y - m.pts[0].y) ? 0 : 90;
+/** Spacing choices for rows, in ft. */
+export const REPEAT_SPACINGS: { label: string; ft: number }[] = [
+  { label: '12 in', ft: 1 }, { label: '16 in', ft: 16 / 12 }, { label: '24 in', ft: 2 }, { label: '4 ft', ft: 4 }, { label: '6 ft', ft: 6 }, { label: '8 ft', ft: 8 },
+];
+
 /** A copy of a mark set beside the original (Nathan 2026-12-21: duplicate a joist or beam line): a straight-across
  *  line moves down, an up-and-down line moves right, anything else moves down and right. */
 export function duplicateMark<M extends Pick<Mark, 'kind' | 'pts'>>(m: M, gapFt = 2): M {
@@ -355,3 +370,68 @@ export const labelAt = (l: { x: number; y: number; nx: number; ny: number }, w: 
   const d = gap + Math.abs(l.nx) * w / 2 + Math.abs(l.ny) * h / 2;
   return { x: l.x + l.nx * d, y: l.y + l.ny * d };
 };
+
+/** Wall lengths placed so no two overlap (Nathan 2026-12-21: "1420'" in his video, and lengths over the house name).
+ *  Each shape's labels go just outside their wall, as labelAt does. A label that would touch one already placed, or an
+ *  obstacle (a building's name), slides along its wall, then steps further out with a short leader line back to the
+ *  wall. A wall two shapes share (same length, same spot) is labelled once. Units are the caller's (ft on screen, points
+ *  on the PDF); `measure` gives a label's width and height at the shape's size. */
+export type PlacedLabel = { i: number; x: number; y: number; w: number; h: number; text: string; leader: { x1: number; y1: number; x2: number; y2: number } | null };
+export type LabelBox = { x: number; y: number; w: number; h: number };
+export function placeLabels(
+  shapes: { pts: Point[]; size: number }[], measure: (text: string, size: number) => { w: number; h: number },
+  gapFrac = 0.3, obstacles: LabelBox[] = [],
+): PlacedLabel[][] {
+  const placed: LabelBox[] = [...obstacles];
+  const seen: { x: number; y: number; text: string; h: number }[] = [];
+  const hit = (b: LabelBox) => {
+    let area = 0;
+    for (const o of placed) {
+      const ox = Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x), oy = Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y);
+      if (ox > 0 && oy > 0) area += ox * oy;
+    }
+    return area;
+  };
+  return shapes.map(({ pts, size }) => {
+    const out: PlacedLabel[] = [];
+    for (const l of wallLabels(pts)) {
+      const { w, h } = measure(l.text, size), gap = h * gapFrac;
+      if (seen.some(s => s.text === l.text && Math.hypot(s.x - l.x, s.y - l.y) < Math.max(s.h, h))) continue; // shared wall
+      seen.push({ x: l.x, y: l.y, text: l.text, h });
+      const a = pts[l.i], b = pts[l.i + 1], len = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+      const room = Math.max(0, len / 2 - (Math.abs(ux) * w + Math.abs(uy) * h) / 2); // how far it can slide and stay beside its wall
+      const base = labelAt(l, w, h, gap), d0 = Math.hypot(base.x - l.x, base.y - l.y);
+      const cands: { x: number; y: number; out: number; along: number }[] = [];
+      for (const out of [0, 1.15, 2.3]) for (const t of [0, 0.5, -0.5, 1, -1]) {
+        if (out === 0 || t === 0 || Math.abs(t) === 1) cands.push({ x: l.x + ux * t * room, y: l.y + uy * t * room, out, along: t * room });
+      }
+      let best: { c: LabelBox; area: number; out: number; along: number } | null = null;
+      for (const c of cands) {
+        const d = d0 + c.out * h, x = c.x + l.nx * d, y = c.y + l.ny * d, box = { x: x - w / 2, y: y - h / 2, w, h }, area = hit(box);
+        if (!best || area < best.area - 1e-9) best = { c: box, area, out: c.out, along: c.along };
+        if (area === 0) break;
+      }
+      const bx = best!.c;
+      placed.push(bx);
+      const cx = bx.x + w / 2, cy = bx.y + h / 2, foot = { x: l.x + ux * best!.along, y: l.y + uy * best!.along };
+      const edge = d0 - Math.abs(l.nx) * w / 2 - Math.abs(l.ny) * h / 2 + best!.out * h; // label's near edge, from the wall
+      out.push({ i: l.i, x: cx, y: cy, w, h, text: l.text,
+        leader: best!.out > 0 ? { x1: foot.x, y1: foot.y, x2: foot.x + l.nx * edge, y2: foot.y + l.ny * edge } : null });
+    }
+    return out;
+  });
+}
+
+/** Centre of a section's outline, where its name is written (same average the drawings use). */
+export const nameAt = (pts: Point[]) => ({ x: pts.reduce((t, p) => t + p.x, 0) / pts.length, y: pts.reduce((t, p) => t + p.y, 0) / pts.length });
+
+/** Wall lengths for the on-screen drawings, kept clear of each other and of the building names (Nathan 2026-12-21). */
+export function labelLayout(shapes: { pts: Point[]; size: number; name?: string; nameSize?: number }[]): PlacedLabel[][] {
+  const measure = (t: string, s: number) => ({ w: t.length * s * 0.55, h: s });
+  const names = shapes.filter(s => s.name && s.pts.length > 3).map(s => {
+    const c = nameAt(s.pts), ns = s.nameSize ?? s.size, w = s.name!.length * ns * 0.55;
+    return { x: c.x - w / 2, y: c.y - ns * 0.8, w, h: ns };
+  });
+  return placeLabels(shapes, measure, 0.3, names);
+}
+

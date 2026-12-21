@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState, type Dispatch, type PointerEvent, type SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent, type SetStateAction } from 'react';
 import {
   computeSection, countsExterior, detachedSpot, exteriorLf, needsOverrideReview, placedVertices, totals,
   type AreaType, type Point, type Section, type Wall,
 } from '../lib/footprint';
-import { clampTextFt, drawingProblems, duplicateMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
+import { clampTextFt, drawingProblems, duplicateMark, REPEAT_SPACINGS, repeatDir, repeatMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
 import { addCorner, moveCorner, removeCorner } from '../lib/shapeEdit';
 import PlanEditor, { MarkIcon, type ToPt } from '../components/PlanEditor';
 import DragDraw from '../components/DragDraw';
@@ -57,25 +57,58 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
   // Undo for everything on the drawing (Nathan 2026-12-14): walls, marks, text, sections. Changes within a moment of
   // each other (one drag, one word typed) undo together.
   const history = useRef<Section[][]>([]);
+  const future = useRef<Section[][]>([]); // Redo (Nathan 2026-12-21): what Undo took back, until something new is drawn
   const lastChange = useRef(0);
   const [, setUndoCount] = useState(0);
   const setSections: Dispatch<SetStateAction<Section[]>> = v => {
     const now = Date.now();
-    if (now - lastChange.current > 700) { history.current = [...history.current.slice(-49), sections]; setUndoCount(history.current.length); }
+    if (now - lastChange.current > 700) { history.current = [...history.current.slice(-49), sections]; setUndoCount(c => c + 1); }
+    future.current = [];
     lastChange.current = now;
     setSectionsRaw(v);
   };
   const undo = () => {
     const prev = history.current.pop(); if (!prev) return;
-    lastChange.current = 0; setUndoCount(history.current.length);
+    future.current = [...future.current, sections];
+    lastChange.current = 0; setUndoCount(c => c + 1);
     setSectionsRaw(prev); setPending([]); setSelected(null); setSelCorner(null);
   };
-  const canUndo = history.current.length > 0;
+  const redo = () => {
+    const next = future.current.pop(); if (!next) return;
+    history.current = [...history.current, sections];
+    lastChange.current = 0; setUndoCount(c => c + 1);
+    setSectionsRaw(next); setPending([]); setSelected(null); setSelCorner(null);
+  };
+  const canUndo = history.current.length > 0, canRedo = future.current.length > 0;
+  // Two fingers tapped = Undo, three = Redo, as in Procreate (Nathan 2026-12-21). The buttons stay too.
+  const screenRef = useRef<HTMLDivElement>(null);
+  const undoRef = useRef(undo), redoRef = useRef(redo);
+  undoRef.current = undo; redoRef.current = redo;
+  useEffect(() => {
+    const el = screenRef.current; if (!el) return;
+    let t0 = 0, most = 0, moved = false, start = new Map<number, { x: number; y: number }>();
+    const onStart = (e: TouchEvent) => {
+      if (!most) { t0 = Date.now(); moved = false; start = new Map(); }
+      for (const t of Array.from(e.changedTouches)) start.set(t.identifier, { x: t.clientX, y: t.clientY });
+      most = Math.max(most, e.touches.length);
+    };
+    const onMove = (e: TouchEvent) => {
+      for (const t of Array.from(e.changedTouches)) { const a = start.get(t.identifier); if (a && Math.hypot(t.clientX - a.x, t.clientY - a.y) > 12) moved = true; }
+    };
+    const onEnd = (e: TouchEvent) => {
+      if (e.touches.length) return;
+      if (!moved && Date.now() - t0 < 350) { if (most === 2) undoRef.current(); else if (most === 3) redoRef.current(); }
+      most = 0;
+    };
+    el.addEventListener('touchstart', onStart, { passive: true }); el.addEventListener('touchmove', onMove, { passive: true });
+    el.addEventListener('touchend', onEnd); el.addEventListener('touchcancel', onEnd);
+    return () => { el.removeEventListener('touchstart', onStart); el.removeEventListener('touchmove', onMove); el.removeEventListener('touchend', onEnd); el.removeEventListener('touchcancel', onEnd); };
+  }, []);
   const [activeIdRaw, setActiveId] = useState(sections[0].id);
   const activeId = sections.some(s => s.id === activeIdRaw) ? activeIdRaw : sections[0].id; // undo can remove a section
   const [len, setLen] = useState('');
   const [dir, setDir] = useState(0);
-  type Mode = 'pad' | 'drag' | 'shape' | 'mark';
+  type Mode = 'pad' | 'drag' | 'box' | 'shape' | 'mark';
   const [mode, setModeState] = useState<Mode>(() => {
     try { return localStorage.getItem('talent.drawMode') === 'drag' ? 'drag' : 'pad'; } catch { return 'pad'; }
   });
@@ -149,6 +182,22 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
   const addBox = (a: Point, b: Point) => { if (!markKind) return; setSelected(addMark({ kind: markKind, pts: [a, b] })); setPending([]); };
   const addLine = (a: Point, b: Point) => { if (!markKind) return; setSelected(addMark({ kind: markKind, pts: [a, isStraightKind(markKind) ? straighten(a, b) : b] })); setPending([]); };
   // Duplicate the selected mark beside itself and select the copy, ready to drag (Nathan 2026-12-21).
+  // Rows (Nathan 2026-12-21): more of the selected joist, beam or pier at a set spacing. One Undo takes them all back.
+  const [rep, setRep] = useState<{ id: string; count: string; spacing: number; custom: string; dir: number } | null>(null);
+  const repGhosts = (() => {
+    if (!rep || rep.id !== selected) return [];
+    const m = sections.flatMap(x => x.marks ?? []).find(k => k.id === rep.id), n = parseInt(rep.count, 10), sp = rep.custom.trim() ? parseFloat(rep.custom) / 12 : rep.spacing;
+    return m && n > 0 && sp > 0 ? repeatMark(m, n, sp, rep.dir) : [];
+  })();
+  const addRows = () => {
+    if (!rep) return;
+    const owner = sections.find(s => s.marks?.some(m => m.id === rep.id)); const m = owner?.marks?.find(k => k.id === rep.id);
+    const n = parseInt(rep.count, 10), sp = rep.custom.trim() ? parseFloat(rep.custom) / 12 : rep.spacing;
+    if (!owner || !m || !(n > 0) || !(sp > 0)) return;
+    const copies = repeatMark(m, n, sp, rep.dir).map(c => ({ ...c, id: crypto.randomUUID() }));
+    setSections(ss => ss.map(s => (s.id === owner.id ? { ...s, marks: [...(s.marks ?? []), ...copies] } : s)));
+    setRep(null); setSelected(null);
+  };
   const duplicate = (id: string) => {
     const owner = sections.find(s => s.marks?.some(m => m.id === id)); const m = owner?.marks?.find(k => k.id === id);
     if (!owner || !m) return;
@@ -170,6 +219,15 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
     // Off a detached building, the new piece belongs to that building (a lean-to), not to the house's crawl space.
     const like = active.detached ? { label: `${active.label ?? 'Building'} add-on`, areaType: active.areaType, includeInTotals: active.includeInTotals, exterior: active.exterior, detached: true } : {};
     const s = { ...newSection(sections.length + 1), ...like, origin: start, walls: [wall] };
+    setSections(ss => [...ss, s]); setActiveId(s.id);
+  };
+  // Box tool (Nathan 2026-12-21, like ArcSite's Rectangle and Xactimate's rooms): one drag makes four walls. An empty
+  // section takes it; otherwise it becomes a new section there (a detached building's add-on stays detached).
+  const boxWalls = (w: number, h: number): Wall[] => [{ lengthFt: w, dirDeg: 0 }, { lengthFt: h, dirDeg: 90 }, { lengthFt: w, dirDeg: 180 }, { lengthFt: h, dirDeg: 270 }];
+  const addBoxShape = (at: Point, w: number, h: number) => {
+    if (!active.walls.length) { update({ origin: at, walls: boxWalls(w, h) }); return; }
+    const like = active.detached ? { label: `${active.label ?? 'Building'} add-on`, areaType: active.areaType, includeInTotals: active.includeInTotals, exterior: active.exterior, detached: true } : {};
+    const s = { ...newSection(sections.length + 1), ...like, origin: at, walls: boxWalls(w, h) };
     setSections(ss => [...ss, s]); setActiveId(s.id);
   };
   // Tyler 2026-12-15: slide the whole section (foundation walls) in Edit shape; lengths stay the same.
@@ -213,7 +271,7 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
 
   const doorMissing = drawingProblems(sections);
   return (
-    <div className="screen">
+    <div className="screen" ref={screenRef}>
       {doorMissing.length > 0 && <ul className="warn small">{doorMissing.map(d => <li key={d}>{d} You can't go on until this is done.</li>)}</ul>}
       {/* Tyler 2026-12-15: a slab home has no crawl space door. One tap sets the crawl space sections to slab. */}
       {doorMissing.some(d => d.includes('crawl space door')) && (
@@ -313,8 +371,10 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
       <div className="chips" style={{ marginBottom: 8 }}>
         <button className={mode === 'pad' ? 'opt active' : 'opt'} onClick={() => setMode('pad')}>Arrow pad</button>
         <button className={mode === 'drag' ? 'opt active' : 'opt'} onClick={() => setMode('drag')}>Drag to draw</button>
+        <button className={mode === 'box' ? 'opt active' : 'opt'} onClick={() => setMode('box')} title="Drag corner to corner for a whole rectangle">▭ Box</button>
         <button className={mode === 'shape' ? 'opt active' : 'opt'} onClick={() => setMode('shape')} disabled={active.walls.length < 2}>Edit shape</button>
-        <button className="opt undo-btn" onClick={undo} disabled={!canUndo} title="Undo the last change to the drawing">↶ Undo</button>
+        <button className="opt undo-btn" onClick={undo} disabled={!canUndo} title="Undo the last change to the drawing (or tap with two fingers)">↶ Undo</button>
+        <button className="opt undo-btn" onClick={redo} disabled={!canRedo} title="Redo what Undo took back (or tap with three fingers)">↷ Redo</button>
         {/* Tyler 2026-12-14 couldn't find where to mark damaged lumber: the marks button now says what is in it and stands out. */}
         <button className={mode === 'mark' ? 'opt active marks-btn' : 'opt marks-btn'} onClick={() => setMode('mark')}>✏️ Marks: damage, lumber, notes, text{marks.length ? ` (${marks.length})` : ''}</button>
         <button className={`door-btn${mode === 'mark' && markKind === 'door' ? ' active' : ''}${dragKind === 'door' ? ' dragging' : ''}`}
@@ -372,7 +432,7 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
           placing={!markKind ? 'none' : isLineKind(markKind) ? 'line' : isAreaKind(markKind) ? 'area' : 'pin'} onBox={addBox}
           lineKind={markKind && isLineKind(markKind) ? markKind : null} straight={isStraightKind(markKind)}
           onTap={onTap} onMove={moveMark} onResize={onResize} selected={selected} onSelect={setSelected} onLine={addLine} onNameTap={nameToText}
-          onMoveWhole={(id, pts) => patchMark(id, { pts })} />
+          onMoveWhole={(id, pts) => patchMark(id, { pts })} ghosts={repGhosts} />
         {markKind && (isLineKind(markKind) || isAreaKind(markKind)) && pending.length > 0 && (
           <div className="chips">
             <span className="small">{isAreaKind(markKind) ? 'Now tap the opposite corner.' : `Now tap where the ${kindInfo(markKind).label.toLowerCase()} ends.`}</span>
@@ -396,7 +456,30 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
         {sel && sel.kind !== 'text' && (
           <div className="card mark-edit">
             <div className="row-between"><strong>{sel.n ? `${sel.n}. ` : ''}{kindInfo(sel.kind).label}</strong>
-              <span><button onClick={() => setSelected(null)}>Done</button> {sel.kind !== 'door' && <button onClick={() => duplicate(sel.id)}>Duplicate</button>} <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></span></div>
+              <span><button onClick={() => setSelected(null)}>Done</button> {sel.kind !== 'door' && <button onClick={() => duplicate(sel.id)}>Duplicate</button>} {sel.kind !== 'door' && <button className={rep?.id === sel.id ? 'active' : undefined} onClick={() => setRep(rep?.id === sel.id ? null : { id: sel.id, count: '4', spacing: sel.kind === 'joist' ? 16 / 12 : 8, custom: '', dir: repeatDir(sel) })}>Repeat</button>} <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></span></div>
+            {rep?.id === sel.id && (() => {
+              const n = parseInt(rep.count, 10), sp = rep.custom.trim() ? parseFloat(rep.custom) / 12 : rep.spacing, ok = n > 0 && sp > 0;
+              const inches = Math.round(sp * 12 * 10) / 10, span = ok ? Math.round(n * sp * 12) : 0;
+              return (
+                <div className="repeat-box">
+                  <div className="row">
+                    <label>How many more<input inputMode="numeric" style={{ width: 60 }} value={rep.count} onChange={e => setRep({ ...rep, count: e.target.value })} /></label>
+                    <label>Or spacing (in)<input inputMode="decimal" style={{ width: 70 }} placeholder={String(inches)} value={rep.custom} onChange={e => setRep({ ...rep, custom: e.target.value })} /></label>
+                  </div>
+                  <div className="chips"><span className="small">Spacing</span>
+                    {REPEAT_SPACINGS.map(o => <button key={o.label} className={!rep.custom.trim() && Math.abs(rep.spacing - o.ft) < 0.01 ? 'opt active' : 'opt'} onClick={() => setRep({ ...rep, spacing: o.ft, custom: '' })}>{o.label}</button>)}
+                  </div>
+                  <div className="chips"><span className="small">Going</span>
+                    {DIRS.map(d => <button key={d.deg} aria-label={`Going ${d.deg === 0 ? 'right' : d.deg === 90 ? 'down' : d.deg === 180 ? 'left' : 'up'}`} className={rep.dir === d.deg ? 'opt active' : 'opt'} onClick={() => setRep({ ...rep, dir: d.deg })}>{d.label}</button>)}
+                  </div>
+                  <div className="chips">
+                    <button className="primary" disabled={!ok} onClick={addRows}>{ok ? `Add ${n} more, ${inches} in apart` : 'Add'}</button>
+                    <button onClick={() => setRep(null)}>Cancel</button>
+                    {ok && <span className="muted small">Covers {Math.floor(span / 12)}' {span % 12}". Undo takes them all back.</span>}
+                  </div>
+                </div>
+              );
+            })()}
             {isLineKind(sel.kind) && <p className="muted small" style={{ margin: '2px 0' }}>Drag the line to move it, or drag its ends to stretch it. Duplicate puts a copy right beside it.</p>}
             {kindInfo(sel.kind).sized && (
               <div className="row">
@@ -425,8 +508,8 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
             ))}
           </ol>
         )}
-      </>) : mode === 'drag' ? <DragDraw walls={active.walls} origin={active.origin} others={sections.filter(s => s.id !== activeId && s.walls.length).map(s => ({ id: s.id, label: s.nameHidden ? '' : s.label ?? '', pts: placedVertices(s), extra: sectionIsExtra(s) }))}
-        onChange={walls => update({ walls })} onBranch={branch} onUndo={undo} canUndo={canUndo} detached={!!active.detached} /> : (<>
+      </>) : mode === 'drag' || mode === 'box' ? <DragDraw box={mode === 'box'} onBox={addBoxShape} walls={active.walls} origin={active.origin} others={sections.filter(s => s.id !== activeId && s.walls.length).map(s => ({ id: s.id, label: s.nameHidden ? '' : s.label ?? '', pts: placedVertices(s), extra: sectionIsExtra(s) }))}
+        onChange={walls => update({ walls })} onBranch={branch} onUndo={undo} canUndo={canUndo} onRedo={redo} canRedo={canRedo} detached={!!active.detached} /> : (<>
       <PlanEditor sections={sections} activeId={activeId} />
 
       <div className="wall-entry">
