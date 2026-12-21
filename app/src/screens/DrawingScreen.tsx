@@ -3,12 +3,36 @@ import {
   computeSection, countsExterior, detachedSpot, exteriorLf, needsOverrideReview, placedVertices, totals,
   type AreaType, type Point, type Section, type Wall,
 } from '../lib/footprint';
-import { clampTextFt, drawingProblems, duplicateMark, REPEAT_SPACINGS, repeatDir, repeatMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
+import { clampTextFt, crewDrawing, drawingProblems, duplicateMark, REPEAT_SPACINGS, repeatDir, repeatMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
 import { addCorner, moveCorner, removeCorner } from '../lib/shapeEdit';
 import PlanEditor, { MarkIcon, type Hide, type ToPt } from '../components/PlanEditor';
 import DragDraw from '../components/DragDraw';
 import SketchImport from '../components/SketchImport';
 import { extraToWalls, type SketchExtra } from '../lib/sketchImport';
+import { drawingTitle, sendToCompanyCam, type CcSend } from '../lib/drawingImage';
+
+type CcCustomer = { first_name?: string; last_name?: string; address?: string; city?: string };
+/** Send to CompanyCam (Nathan 2026-12-21): the drawing as a picture on this home's CompanyCam job, any time. */
+function CompanyCamSend({ sections, customer, rep }: { sections: Section[]; customer?: CcCustomer; rep?: string }) {
+  const [st, setSt] = useState<{ busy?: boolean; done?: CcSend; err?: string }>({});
+  if (!sections.some(s => s.walls.length)) return null;
+  const go = async () => {
+    const map = crewDrawing(sections, sectionIsExtra);
+    if (!map) return;
+    setSt({ busy: true });
+    try { setSt({ done: await sendToCompanyCam(map, drawingTitle(customer ?? {}, rep ?? ''), customer?.address ?? '', customer?.city ?? '') }); }
+    catch (e) { setSt({ err: (e as Error).message }); }
+  };
+  return (
+    <div className="cc-send">
+      <button onClick={go} disabled={st.busy}>{st.busy ? 'Sending…' : '📷 Send drawing to CompanyCam'}</button>
+      {st.done && 'sent' in st.done && <span className="small"> Added to {st.done.project.url ? <a href={st.done.project.url} target="_blank" rel="noreferrer">{st.done.project.name || 'the CompanyCam job'}</a> : (st.done.project.name || 'the CompanyCam job')} as a photo tagged Drawing.</span>}
+      {st.done && 'held' in st.done && <span className="small muted"> {st.done.note}</span>}
+      {st.err && <span className="small warn"> {st.err}</span>}
+      {!st.done && !st.err && <p className="small muted">Adds the drawing (lengths, marks and notes) as a photo on this home's CompanyCam job for the crew. Each tap adds a new copy. Signed proposals send theirs on their own. Draw on it or add notes in CompanyCam.</p>}
+    </div>
+  );
+}
 
 const DIRS: { label: string; deg: number }[] = [
   { label: '→', deg: 0 }, { label: '↓', deg: 90 }, { label: '←', deg: 180 }, { label: '↑', deg: 270 },
@@ -51,8 +75,8 @@ function sharedWall(x: SketchExtra, house: Wall[]) {
 /** Garages, porches, stoops and decks: on the drawing, but not crawl space. */
 export const sectionIsExtra = (s: Section) => s.areaType === 'porch' || (!s.includeInTotals && s.areaType !== 'attic');
 
-export default function DrawingScreen({ sections, setSections: setSectionsRaw }: {
-  sections: Section[]; setSections: Dispatch<SetStateAction<Section[]>>;
+export default function DrawingScreen({ sections, setSections: setSectionsRaw, customer, rep: repName }: {
+  sections: Section[]; setSections: Dispatch<SetStateAction<Section[]>>; customer?: CcCustomer; rep?: string;
 }) {
   // Undo for everything on the drawing (Nathan 2026-12-14): walls, marks, text, sections. Changes within a moment of
   // each other (one drag, one word typed) undo together.
@@ -573,6 +597,7 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
         <div><span>Interior</span><strong>{sum.interiorSf} sq ft</strong></div>
         <div><span>Attic</span><strong>{sum.atticSf} sq ft</strong></div>
       </div>
+      <CompanyCamSend sections={sections} customer={customer} rep={repName} />
     </div>
   );
 }

@@ -312,6 +312,12 @@ export function crewMap(sections: Section[], isExtra: (s: Section) => boolean): 
 
 /** The drawing for the customer's proposal (Nathan 2026-12-04): every section with its marks. The rep's notes and
  *  typed text show too (Nathan 2026-12-04: helpful for the customer); joist totals stay on the crew map. Null when nothing is drawn. */
+/** The crew's copy for CompanyCam (Nathan 2026-12-21): outline, lengths, every mark and note; null with no walls. */
+export function crewDrawing(sections: Section[], isExtra: (s: Section) => boolean): CrewMap | null {
+  if (!sections.some(s => s.walls.length)) return null;
+  return drawingMap(sections, isExtra, true);
+}
+
 export function proposalPlan(sections: Section[], isExtra: (s: Section) => boolean): CrewMap | null {
   if (!sections.some(s => s.walls.length)) return null;
   return drawingMap(sections, isExtra, false);

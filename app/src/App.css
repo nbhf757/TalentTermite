@@ -1075,3 +1075,7 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 /* Magnifier above the finger while dragging (Nathan 2026-12-21) */
 .dragdraw, .plan-wrap { position: relative; }
 .lens { position: absolute; pointer-events: none; border-radius: 50%; overflow: hidden; border: 3px solid #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35); background: #fff; z-index: 5; }
+
+/* Send drawing to CompanyCam (Nathan 2026-12-21) */
+.cc-send { margin-top: 14px; }
+.cc-send p { margin: 6px 0 0; }

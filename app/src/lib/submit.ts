@@ -57,7 +57,7 @@ export function buildSubmission(i: SubmitInput) {
   };
 }
 
-export async function submitProposal(payload: ReturnType<typeof buildSubmission> & { email_to_sign?: boolean }): Promise<SubmitResult> {
+export async function submitProposal(payload: ReturnType<typeof buildSubmission> & { email_to_sign?: boolean; drawing_image?: string | null }): Promise<SubmitResult> {
   if (!supabase) throw new Error('The app is not connected to the server.');
   const { data: s } = await supabase.auth.getSession();
   if (!s.session) throw new Error('Sign in to send this proposal to the office.');

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DrawingScreen, { newSection, sectionIsExtra } from './screens/DrawingScreen';
 import DrawingBoundary from './components/DrawingBoundary';
-import { drawingProblems, proposalPlan, woodCounts } from './lib/crewMarks';
+import { crewDrawing, drawingProblems, proposalPlan, woodCounts } from './lib/crewMarks';
+import { drawingForProposal, drawingTitle } from './lib/drawingImage';
 import InspectionScreen from './screens/InspectionScreen';
 import WorkScreen, { emptyWork, type Work } from './screens/WorkScreen';
 import CustomerScreen, { emptyCustomer, type Brand, type Customer } from './screens/CustomerScreen';
@@ -271,7 +272,7 @@ export default function App() {
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
         clientRef: so.clientRef, sections, answers, customerSig: so.customerSig, repSig: so.repSig, signedAt: so.signedAt, customerPrintName: so.customerPrintName, photos,
       });
-      const r = await submitProposal(payload);
+      const r = await submitProposal({ ...payload, drawing_image: await drawingForProposal(crewDrawing(sections, sectionIsExtra), drawingTitle(customer, fullName)) });
       setSignoff({ ...so, save: { status: 'saved', number: r.number, emailed: r.emailed, emailNote: r.email_note, frNote: r.fr?.note, frTasks: r.fr?.task_ids?.length, frDoc: !!r.fr?.document_id } });
       dropCloudDraft();
     } catch (e) {
@@ -287,7 +288,7 @@ export default function App() {
       const r = await submitProposal({ ...buildSubmission({
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
         clientRef: so.clientRef, sections, answers, customerSig: null, repSig: null, signedAt: null, photos,
-      }), email_to_sign: emailToSign });
+      }), email_to_sign: emailToSign, drawing_image: await drawingForProposal(crewDrawing(sections, sectionIsExtra), drawingTitle(customer, fullName)) });
       setSignoff({ ...so, unsigned: { status: 'saved', number: r.number, at: new Date().toISOString(), frNote: r.fr?.note, frDoc: !!r.fr?.document_id,
         emailedTo: r.sign_emailed ? customer.email : undefined, emailNote: emailToSign ? r.sign_note : undefined } });
       dropCloudDraft();
@@ -461,7 +462,7 @@ export default function App() {
           onChange={setWdi} onSend={sendWdi} onDrawing={() => setStep('Drawing')}
           // Repairs from a WDI are real estate work: RE prices, due at closing, no down payment (Nathan 2026-12-15).
           onMakeProposal={() => { setWdi({ ...wdi, on: false }); setWork({ ...work, closing: true, down: {} }); setStep('Proposal'); }} />}
-        {shownStep === 'Drawing' && <DrawingBoundary><DrawingScreen sections={sections} setSections={setSections} /></DrawingBoundary>}
+        {shownStep === 'Drawing' && <DrawingBoundary><DrawingScreen sections={sections} setSections={setSections} customer={customer} rep={fullName} /></DrawingBoundary>}
         {shownStep === 'Inspection' && (
           <InspectionScreen answers={answers} onChange={setAnswers} comments={comments} onComments={setComments} />
         )}

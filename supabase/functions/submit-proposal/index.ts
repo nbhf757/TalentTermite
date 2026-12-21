@@ -9,6 +9,7 @@
 // (APP_URL/?sign=<token>, 30 days). The customer page calls this function with { action: 'view' | 'sign', token }.
 // Those two actions need no login (the token is the key); everything else needs a signed-in Talent user.
 // Deployed with verify_jwt off for that reason: the rep path checks the user's JWT itself below.
+import { pushDrawing } from './ccpush.ts';
 import { chosenBlocks, choiceTotals, type Block, type Choice } from './choice.ts';
 import { buildAddOns } from './frjob.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
@@ -43,6 +44,8 @@ type Payload = {
   signatures?: { customer: string; rep: string; customer_name?: string } | null;
   email_to_sign?: boolean;
   crew_map?: unknown;
+  /** The drawing as a JPEG in the rep's own rep-photos folder (<user id>/<ms>-<n>.jpg), for CompanyCam (Nathan 2026-12-21). */
+  drawing_image?: string | null;
 };
 /** What the sold-job steps need, from the rep's payload or from the saved proposal (customer signed online). */
 type SoldInfo = { payment_method: Payload['payment_method']; doc: Doc; quote: { total: number; down_amount: number } };
@@ -723,7 +726,8 @@ const store = (db: Db) => (path: string, body: Uint8Array, contentType: string) 
   db.storage.from('proposals').upload(path, body, { contentType, upsert: true }).then(r => { if (r.error) throw r.error; });
 
 type Signed = { id: string; number: number; pdf: Uint8Array; frCustomerId: string | null; email: string | null; firstName: string;
-  names: { customer: string; rep: string }; p: SoldInfo; lines: Record<string, unknown>[]; crew?: CrewMap | null };
+  names: { customer: string; rep: string }; p: SoldInfo; lines: Record<string, unknown>[]; crew?: CrewMap | null;
+  address?: string | null; city?: string | null };
 /** Customer copy, materials list and FieldRoutes. Never throws for email/BOM/FR problems: they come back as notes. */
 async function finishSigned(db: Db, s: Signed) {
   const { id, number, pdf, p, names } = s;
@@ -760,7 +764,36 @@ async function finishSigned(db: Db, s: Signed) {
     } catch (err) { bomNote = `Materials list failed: ${(err as Error).message}`; console.error('bom', bomNote); }
 
     const fr = await writeBack(db, id, number, cust.fr_customer_id, pdf, true, p, names.rep, s.lines);
+    await drawingToCompanyCam(db, id, number, names.rep, s.address ?? null, s.city ?? null);
     return { emailed, email_note: note, bom_note: bomNote, fr };
+}
+
+// ---------- drawing to CompanyCam (Nathan 2026-12-21) ----------
+const DRAWING_JPG = /^[0-9a-f-]{36}\/\d{10,16}-\d{1,6}\.jpg$/i;
+/** At save time: copy the rep's drawing picture next to the proposal, so it can go to CompanyCam once signed (also
+ *  when the customer signs online days later). Never fails the save. */
+async function keepDrawing(db: Db, repId: string, dir: string, path: string | null | undefined) {
+  if (!path || !DRAWING_JPG.test(path) || !path.startsWith(`${repId}/`)) return;
+  try {
+    const { data: blob, error } = await db.storage.from('rep-photos').download(path);
+    if (error || !blob) throw new Error(error?.message ?? 'missing');
+    await store(db)(`${dir}/drawing.jpg`, new Uint8Array(await blob.arrayBuffer()), 'image/jpeg');
+  } catch (e) { console.error('drawing copy', (e as Error).message); }
+}
+/** Once signed: the drawing goes on the home's CompanyCam job for the crew (or waits until the job is made). */
+async function drawingToCompanyCam(db: Db, id: string, number: number, rep: string, address: string | null, city: string | null) {
+  const token = Deno.env.get('COMPANYCAM_TOKEN');
+  if (!token || !address) return;
+  try {
+    const path = `${number}/drawing.jpg`;
+    const { data: there } = await db.storage.from('proposals').list(`${number}`, { search: 'drawing.jpg' });
+    if (!there?.some((f: { name: string }) => f.name === 'drawing.jpg')) return;
+    const caption = `Crew map - SOLD proposal #${number} - ${rep} - ${new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York' })}`;
+    const r = await pushDrawing(db, token, { bucket: 'proposals', path, address, city, caption, proposalId: id });
+    await db.from('fr_sync_log').insert({ proposal_id: id, action: 'cc_drawing', response: r, ok: true });
+  } catch (e) {
+    await db.from('fr_sync_log').insert({ proposal_id: id, action: 'cc_drawing', response: { error: (e as Error).message }, ok: false });
+  }
 }
 
 // ---------- signed alert ----------
@@ -853,14 +886,14 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
   type LinkRow = { id: string; number: number; status: string; doc: Doc; total: number; down_payment_amount: number | null; payment_method: string | null;
     financing_plan: string | null; updated_at: string; sign_expires_at: string | null; first_viewed_at: string | null; rep_id: string; crew_map: unknown; customer: unknown; rep: unknown };
   const { data: r } = await db.from('proposals')
-    .select('id, number, status, doc, total, down_payment_amount, payment_method, financing_plan, updated_at, sign_expires_at, first_viewed_at, rep_id, crew_map, customer:customers(first_name, last_name, email, phone, address, fr_customer_id), rep:profiles!proposals_rep_id_fkey(full_name)')
+    .select('id, number, status, doc, total, down_payment_amount, payment_method, financing_plan, updated_at, sign_expires_at, first_viewed_at, rep_id, crew_map, customer:customers(first_name, last_name, email, phone, address, city, fr_customer_id), rep:profiles!proposals_rep_id_fkey(full_name)')
     .eq('sign_token_hash', await tokenHash(b.token!)).maybeSingle() as unknown as { data: LinkRow | null };
   if (!r) return json({ error: 'This link is not valid anymore. A newer one may have been sent, or call us.' }, 404);
   const doc = r.doc as Doc, phone = doc?.company?.phone ?? '';
   if (r.status === 'signed') return json({ signed: true, number: r.number, brand: doc.brand, phone });
   if (!['sent', 'viewed'].includes(r.status) || !r.sign_expires_at || new Date(r.sign_expires_at) < new Date())
     return json({ error: `This link has expired. Call us at ${phone} and we will send a new one.` }, 410);
-  const cust = r.customer as unknown as { first_name: string | null; last_name: string | null; email: string | null; fr_customer_id: string | null };
+  const cust = r.customer as unknown as { first_name: string | null; last_name: string | null; email: string | null; fr_customer_id: string | null; address?: string | null; city?: string | null };
   const repName = (r.rep as unknown as { full_name: string } | null)?.full_name ?? 'Talent';
 
   if (b.action === 'ping') { // how long the page stayed on screen (Nathan 2026-12-18)
@@ -921,7 +954,7 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
     }
     const { data: lines } = await db.from('proposal_lines').select('price_item_id, name, qty, unit_price, line_total').eq('proposal_id', r.id) as unknown as { data: Record<string, unknown>[] | null };
     const p: SoldInfo = { payment_method: method, doc: signedDoc, quote: kept ? { total: kept.total, down_amount: kept.down.amount } : { total: Number(r.total), down_amount: Number(r.down_payment_amount ?? 0) } };
-    const done = await finishSigned(db, { id: r.id, number: r.number, pdf, frCustomerId: cust.fr_customer_id, email: cust.email, firstName: cust.first_name ?? '', names, p, lines: lines ?? [], crew: cleanMap(r.crew_map) });
+    const done = await finishSigned(db, { id: r.id, number: r.number, pdf, frCustomerId: cust.fr_customer_id, email: cust.email, firstName: cust.first_name ?? '', names, p, lines: lines ?? [], crew: cleanMap(r.crew_map), address: cust.address ?? null, city: cust.city ?? null });
     await signedAlert(db, { id: r.id, number: r.number, customer: names.customer, rep: repName, online: true, payment: METHOD_TEXT[method],
       total: p.quote.total, down: p.quote.down_amount, outNames, pdf });
     return json({ signed: true, number: r.number, emailed: done.emailed, card: method === 'card', portal_url: method === 'card' ? await portalUrl(db) : null, brand: doc.brand, phone });
@@ -1041,6 +1074,7 @@ Deno.serve(async req => {
     const hash = await sha256(pdf);
     const dir = `${number}`;
     const up = store(db);
+    await keepDrawing(db, rep.id, dir, p.drawing_image);
 
     if (!sigs) {
       await up(`${dir}/unsigned.pdf`, pdf, 'application/pdf');
@@ -1062,7 +1096,7 @@ Deno.serve(async req => {
     ]).throwOnError();
     await db.from('proposals').update({ signed_pdf_path: `${dir}/signed.pdf`, signed_pdf_sha256: hash }).eq('id', id).throwOnError();
 
-    const done = await finishSigned(db, { id, number, pdf, frCustomerId: cust.fr_customer_id, email: c.email, firstName: c.first_name ?? '', names, p, lines: p.lines, crew: cleanMap(p.crew_map) });
+    const done = await finishSigned(db, { id, number, pdf, frCustomerId: cust.fr_customer_id, email: c.email, firstName: c.first_name ?? '', names, p, lines: p.lines, crew: cleanMap(p.crew_map), address: c.address ?? null, city: c.city ?? null });
     await signedAlert(db, { id, number, customer: names.customer, rep: names.rep, online: false,
       payment: p.payment_method ? METHOD_TEXT[p.payment_method] : 'not chosen', total: p.quote.total, down: p.quote.down_amount, outNames: [], pdf });
     return json({ proposal_id: id, number, status: 'signed', ...done });
