@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  areaSf, closureGapFt, computeSection, needsOverrideReview, perimeterLf,
+  areaSf, closureGapFt, computeSection, detachedSpot, exteriorLf, needsOverrideReview, perimeterLf,
   snap90, totals, turn, type Section, type Wall,
 } from './footprint';
 
@@ -109,5 +109,19 @@ describe('footprint math', () => {
     expect(snap90(84)).toBe(90);
     expect(snap90(-10)).toBe(0);
     expect(snap90(350)).toBe(0);
+  });
+});
+
+describe('detached buildings (Nathan 2026-12-21)', () => {
+  const box = (w: number, d: number) => [{ lengthFt: w, dirDeg: 0 }, { lengthFt: d, dirDeg: 90 }, { lengthFt: w, dirDeg: 180 }, { lengthFt: d, dirDeg: 270 }];
+  it('counts the whole outside line of a detached building, ignoring any shared wall', () => {
+    const shed = { id: 's', areaType: 'slab' as const, includeInTotals: false, exterior: true, walls: box(10, 12), detached: true, sharedWallLf: 10 };
+    expect(exteriorLf(shed)).toBe(44);
+    expect(totals([shed]).interiorSf).toBe(0);
+  });
+  it('places a new detached building to the right of the house with a yard between', () => {
+    expect(detachedSpot([{ walls: box(40, 30), origin: null }])).toEqual({ x: 55, y: 0 });
+    expect(detachedSpot([{ walls: box(42, 30), origin: { x: 0, y: -3 } }])).toEqual({ x: 60, y: -5 });
+    expect(detachedSpot([])).toEqual({ x: 0, y: 0 });
   });
 });

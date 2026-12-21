@@ -141,11 +141,13 @@ export function closingWall(walls: Wall[]): Wall | null {
   return { lengthFt: Math.round(gap * 10) / 10, dirDeg };
 }
 
-export default function DragDraw({ walls, onChange, origin, others = [], onBranch, onUndo, canUndo }: {
+export default function DragDraw({ walls, onChange, origin, others = [], onBranch, onUndo, canUndo, detached = false }: {
   walls: Wall[]; onChange: (w: Wall[]) => void; origin?: Point | null; others?: OtherShape[];
   /** A wall dragged off a corner or wall (not the blue dot): starts this section there, or a new section. */
   onBranch?: (start: Point, wall: Wall) => void;
   onUndo?: () => void; canUndo?: boolean;
+  /** A detached garage or shed (Nathan 2026-12-21): it starts wherever the rep presses and never snaps onto the house. */
+  detached?: boolean;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [zoom, setZoom] = useState(1); // 1 = the whole drawing fits with a margin (Nathan 2026-11-24)
@@ -176,7 +178,7 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
   const fit = useMemo(() => {
     return viewFit(fitBox([...pts, ...others.flatMap(x => x.pts)], 0.12, 6), W, H);
   }, [pts, others, H]);
-  const shapes = useMemo(() => [...(walls.length ? [pts] : []), ...others.map(x => x.pts)], [pts, others, walls.length]);
+  const shapes = useMemo(() => [...(walls.length ? [pts] : []), ...(detached ? [] : others.map(x => x.pts))], [pts, others, walls.length, detached]);
   const clampPx = (px: number) => Math.min(Math.max(px, 0.5), 40);
   const cx = frozen?.cx ?? fit.cx + pan.x, cy = frozen?.cy ?? fit.cy + pan.y;
   const pxPerFt = frozen?.px ?? clampPx(fit.px * zoom);
@@ -282,7 +284,7 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
     const nearDot = Math.hypot(p.x - last.x, p.y - last.y) <= tolFt * 1.5;
     const done = walls.length === 0 || (walls.length >= 3 && !closingWall(walls));
     // An empty added section starts wherever the rep presses (John 2026-12-15), on a nearby corner or wall if close.
-    const anywhere = walls.length === 0 && others.length > 0 && onBranch;
+    const anywhere = walls.length === 0 && (others.length > 0 || detached) && onBranch;
     // Pressed right on a wall (this section's or another's): start there even if this shape isn't closed yet
     // (Tyler 2026-12-17: "I'm only able to pull new walls off of corners").
     const onAWall = !!wallEl || !!(e.target as Element).closest('.dd-other-hit');
@@ -339,7 +341,6 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
             {x.pts.length > 3 && <polygon points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}
             <polyline points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="dd-other-hit" fill="none" stroke="transparent" strokeWidth={20 / pxPerFt} />
             <polyline points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-wall" fill="none" strokeWidth={sw} pointerEvents="none" />
-            {x.pts.length > 3 && x.label && <text x={x.pts.reduce((t, p) => t + p.x, 0) / x.pts.length} y={x.pts.reduce((t, p) => t + p.y, 0) / x.pts.length} fontSize={fs} textAnchor="middle" className="fp-name">{x.label}</text>}
           </g>
         ))}
         {/* Exterior dimensions on every wall (Nathan 2026-12-04) */}
@@ -354,6 +355,8 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
             </g>
           );
         })}
+        {/* Other sections' names go over the shape being drawn so a new shape never hides them (Nathan 2026-12-21 video). */}
+        {others.map(x => x.pts.length > 3 && x.label ? <text key={`n${x.id}`} x={x.pts.reduce((t, p) => t + p.x, 0) / x.pts.length} y={x.pts.reduce((t, p) => t + p.y, 0) / x.pts.length} fontSize={fs} textAnchor="middle" className="fp-name" pointerEvents="none">{x.label}</text> : null)}
         {drag?.from && <circle cx={drag.from.x} cy={drag.from.y} r={7 / pxPerFt} className="dd-branch" />}
         {preview && (<>
           <line x1={start.x} y1={start.y} x2={preview.x} y2={preview.y} className="dd-preview" strokeWidth={sw} />
@@ -363,7 +366,7 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
         <circle cx={o.x} cy={o.y} r={4 / pxPerFt} className="fp-start" />
         <circle cx={last.x} cy={last.y} r={6 / pxPerFt} className="dd-end" />
       </svg>
-      <p className="muted small">Drag anywhere to draw the next wall from the blue dot. Walls snap to {angle === 'any' ? 'any angle (whole degrees)' : angle === '45' ? '45°' : 'right angles'} and whole feet, and land right on a corner or wall you drag near (green ring). Press on any corner or wall and drag to start a new wall from that spot (a bump-out, porch, wall liner or the line between two halves of a duplex). {walls.length === 0 && others.length > 0 ? ' This section is empty: press where it starts and drag out its first wall.' : ''} Two fingers zoom and slide the drawing; on a computer, the mouse wheel zooms and ✋ Move (or the right mouse button) slides it. Tap a wall to type its exact length.</p>
+      <p className="muted small">Drag anywhere to draw the next wall from the blue dot. Walls snap to {angle === 'any' ? 'any angle (whole degrees)' : angle === '45' ? '45°' : 'right angles'} and whole feet, and land right on a corner or wall you drag near (green ring). Press on any corner or wall and drag to start a new wall from that spot (a bump-out, porch, wall liner or the line between two halves of a duplex). {walls.length === 0 && detached ? ' Detached building: press where it sits on the lot (away from the house) and drag out its first wall.' : walls.length === 0 && others.length > 0 ? ' This section is empty: press where it starts and drag out its first wall.' : ''} Two fingers zoom and slide the drawing; on a computer, the mouse wheel zooms and ✋ Move (or the right mouse button) slides it. Tap a wall to type its exact length.</p>
       <div className="row">
         <div className="chips angle-chips" role="group" aria-label="Wall angles">
           <button className={angle === 'square' ? 'opt active' : 'opt'} onClick={() => setAngle('square')}>Square</button>

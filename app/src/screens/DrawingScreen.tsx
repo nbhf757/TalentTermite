@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState, type Dispatch, type PointerEvent, type SetStateAction } from 'react';
 import {
-  computeSection, countsExterior, exteriorLf, needsOverrideReview, placedVertices, totals,
+  computeSection, countsExterior, detachedSpot, exteriorLf, needsOverrideReview, placedVertices, totals,
   type AreaType, type Point, type Section, type Wall,
 } from '../lib/footprint';
-import { clampTextFt, drawingProblems, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
+import { clampTextFt, drawingProblems, duplicateMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
 import { addCorner, moveCorner, removeCorner } from '../lib/shapeEdit';
 import PlanEditor, { MarkIcon, type ToPt } from '../components/PlanEditor';
 import DragDraw from '../components/DragDraw';
@@ -19,6 +19,26 @@ export const newSection = (n: number): Section => ({
   id: crypto.randomUUID(), label: n === 1 ? 'Main house' : `Section ${n}`,
   areaType: 'crawlspace', includeInTotals: true, walls: [],
 });
+
+/** Quick names for a building that doesn't touch the house (Nathan 2026-12-21). */
+export const DETACHED_NAMES = ['Detached garage', 'Shed', 'Workshop', 'Pool house', 'Barn', 'Carport', 'Other building'];
+
+/** A detached garage, shed or other outbuilding: drawn off to the side of the house, not crawl space, and its whole
+ *  outside line counts toward the exterior perimeter (termite treatment) unless the rep unchecks it. */
+export const newDetached = (sections: Section[], label = 'Detached garage'): Section => ({
+  ...newSection(sections.length + 1), label, areaType: 'slab', includeInTotals: false, exterior: true,
+  detached: true, sharedWallLf: null, origin: detachedSpot(sections),
+});
+
+/** True when a sketch extra's box doesn't touch the house's outline box (a detached garage on the assessor card). */
+export function extraIsDetached(x: SketchExtra, house: Wall[]) {
+  if (x.offset_x_ft == null || x.offset_y_ft == null || !house.length) return false;
+  const pts = placedVertices({ walls: house });
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const gapX = Math.max(Math.min(...xs) - (x.offset_x_ft + x.width_ft), x.offset_x_ft - Math.max(...xs));
+  const gapY = Math.max(Math.min(...ys) - (x.offset_y_ft + x.depth_ft), x.offset_y_ft - Math.max(...ys));
+  return Math.max(gapX, gapY) > 1;
+}
 
 /** The wall a sketch extra shares with the house: its depth when it sits off the left or right side, else its width. */
 function sharedWall(x: SketchExtra, house: Wall[]) {
@@ -61,9 +81,12 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
   });
   const setMode = (m: Mode) => {
     setModeState(m); setPending([]); setSelected(null); setSelCorner(null);
+    if (m === 'mark' && mode !== 'mark') setMarkKind(null);
     if (m === 'pad' || m === 'drag') try { localStorage.setItem('talent.drawMode', m); } catch { /* ignore */ }
   };
-  const [markKind, setMarkKind] = useState<MarkKind>('pier');
+  // Nothing picked (null) = taps select and drags move; nothing new is added (Nathan 2026-12-21: accidental taps kept
+  // adding the last product). Opening Marks starts with nothing picked; tap a product to pick it, tap it again to stop.
+  const [markKind, setMarkKind] = useState<MarkKind | null>(null);
   const [pending, setPending] = useState<Point[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [selCorner, setSelCorner] = useState<number | null>(null);
@@ -94,8 +117,10 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
   };
   const patchMark = (id: string, p: Partial<Mark> | null) => setSections(ss => ss.map(s => !s.marks?.some(m => m.id === id) ? s
     : { ...s, marks: p ? s.marks.map(m => (m.id === id ? { ...m, ...p } : m)) : s.marks.filter(m => m.id !== id) }));
-  const placeAt = (kind: MarkKind, p: Point) => {
+  const placeAt = (kind: MarkKind, pIn: Point) => {
+    let p = pIn;
     setSelected(null);
+    if (isStraightKind(kind) && pending.length === 1 && kind === markKind) p = straighten(pending[0], p);
     if (isAreaKind(kind)) {
       if (pending.length === 1 && kind === markKind) { setSelected(addMark({ kind, pts: [pending[0], p] })); setPending([]); }
       else { setMarkKind(kind); setPending([p]); }
@@ -108,19 +133,29 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
     }
   };
   // Crawl space door has its own button by the drawing (Nathan 2026-12-11): one tap, then tap the wall (or drag it there).
-  const beforeDoor = useRef<MarkKind>('pier');
+  const beforeDoor = useRef<MarkKind | null>(null);
   const armDoor = () => {
     if (markKind !== 'door') beforeDoor.current = markKind;
-    setMode('mark'); setMarkKind('door'); setPending([]); setSelected(null);
+    setModeState('mark'); setMarkKind('door'); setPending([]); setSelected(null);
   };
-  const onTap = (p: Point) => placeAt(markKind, p);
+  const onTap = (p: Point) => { if (markKind) placeAt(markKind, p); else setSelected(null); };
+  // Dragging one end of a beam or joist keeps it straight across or up and down.
   const moveMark = (id: string, idx: number, p: Point) => setSections(ss => ss.map(s => !s.marks?.some(m => m.id === id) ? s
-    : { ...s, marks: s.marks.map(m => (m.id === id ? { ...m, pts: m.pts.map((q, i) => (i === idx ? p : q)) } : m)) }));
+    : { ...s, marks: s.marks.map(m => (m.id !== id ? m : { ...m, pts: m.pts.map((q, i) => (i !== idx ? q
+      : isStraightKind(m.kind) && m.pts.length === 2 ? straighten(m.pts[1 - i], p) : p)) })) }));
   const resizeMark = (id: string, ft: number) => setSections(ss => ss.map(s => !s.marks?.some(m => m.id === id) ? s
     : { ...s, marks: s.marks.map(m => (m.id === id ? { ...m, ...resizeText(m, ft) } : m)) }));
   const onResize = (id: string, p: Point) => { const m = marks.find(k => k.id === id); if (m) resizeMark(id, textFtForHandle(m, p)); };
-  const addBox = (a: Point, b: Point) => { setSelected(addMark({ kind: markKind, pts: [a, b] })); setPending([]); };
-  const addLine = (a: Point, b: Point) => { setSelected(addMark({ kind: markKind, pts: [a, b] })); setPending([]); };
+  const addBox = (a: Point, b: Point) => { if (!markKind) return; setSelected(addMark({ kind: markKind, pts: [a, b] })); setPending([]); };
+  const addLine = (a: Point, b: Point) => { if (!markKind) return; setSelected(addMark({ kind: markKind, pts: [a, isStraightKind(markKind) ? straighten(a, b) : b] })); setPending([]); };
+  // Duplicate the selected mark beside itself and select the copy, ready to drag (Nathan 2026-12-21).
+  const duplicate = (id: string) => {
+    const owner = sections.find(s => s.marks?.some(m => m.id === id)); const m = owner?.marks?.find(k => k.id === id);
+    if (!owner || !m) return;
+    const copy = { ...duplicateMark(m), id: crypto.randomUUID() };
+    setSections(ss => ss.map(s => (s.id === owner.id ? { ...s, marks: [...(s.marks ?? []), copy] } : s)));
+    setSelected(copy.id);
+  };
   // A section name on the drawing (e.g. "garage (Garage)" from an assessor sketch) becomes text the rep can reword,
   // resize and move (Nathan 2026-12-14). The section keeps its name; only the words on the drawing change.
   const nameToText = (sectionId: string, at: Point, ft: number) => {
@@ -132,7 +167,9 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
   // Drag-to-draw off a corner or wall (Nathan 2026-12-14): an empty section starts there; otherwise a new section does.
   const branch = (start: Point, wall: Wall) => {
     if (!active.walls.length) { update({ origin: start, walls: [wall] }); return; }
-    const s = { ...newSection(sections.length + 1), origin: start, walls: [wall] };
+    // Off a detached building, the new piece belongs to that building (a lean-to), not to the house's crawl space.
+    const like = active.detached ? { label: `${active.label ?? 'Building'} add-on`, areaType: active.areaType, includeInTotals: active.includeInTotals, exterior: active.exterior, detached: true } : {};
+    const s = { ...newSection(sections.length + 1), ...like, origin: start, walls: [wall] };
     setSections(ss => [...ss, s]); setActiveId(s.id);
   };
   // Tyler 2026-12-15: slide the whole section (foundation walls) in Edit shape; lengths stay the same.
@@ -155,18 +192,22 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
     const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('svg.footprint');
     const p = over ? toPtRef.current?.(e) : null;
     if (p) placeAt(kind, p);
-    else { setMarkKind(kind); setPending([]); }
+    else { setMarkKind(markKind === kind ? null : kind); setPending([]); } // tapping the picked one again lets go of it
   };
 
   const numOrNull = (v: string) => (v.trim() === '' ? null : Number(v));
 
   const applySketch = (walls: Wall[], extras: SketchExtra[]) => {
     if (active.walls.length && !confirm(`Replace the ${active.walls.length} walls already drawn in "${active.label}"?`)) return;
-    const added: Section[] = extras.map((x, i) => ({
-      ...newSection(sections.length + 1 + i), label: x.label && x.label !== x.kind ? `${x.kind} (${x.label})` : x.kind,
-      areaType: 'porch', includeInTotals: false, walls: extraToWalls(x), exterior: true, sharedWallLf: sharedWall(x, walls),
-      origin: x.offset_x_ft != null && x.offset_y_ft != null ? { x: x.offset_x_ft, y: x.offset_y_ft } : null,
-    }));
+    const added: Section[] = extras.map((x, i) => {
+      const detached = extraIsDetached(x, walls);
+      return {
+        ...newSection(sections.length + 1 + i), label: (detached ? 'detached ' : '') + (x.label && x.label !== x.kind ? `${x.kind} (${x.label})` : x.kind),
+        areaType: detached ? 'slab' : 'porch', includeInTotals: false, walls: extraToWalls(x), exterior: true,
+        sharedWallLf: detached ? null : sharedWall(x, walls), ...(detached ? { detached: true } : {}),
+        origin: x.offset_x_ft != null && x.offset_y_ft != null ? { x: x.offset_x_ft, y: x.offset_y_ft } : null,
+      };
+    });
     setSections(ss => [...ss.map(s => (s.id === activeId ? { ...s, walls, overridePerimeterLf: null, overrideAreaSf: null } : s)), ...added]);
   };
 
@@ -188,10 +229,16 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
             {s.label}
           </button>
         ))}
-        <button className="tab add" onClick={() => {
+        <button className="tab add" title="A part of the house: addition, attached garage, porch, stoop" onClick={() => {
           const s = newSection(sections.length + 1);
           setSections([...sections, s]); setActiveId(s.id);
         }}>+ Section</button>
+        {/* Nathan 2026-12-21: a detached garage or shed (termite treatment) has its own spot beside the house. */}
+        <button className="tab add" onClick={() => {
+          const s = newDetached(sections);
+          setSections([...sections, s]); setActiveId(s.id); setPending([]); setSelected(null); setSelCorner(null);
+          if (mode === 'shape' || mode === 'mark') setMode('drag');
+        }}>+ Detached garage / shed</button>
       </div>
       {/* Tyler 2026-12-15: start a drawing over, or throw away a section. Undo brings it back. */}
       <div className="chips" style={{ margin: '4px 0' }}>
@@ -226,17 +273,38 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
             Exterior perimeter
           </label>
         )}
-        {active.areaType !== 'attic' && countsExterior(active) && sections[0].id !== activeId && (
+        {sections[0].id !== activeId && active.areaType !== 'attic' && (
+          <label className="check">
+            <input type="checkbox" checked={!!active.detached} onChange={e => update(e.target.checked
+              ? { detached: true, sharedWallLf: null, includeInTotals: false, ...(active.walls.length ? {} : { origin: detachedSpot(sections.filter(s => s.id !== activeId)) }) }
+              : { detached: false })} />
+            Detached (doesn't touch the house)
+          </label>
+        )}
+        {active.areaType !== 'attic' && countsExterior(active) && sections[0].id !== activeId && !active.detached && (
           <label>Wall shared with house (ft)
             <input inputMode="decimal" style={{ width: 70 }} value={active.sharedWallLf ?? ''}
               onChange={e => update({ sharedWallLf: numOrNull(e.target.value) })} />
           </label>
         )}
       </div>
-      {active.areaType !== 'attic' && (
+      {active.detached && (
+        <div className="chips" style={{ margin: '4px 0' }}>
+          {DETACHED_NAMES.map(n => (
+            <button key={n} className={active.label === n ? 'opt active' : 'opt'} onClick={() => update({ label: n })}>{n}</button>
+          ))}
+        </div>
+      )}
+      {active.detached ? (
+        <p className="muted small" style={{ marginTop: 0 }}>
+          This building adds {exteriorLf(active)} lf to the exterior perimeter{countsExterior(active) ? ' (termite treatment)' : ''}{active.includeInTotals ? ' and counts toward the crawl space' : ', not to the crawl space'}.
+          {' '}{active.walls.length ? 'To move it, use Edit shape and drag the inside of the building.' : 'Press where it sits on the lot, away from the house, and drag out its first wall. It will not snap onto the house.'}
+          {countsExterior(active) ? ' Not treating it? Uncheck Exterior perimeter.' : ''}
+        </p>
+      ) : active.areaType !== 'attic' && (
         <p className="muted small" style={{ marginTop: 0 }}>
           This section adds {exteriorLf(active)} lf to the exterior perimeter{active.includeInTotals ? ' and counts toward the crawl space' : ', not to the crawl space'}.
-          {' '}Garages, porches and stoops: check Exterior perimeter only, and enter the wall they share with the house.
+          {' '}Attached garages, porches and stoops: check Exterior perimeter only, and enter the wall they share with the house. A shed or garage that doesn't touch the house: use <strong>+ Detached garage / shed</strong>.
         </p>
       )}
 
@@ -271,7 +339,12 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
           <button disabled={selCorner == null} onClick={() => { if (selCorner != null) update(removeCorner(active, selCorner)); setSelCorner(null); }}>Remove selected corner</button>
         </div>
       </>) : mode === 'mark' ? (<>
-        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. Press and drag anything to move it (press the middle of a line or box to move the whole thing, its ends to stretch it); tap it to select it, and tap Done to let go of it. Tapping right beside an icon picks it instead of adding another. Beams, joists, damaged lumber, drain lines and fences: press at the start and drag to the end in any direction, or tap the start, then the end. Ends land right on a pier, beam, house corner or wall when you are close. Inaccessible area, pool, deck, driveway, shed: press and drag from one corner to the opposite corner. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. To change the words, size or spot of a name on the drawing (like the garage or porch from an assessor sketch), tap the name. Two fingers zoom and slide the drawing. Notes and text show on the customer's proposal and the crew map.</p>
+        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. The picked icon keeps adding until you tap it again or tap <strong>Select / move</strong>; with nothing picked, taps only select and drags only move. Dragging the empty drawing with one finger slides it. Beams and joists go only straight across or straight up and down. Press and drag anything to move it (press the middle of a line or box to move the whole thing, its ends to stretch it); tap it to select it, and tap Done to let go of it. Tapping right beside an icon picks it instead of adding another. Beams, joists, damaged lumber, drain lines and fences: press at the start and drag to the end in any direction, or tap the start, then the end. Ends land right on a pier, beam, house corner or wall when you are close. Inaccessible area, pool, deck, driveway, shed: press and drag from one corner to the opposite corner. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. To change the words, size or spot of a name on the drawing (like the garage or porch from an assessor sketch), tap the name. Two fingers zoom and slide the drawing. Notes and text show on the customer's proposal and the crew map.</p>
+        <div className="chips mark-picked">
+          <button className={markKind == null ? 'opt active' : 'opt'} onClick={() => { setMarkKind(null); setPending([]); }}>👆 Select / move (add nothing)</button>
+          {markKind && <span className="small">Adding: <strong>{kindInfo(markKind).label}</strong>. Tap it again, or Select / move, to stop adding.</span>}
+          {!markKind && <span className="muted small">Pick a product below to add it. Taps on the drawing now only select and move.</span>}
+        </div>
         <div className="palette">
           {GROUPS.map(g => (
             <div key={g} className="palette-group">
@@ -296,10 +369,11 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
           ))}
         </div>
         <PlanEditor sections={sections} activeId={activeId} mode="mark" pending={pending} toPtRef={toPtRef}
-          placing={isLineKind(markKind) ? 'line' : isAreaKind(markKind) ? 'area' : 'pin'} onBox={addBox}
+          placing={!markKind ? 'none' : isLineKind(markKind) ? 'line' : isAreaKind(markKind) ? 'area' : 'pin'} onBox={addBox}
+          lineKind={markKind && isLineKind(markKind) ? markKind : null} straight={isStraightKind(markKind)}
           onTap={onTap} onMove={moveMark} onResize={onResize} selected={selected} onSelect={setSelected} onLine={addLine} onNameTap={nameToText}
           onMoveWhole={(id, pts) => patchMark(id, { pts })} />
-        {(isLineKind(markKind) || isAreaKind(markKind)) && pending.length > 0 && (
+        {markKind && (isLineKind(markKind) || isAreaKind(markKind)) && pending.length > 0 && (
           <div className="chips">
             <span className="small">{isAreaKind(markKind) ? 'Now tap the opposite corner.' : `Now tap where the ${kindInfo(markKind).label.toLowerCase()} ends.`}</span>
             <button onClick={() => setPending([])}>Cancel</button>
@@ -322,7 +396,8 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
         {sel && sel.kind !== 'text' && (
           <div className="card mark-edit">
             <div className="row-between"><strong>{sel.n ? `${sel.n}. ` : ''}{kindInfo(sel.kind).label}</strong>
-              <span><button onClick={() => setSelected(null)}>Done</button> <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></span></div>
+              <span><button onClick={() => setSelected(null)}>Done</button> {sel.kind !== 'door' && <button onClick={() => duplicate(sel.id)}>Duplicate</button>} <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></span></div>
+            {isLineKind(sel.kind) && <p className="muted small" style={{ margin: '2px 0' }}>Drag the line to move it, or drag its ends to stretch it. Duplicate puts a copy right beside it.</p>}
             {kindInfo(sel.kind).sized && (
               <div className="row">
                 {!kindInfo(sel.kind).noCount && <label>How many<input inputMode="numeric" className="joist-count" value={sel.count ?? ''}
@@ -351,7 +426,7 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
           </ol>
         )}
       </>) : mode === 'drag' ? <DragDraw walls={active.walls} origin={active.origin} others={sections.filter(s => s.id !== activeId && s.walls.length).map(s => ({ id: s.id, label: s.nameHidden ? '' : s.label ?? '', pts: placedVertices(s), extra: sectionIsExtra(s) }))}
-        onChange={walls => update({ walls })} onBranch={branch} onUndo={undo} canUndo={canUndo} /> : (<>
+        onChange={walls => update({ walls })} onBranch={branch} onUndo={undo} canUndo={canUndo} detached={!!active.detached} /> : (<>
       <PlanEditor sections={sections} activeId={activeId} />
 
       <div className="wall-entry">

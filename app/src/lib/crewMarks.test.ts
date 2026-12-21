@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crewMap, drawingProblems, joistText, kindInfo, lineMid, numberedMarks, productCounts, snapPoint, wallLabels, type Mark } from './crewMarks';
+import { crewMap, drawingProblems, duplicateMark, isStraightKind, straighten, joistText, kindInfo, lineMid, numberedMarks, productCounts, snapPoint, wallLabels, type Mark } from './crewMarks';
 import { cleanMap, fitter } from '../../../supabase/functions/submit-proposal/crewmap';
 import type { Section } from './footprint';
 
@@ -159,5 +159,23 @@ describe('Dec 14 2026 drawing feedback', () => {
     const m = _plan([s], () => true)!;
     expect(m.sections[0].label).toBe('');
     expect(m.marks.find(k => k.shape === 'text')?.note).toBe('Garage');
+  });
+});
+
+describe('beam / joist lines (Nathan 2026-12-21)', () => {
+  it('only beams and joists are kept straight', () => {
+    expect(isStraightKind('beam')).toBe(true);
+    expect(isStraightKind('joist')).toBe(true);
+    expect(isStraightKind('drain')).toBe(false);
+    expect(isStraightKind(null)).toBe(false);
+  });
+  it('straightens to the closer of across or up-and-down', () => {
+    expect(straighten({ x: 0, y: 0 }, { x: 10, y: 2 })).toEqual({ x: 10, y: 0 });
+    expect(straighten({ x: 0, y: 0 }, { x: -1, y: -8 })).toEqual({ x: 0, y: -8 });
+  });
+  it('duplicates a line beside the original', () => {
+    expect(duplicateMark({ kind: 'joist', pts: [{ x: 0, y: 5 }, { x: 20, y: 5 }] }).pts).toEqual([{ x: 0, y: 7 }, { x: 20, y: 7 }]);
+    expect(duplicateMark({ kind: 'beam', pts: [{ x: 4, y: 0 }, { x: 4, y: 30 }] }).pts).toEqual([{ x: 6, y: 0 }, { x: 6, y: 30 }]);
+    expect(duplicateMark({ kind: 'pier', pts: [{ x: 1, y: 1 }] }).pts).toEqual([{ x: 3, y: 3 }]);
   });
 });

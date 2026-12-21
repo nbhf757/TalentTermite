@@ -125,6 +125,19 @@ export const resizeText = (m: Pick<Mark, 'pts' | 'note' | 'textFt'>, ft: number)
 };
 export const kindInfo = (k: MarkKind): KindInfo => MARK_KINDS.find(m => m.kind === k) ?? MARK_KINDS.find(m => m.kind === 'note')!;
 export const isLineKind = (k: MarkKind) => kindInfo(k).shape === 'line';
+/** Beams and joists run square to the house: only straight across or straight up and down (Nathan 2026-12-21). */
+export const isStraightKind = (k: MarkKind | null | undefined) => k === 'beam' || k === 'joist';
+/** Moves b so the line from a is straight across or straight up and down, whichever is closer. */
+export function straighten(a: Point, b: Point): Point {
+  return Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
+}
+/** A copy of a mark set beside the original (Nathan 2026-12-21: duplicate a joist or beam line): a straight-across
+ *  line moves down, an up-and-down line moves right, anything else moves down and right. */
+export function duplicateMark<M extends Pick<Mark, 'kind' | 'pts'>>(m: M, gapFt = 2): M {
+  const [a, b] = m.pts, flat = b && Math.abs(b.y - a.y) < 0.01, tall = b && Math.abs(b.x - a.x) < 0.01;
+  const dx = flat ? 0 : gapFt, dy = tall ? 0 : gapFt;
+  return { ...m, pts: m.pts.map(q => ({ x: Math.round((q.x + dx) * 10) / 10, y: Math.round((q.y + dy) * 10) / 10 })) };
+}
 export const isAreaKind = (k: MarkKind) => kindInfo(k).shape === 'area';
 /** A mark is finished when it has enough points: lines need two, areas exactly two corners.
  *  Joists were a single point before they became lines (Nathan 2026-12-11), so one point still counts for them. */

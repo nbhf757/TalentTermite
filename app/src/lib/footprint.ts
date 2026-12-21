@@ -22,6 +22,9 @@ export type Section = {
   exterior?: boolean;
   /** Feet of this section's wall that touch the house (an attached garage or stoop). Not part of the outside line. */
   sharedWallLf?: number | null;
+  /** A building that doesn't touch the house: detached garage, shed, workshop (Nathan 2026-12-21). It is drawn where it
+   *  sits on the lot, shares no wall with the house and never snaps onto the house. */
+  detached?: boolean;
   /** Where this section's first corner sits on the main drawing, in ft from the main house's first corner.
    *  Set for a garage/porch read from a sketch so it shows in place; null = drawn on its own at (0,0). */
   origin?: Point | null;
@@ -153,7 +156,17 @@ export function countsExterior(s: Section): boolean {
 export function exteriorLf(s: Section): number {
   if (!countsExterior(s) || s.areaType === 'attic') return 0;
   const p = computeSection(s).perimeterLf;
-  return round2(Math.max(0, p - 2 * Math.max(0, s.sharedWallLf ?? 0)));
+  return round2(Math.max(0, p - 2 * (s.detached ? 0 : Math.max(0, s.sharedWallLf ?? 0))));
+}
+
+/** Where a new detached building starts on the drawing: to the right of everything drawn so far, with a yard between
+ *  (whole 5 ft, so it lines up with the grid). The rep can draw it anywhere else or slide it in Edit shape. */
+export const DETACHED_GAP_FT = 15;
+export function detachedSpot(sections: Pick<Section, 'walls' | 'origin'>[]): Point {
+  const pts = sections.filter(s => s.walls.length).flatMap(placedVertices);
+  if (!pts.length) return { x: 0, y: 0 };
+  const maxX = Math.max(...pts.map(p => p.x)), minY = Math.min(...pts.map(p => p.y));
+  return { x: Math.ceil((maxX + DETACHED_GAP_FT) / 5) * 5, y: Math.round(minY / 5) * 5 };
 }
 
 /** Totals that feed pricing quantities (qty_source perimeter_lf / interior_sf / attic_sf / exterior_lf). */
