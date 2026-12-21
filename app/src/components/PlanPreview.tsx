@@ -1,7 +1,7 @@
 // The drawing as the customer sees it in the proposal (Nathan 2026-12-04): outline, wall lengths, numbered marks
 // and a short legend. Same data the PDF draws (CrewMap from lib/crewMarks).
 import { fitBox } from '../lib/footprint';
-import { labelLayout, textExtent, TEXT_FT, type CrewMap } from '../lib/crewMarks';
+import { crowdedLines, labelLayout, textExtent, TEXT_FT, type CrewMap } from '../lib/crewMarks';
 import { DrawnText, GridScale, MarkIcon } from './PlanEditor';
 
 export default function PlanPreview({ map }: { map: CrewMap }) {
@@ -35,15 +35,15 @@ export default function PlanPreview({ map }: { map: CrewMap }) {
           return <rect key={`a${i}`} x={x} y={y} width={w} height={h} fill="url(#pv-hatch)" stroke="#6b7280" strokeWidth={sw} strokeDasharray={`${sw * 3} ${sw * 2}`} />;
         })}
         {texts.map((m, i) => <DrawnText key={`t${i}`} x={m.pts[0].x} y={m.pts[0].y} text={m.note} ft={m.size ?? TEXT_FT} />)}
-        {map.marks.filter(m => m.shape !== 'area' && m.shape !== 'text').map((m, i) => (
+        {(() => { const pl = map.marks.filter(m => m.shape !== 'area' && m.shape !== 'text'), cw = crowdedLines(pl.map(m => ({ kind: m.kind, pts: m.shape === 'line' ? m.pts : [] }))); return pl.map((m, i) => (
           <g key={i}>
             {m.pts.length > 1 && <polyline points={m.pts.map(q => `${q.x},${q.y}`).join(' ')} fill="none" stroke={m.color}
               strokeWidth={sw * (m.kind === 'beam' ? 3 : m.kind === 'damaged_lumber' ? 2.4 : 1.6)} strokeDasharray={m.kind === 'beam' ? undefined : `${sw * 4} ${sw * 2}`} strokeLinecap="round" />}
-            {m.shape === 'line' ? <><circle cx={m.pts[0].x} cy={m.pts[0].y} r={r * 0.5} fill={m.color} />
+            {m.shape === 'line' ? <>{!cw[i].crowded && <circle cx={m.pts[0].x} cy={m.pts[0].y} r={r * 0.5} fill={m.color} />}
               {m.n ? <text x={m.pts[0].x + r * 0.8} y={m.pts[0].y - r * 0.7} fontSize={r * 1.1} fill={m.color} fontWeight={700}>{m.n}</text> : null}</>
               : <MarkIcon kind={m.kind} x={m.pts[0].x} y={m.pts[0].y} r={r} n={m.n || undefined} sw={sw} />}
           </g>
-        ))}
+        )); })()}
       </svg>
       {map.marks.some(m => m.n) && (
         <ol className="plan-legend small">

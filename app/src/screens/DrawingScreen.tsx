@@ -5,7 +5,7 @@ import {
 } from '../lib/footprint';
 import { clampTextFt, drawingProblems, duplicateMark, REPEAT_SPACINGS, repeatDir, repeatMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
 import { addCorner, moveCorner, removeCorner } from '../lib/shapeEdit';
-import PlanEditor, { MarkIcon, type ToPt } from '../components/PlanEditor';
+import PlanEditor, { MarkIcon, type Hide, type ToPt } from '../components/PlanEditor';
 import DragDraw from '../components/DragDraw';
 import SketchImport from '../components/SketchImport';
 import { extraToWalls, type SketchExtra } from '../lib/sketchImport';
@@ -119,6 +119,9 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
   };
   // Nothing picked (null) = taps select and drags move; nothing new is added (Nathan 2026-12-21: accidental taps kept
   // adding the last product). Opening Marks starts with nothing picked; tap a product to pick it, tap it again to stop.
+  // Show / hide while drawing (Nathan 2026-12-21, like ArcSite layers). Kept on this iPad; the proposal shows everything.
+  const [hide, setHideState] = useState<Hide>(() => { try { return JSON.parse(localStorage.getItem('talent.hide') ?? '{}') as Hide; } catch { return {}; } });
+  const toggleHide = (k: keyof Hide) => setHideState(h => { const n = { ...h, [k]: !h[k] }; try { localStorage.setItem('talent.hide', JSON.stringify(n)); } catch { /* ignore */ } return n; });
   const [markKind, setMarkKind] = useState<MarkKind | null>(null);
   const [pending, setPending] = useState<Point[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -385,6 +388,13 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
           Crawl space door
         </button>
       </div>
+      <div className="chips show-chips" role="group" aria-label="Show on the drawing">
+        <span className="small">Show:</span>
+        {([['lengths', 'Lengths'], ['marks', 'Marks'], ['text', 'Text'], ['others', 'Other sections']] as [keyof Hide, string][]).map(([k, label]) => (
+          <button key={k} className={hide[k] ? 'opt' : 'opt active'} aria-pressed={!hide[k]} onClick={() => toggleHide(k)}>{hide[k] ? '○' : '●'} {label}</button>
+        ))}
+        {Object.values(hide).some(Boolean) && <span className="muted small">Hidden only while you draw; the proposal shows everything.</span>}
+      </div>
       {mode !== 'mark' && active.walls.length >= 3 && (
         <p className="marks-hint small">Walls done? Tap <strong>✏️ Marks</strong> to show damaged lumber, damage, rot, beams, joists, piers, notes and your own text on the drawing.</p>
       )}
@@ -392,7 +402,7 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
 
       {mode === 'shape' ? (<>
         <p className="muted small" style={{ marginTop: 0 }}>Press inside the shape and drag to move the whole section (lengths stay the same). Press and drag any corner to move it. Tap a <strong>+</strong> in the middle of a wall to add a corner there (for bump-outs), then drag it. Tap a corner to select it.</p>
-        <PlanEditor sections={sections} activeId={activeId} mode="shape"
+        <PlanEditor hide={hide} sections={sections} activeId={activeId} mode="shape"
           onCorner={(i, p) => update(moveCorner(active, i, p))} onAddCorner={w => update(addCorner(active, w))}
           selCorner={selCorner} onSelectCorner={setSelCorner} onMoveSection={moveSection} />
         <div className="chips">
@@ -428,7 +438,7 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
             </div>
           ))}
         </div>
-        <PlanEditor sections={sections} activeId={activeId} mode="mark" pending={pending} toPtRef={toPtRef}
+        <PlanEditor hide={hide} sections={sections} activeId={activeId} mode="mark" pending={pending} toPtRef={toPtRef}
           placing={!markKind ? 'none' : isLineKind(markKind) ? 'line' : isAreaKind(markKind) ? 'area' : 'pin'} onBox={addBox}
           lineKind={markKind && isLineKind(markKind) ? markKind : null} straight={isStraightKind(markKind)}
           onTap={onTap} onMove={moveMark} onResize={onResize} selected={selected} onSelect={setSelected} onLine={addLine} onNameTap={nameToText}
@@ -508,9 +518,9 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw }:
             ))}
           </ol>
         )}
-      </>) : mode === 'drag' || mode === 'box' ? <DragDraw box={mode === 'box'} onBox={addBoxShape} walls={active.walls} origin={active.origin} others={sections.filter(s => s.id !== activeId && s.walls.length).map(s => ({ id: s.id, label: s.nameHidden ? '' : s.label ?? '', pts: placedVertices(s), extra: sectionIsExtra(s) }))}
+      </>) : mode === 'drag' || mode === 'box' ? <DragDraw hideLengths={!!hide.lengths} hideOthers={!!hide.others} box={mode === 'box'} onBox={addBoxShape} walls={active.walls} origin={active.origin} others={sections.filter(s => s.id !== activeId && s.walls.length).map(s => ({ id: s.id, label: s.nameHidden ? '' : s.label ?? '', pts: placedVertices(s), extra: sectionIsExtra(s) }))}
         onChange={walls => update({ walls })} onBranch={branch} onUndo={undo} canUndo={canUndo} onRedo={redo} canRedo={canRedo} detached={!!active.detached} /> : (<>
-      <PlanEditor sections={sections} activeId={activeId} />
+      <PlanEditor hide={hide} sections={sections} activeId={activeId} />
 
       <div className="wall-entry">
         <input inputMode="decimal" placeholder="Length (ft)" value={len}

@@ -61,6 +61,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-21-drawing3', date: 'Dec 21, 2026', title: 'Magnifier, show / hide, bigger handles', roles: STAFF,
+    text: 'Drawing: while you drag with a finger or pencil, a magnifier above your finger shows exactly where the wall end, corner or mark will land. New Show switches (Lengths, Marks, Text, Other sections) hide things only while you draw; the proposal still shows everything. Dots, corners and line ends are easier to grab, and rows of joists show one J and small dots instead of a pile of labels.' },
   { id: '2026-12-21-drawing2', date: 'Dec 21, 2026', title: 'Box tool, Repeat, Redo', roles: STAFF,
     text: 'Drawing: ▭ Box draws a whole rectangle in one drag, corner to corner. Select a joist, beam or pier and tap Repeat for more of them at 16 in, 24 in, 8 ft or any spacing. Redo sits next to Undo; a two-finger tap undoes and a three-finger tap redoes. Wall lengths no longer sit on top of each other.' },
   { id: '2026-12-21-drawing', date: 'Dec 21, 2026', title: 'Detached garages and sheds, easier beams and joists', roles: STAFF,

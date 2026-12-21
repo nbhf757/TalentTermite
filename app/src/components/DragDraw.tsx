@@ -1,6 +1,7 @@
 // Drag-to-draw for the foundation footprint. The rep drags anywhere on the grid; the new wall starts at the end of
 // the last wall, snaps to right angles (or 45° when turned on) and to whole feet. Tap a wall to type its exact length.
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import Lens from './Lens';
 import { fitBox, vertices, type Point, type Wall } from '../lib/footprint';
 import { labelLayout } from '../lib/crewMarks';
 
@@ -151,7 +152,7 @@ export function boxFrom(a: Point, b: Point): { at: Point; w: number; h: number }
   return { at: { x: b.x < a.x ? a.x - w : a.x, y: b.y < a.y ? a.y - h : a.y }, w, h };
 }
 
-export default function DragDraw({ walls, onChange, origin, others = [], onBranch, onUndo, canUndo, onRedo, canRedo, detached = false, box = false, onBox }: {
+export default function DragDraw({ walls, onChange, origin, others = [], onBranch, onUndo, canUndo, onRedo, canRedo, detached = false, box = false, onBox, hideLengths = false, hideOthers = false }: {
   walls: Wall[]; onChange: (w: Wall[]) => void; origin?: Point | null; others?: OtherShape[];
   /** A wall dragged off a corner or wall (not the blue dot): starts this section there, or a new section. */
   onBranch?: (start: Point, wall: Wall) => void;
@@ -160,11 +161,21 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
   detached?: boolean;
   /** Box tool (Nathan 2026-12-21): drag corner to corner for a whole rectangle; a tap drops a TAP_BOX_FT box. */
   box?: boolean; onBox?: (at: Point, w: number, h: number) => void;
+  /** Show / hide switches (Nathan 2026-12-21). */
+  hideLengths?: boolean; hideOthers?: boolean;
 }) {
   const [boxDrag, setBoxDragState] = useState<{ a: Point; b: Point; moved: boolean; onWall: number | null } | null>(null);
   const boxNow = useRef<{ a: Point; b: Point; moved: boolean; onWall: number | null } | null>(null);
   const setBoxDrag = (v: typeof boxNow.current) => { boxNow.current = v; setBoxDragState(v); };
   const svgRef = useRef<SVGSVGElement>(null);
+  const gid = 'dd' + useId().replace(/[^a-zA-Z0-9]/g, '');
+  /** Finger spot (px in the canvas) while a touch or pencil drag runs, for the magnifier. */
+  const [finger, setFinger] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const trackFinger = (e: RPointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'mouse' || fingers.current.size > 1) { setFinger(null); return; }
+    const r = svgRef.current!.getBoundingClientRect();
+    setFinger({ x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height });
+  };
   const [zoom, setZoom] = useState(1); // 1 = the whole drawing fits with a margin (Nathan 2026-11-24)
   const [pan, setPan] = useState({ x: 0, y: 0 }); // ft the view has been slid by two fingers
   const [angle, setAngleState] = useState<AngleMode>(() => {
@@ -282,7 +293,7 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
       pinch.current = { d0: d, px0: pxPerFt, f0: toFt({ clientX: mid.x, clientY: mid.y }) };
       pinched.current = true;
       if (frozen) { setPan({ x: frozen.cx - fit.cx, y: frozen.cy - fit.cy }); setZoom(frozen.px / fit.px); }
-      setDrag(null); setBoxDrag(null); setFrozen(null);
+      setDrag(null); setBoxDrag(null); setFrozen(null); setFinger(null);
       return;
     }
     if (pinched.current) return;
@@ -327,15 +338,18 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
       const p = toFt(e), snapTo = branchPoint(p, shapes, tolFt);
       const b = snapTo ?? { x: bd.a.x + Math.round(p.x - bd.a.x), y: bd.a.y + Math.round(p.y - bd.a.y) };
       setBoxDrag({ ...bd, b, moved: bd.moved || Math.hypot(b.x - bd.a.x, b.y - bd.a.y) >= 1 });
+      trackFinger(e);
       return;
     }
     ptr.current = { x: e.clientX, y: e.clientY };
     const d = dragNow.current;
     if (!d) return;
     setDrag({ ...d, ...wallFor(d, toFt(e), angle, pxPerFt) });
+    trackFinger(e);
   };
   const up = (e: RPointerEvent<SVGSVGElement>) => {
     fingers.current.delete(e.pointerId);
+    setFinger(null);
     if (fingers.current.size < 2) pinch.current = null;
     if (fingers.current.size === 0) pinched.current = false;
     if (sliding.current) { sliding.current = null; return; }
@@ -361,6 +375,8 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
   };
 
   const start = drag?.from ?? last;
+  // What the magnifier centers on: the wall's end, the box's far corner, or where the drag snapped.
+  const lensAt = boxDrag?.moved ? boxDrag.b : drag?.wall ? endOf(drag.from ?? last, drag.wall) : null;
   const preview = drag?.wall ? endOf(start, drag.wall) : null;
   const close = closingWall(walls);
   const gridLines = [];
@@ -375,9 +391,10 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
     <div className="dragdraw">
       <svg ref={svgRef} viewBox={`${vx} ${vy} ${viewW} ${viewH}`} className={`dd-canvas${moveMode ? ' moving' : ''}`} onContextMenu={e => e.preventDefault()}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        <g id={gid}>
         {gridLines}
         <text x={vx + 6 / pxPerFt} y={vy + viewH - 8 / pxPerFt} fontSize={11 / pxPerFt} className="fp-scale-text" pointerEvents="none">Grid squares are {GRID_FT} ft</text>
-        {others.map(x => (
+        {!hideOthers && others.map(x => (
           <g key={x.id} className={`fp-other ${x.extra ? 'fp-extra' : ''}`}>
             {x.pts.length > 3 && <polygon points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="fp-fill" />}
             <polyline points={x.pts.map(p => `${p.x},${p.y}`).join(' ')} className="dd-other-hit" fill="none" stroke="transparent" strokeWidth={20 / pxPerFt} />
@@ -392,13 +409,13 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
             <g key={i} className="dd-wall" data-i={i}>
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={20 / pxPerFt} />
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={sel === i ? 'fp-wall dd-sel' : 'fp-wall'} strokeWidth={sw} />
-              {dim?.leader && <line x1={dim.leader.x1} y1={dim.leader.y1} x2={dim.leader.x2} y2={dim.leader.y2} className="fp-leader" strokeWidth={sw * 0.4} pointerEvents="none" />}
-              {dim && <text x={dim.x} y={dim.y} fontSize={fs} textAnchor="middle" dominantBaseline="central" className="fp-label" pointerEvents="none">{dim.text}</text>}
+              {!hideLengths && dim?.leader && <line x1={dim.leader.x1} y1={dim.leader.y1} x2={dim.leader.x2} y2={dim.leader.y2} className="fp-leader" strokeWidth={sw * 0.4} pointerEvents="none" />}
+              {!hideLengths && dim && <text x={dim.x} y={dim.y} fontSize={fs} textAnchor="middle" dominantBaseline="central" className="fp-label" pointerEvents="none">{dim.text}</text>}
             </g>
           );
         })}
         {/* Other sections' names go over the shape being drawn so a new shape never hides them (Nathan 2026-12-21 video). */}
-        {others.map(x => x.pts.length > 3 && x.label ? <text key={`n${x.id}`} x={x.pts.reduce((t, p) => t + p.x, 0) / x.pts.length} y={x.pts.reduce((t, p) => t + p.y, 0) / x.pts.length} fontSize={fs} textAnchor="middle" className="fp-name" pointerEvents="none">{x.label}</text> : null)}
+        {!hideOthers && others.map(x => x.pts.length > 3 && x.label ? <text key={`n${x.id}`} x={x.pts.reduce((t, p) => t + p.x, 0) / x.pts.length} y={x.pts.reduce((t, p) => t + p.y, 0) / x.pts.length} fontSize={fs} textAnchor="middle" className="fp-name" pointerEvents="none">{x.label}</text> : null)}
         {boxDrag && (() => { const r = boxFrom(boxDrag.a, boxDrag.b); return r ? (<g pointerEvents="none">
           <rect x={r.at.x} y={r.at.y} width={r.w} height={r.h} className="dd-box" strokeWidth={sw} />
           <text x={r.at.x + r.w / 2} y={r.at.y - fs * 0.6} fontSize={fs * 1.3} textAnchor="middle" className="dd-preview-label">{r.w}'</text>
@@ -412,7 +429,9 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
         {drag?.at && <circle cx={drag.at.x} cy={drag.at.y} r={9 / pxPerFt} className="dd-snap" strokeWidth={sw} />}
         <circle cx={o.x} cy={o.y} r={4 / pxPerFt} className="fp-start" />
         <circle cx={last.x} cy={last.y} r={6 / pxPerFt} className="dd-end" />
+        </g>
       </svg>
+      {finger && lensAt && <Lens target={gid} at={lensAt} finger={finger} box={{ w: finger.w, h: finger.h }} spanFt={Math.max(8, viewW / 3)} />}
       {box ? <p className="muted small">Box: press at one corner and drag to the opposite corner for a whole rectangle (whole feet; it starts on a nearby corner or wall). In an empty section one tap drops a {TAP_BOX_FT}' x {TAP_BOX_FT}' box. Tap a wall to type its real length, or use Edit shape to add corners for bump-outs. {walls.length ? 'This section already has walls, so a new box becomes its own section.' : ''}</p> :
       <p className="muted small">Drag anywhere to draw the next wall from the blue dot. Walls snap to {angle === 'any' ? 'any angle (whole degrees)' : angle === '45' ? '45°' : 'right angles'} and whole feet, and land right on a corner or wall you drag near (green ring). Press on any corner or wall and drag to start a new wall from that spot (a bump-out, porch, wall liner or the line between two halves of a duplex). {walls.length === 0 && detached ? ' Detached building: press where it sits on the lot (away from the house) and drag out its first wall.' : walls.length === 0 && others.length > 0 ? ' This section is empty: press where it starts and drag out its first wall.' : ''} Two fingers zoom and slide the drawing; on a computer, the mouse wheel zooms and ✋ Move (or the right mouse button) slides it. Tap a wall to type its exact length.</p>}
       <div className="row">

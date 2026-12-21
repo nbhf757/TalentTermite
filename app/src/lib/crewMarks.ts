@@ -435,3 +435,32 @@ export function labelLayout(shapes: { pts: Point[]; size: number; name?: string;
   return placeLabels(shapes, measure, 0.3, names);
 }
 
+
+/** Lines of one kind lying side by side a short way apart (Repeat rows of joists, Nathan 2026-12-21: "thin it when
+ *  overtop of each other"). For each mark: crowded = it has such a neighbour; letter = draw its letter circle (one per
+ *  bunch, the middle line). Marks are given in order; points in ft. */
+export function crowdedLines(marks: { kind: string; pts: Point[] }[], gapFt = 2.6): { crowded: boolean; letter: boolean }[] {
+  const parent = marks.map((_, i) => i), find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const info = marks.map(m => {
+    if (m.pts.length < 2) return null;
+    const a = m.pts[0], b = m.pts[m.pts.length - 1], len = Math.hypot(b.x - a.x, b.y - a.y);
+    return len < 0.5 ? null : { a, ux: (b.x - a.x) / len, uy: (b.y - a.y) / len, len };
+  });
+  for (let i = 0; i < marks.length; i++) for (let j = i + 1; j < marks.length; j++) {
+    const p = info[i], q = info[j];
+    if (!p || !q || marks[i].kind !== marks[j].kind || Math.abs(p.ux * q.uy - p.uy * q.ux) > 0.05) continue;
+    const dx = q.a.x - p.a.x, dy = q.a.y - p.a.y, off = Math.abs(dx * p.uy - dy * p.ux), along = dx * p.ux + dy * p.uy;
+    const s0 = along, s1 = along + q.len * (q.ux * p.ux + q.uy * p.uy);
+    if (off <= gapFt && Math.max(s0, s1) > 0.5 && Math.min(s0, s1) < p.len - 0.5) parent[find(j)] = find(i);
+  }
+  const groups = new Map<number, number[]>();
+  marks.forEach((_, i) => { if (info[i]) { const r = find(i); groups.set(r, [...(groups.get(r) ?? []), i]); } });
+  const out = marks.map(() => ({ crowded: false, letter: true }));
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const p = info[g[0]]!, side = (i: number) => (info[i]!.a.x - p.a.x) * p.uy - (info[i]!.a.y - p.a.y) * p.ux;
+    const sorted = [...g].sort((x, y) => side(x) - side(y)), mid = sorted[Math.floor((sorted.length - 1) / 2)];
+    for (const i of g) out[i] = { crowded: true, letter: i === mid };
+  }
+  return out;
+}

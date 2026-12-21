@@ -15,7 +15,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
 import { signedEmail, viewEmail } from './notify.ts';
-import { BOX_FILL, cleanMap, cleanPlan, fitter, gridStep, lineMid, placeLabels, rgbOf, textLines, type CrewMap } from './crewmap.ts';
+import { BOX_FILL, cleanMap, cleanPlan, fitter, gridStep, crowdedLines, lineMid, placeLabels, rgbOf, textLines, type CrewMap } from './crewmap.ts';
 import { cleanBlockPhotos, cleanSeen, loadBlockPhotos, withPastWork } from './pastwork.ts';
 
 const cors = {
@@ -421,7 +421,8 @@ function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: n
     }
     if (w > 60 && h > 12) { const t = 'Inaccessible'; page.drawText(t, { x: x + w / 2 - reg.widthOfTextAtSize(t, 7.5) / 2, y: y + h / 2 - 2.6, size: 7.5, font: reg, color: rgb(0.25, 0.25, 0.28) }); }
   }
-  for (const m of map.marks.filter(k => k.shape !== 'area' && k.shape !== 'text')) {
+  const pinsAndLines = map.marks.filter(k => k.shape !== 'area' && k.shape !== 'text'), crowd = crowdedLines(pinsAndLines.map(k => ({ kind: k.kind, pts: k.shape === 'line' ? k.pts : [] })));
+  for (const [mi, m] of pinsAndLines.entries()) {
     const c = rgbOf(m.color), col = rgb(c.r, c.g, c.b), pts = m.pts.map(f.at), p = pts[0], solid = m.kind === 'beam' || m.kind === 'joist';
     const white = rgb(1, 1, 1), num = () => { if (m.n) page.drawText(String(m.n), { x: p.x + 7, y: p.y + 5, size: 8.5, font: bold, color: col }); };
     const inCircle = (q: { x: number; y: number }, t: string, size: number, rr: number) => {
@@ -431,8 +432,10 @@ function drawPlan(page: PDFPage, map: CrewMap, box: { x: number; y: number; w: n
     for (let i = 0; i + 1 < pts.length; i++) page.drawLine({ start: pts[i], end: pts[i + 1], thickness: m.kind === 'beam' ? 4 : m.kind === 'joist' ? 2.2 : m.kind === 'damaged_lumber' ? 3.5 : 2.5, color: col, ...(solid ? {} : { dashArray: [6, 3] }) });
     if (m.shape === 'line') {
       // Joists: J in a circle at the middle of the line (Nathan 2026-12-11); older single-point joists: the J circle on the point.
-      if (m.letter) inCircle(pts.length > 1 ? f.at(lineMid(m.pts)) : p, clean(m.letter), 7.5, 7);
-      else page.drawCircle({ x: p.x, y: p.y, size: 3, color: col });
+      // Side-by-side rows (Repeat): one letter per bunch, no start dots (Nathan 2026-12-21).
+      const cr = crowd[mi] ?? { crowded: false, letter: true };
+      if (m.letter) { if (cr.letter) inCircle(pts.length > 1 ? f.at(lineMid(m.pts)) : p, clean(m.letter), 7.5, 7); }
+      else if (!cr.crowded) page.drawCircle({ x: p.x, y: p.y, size: 3, color: col });
       num(); // numbered lines (damaged lumber, Tyler 2026-12-14) show their number by the start
       continue;
     }
