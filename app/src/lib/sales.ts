@@ -21,7 +21,7 @@ export type SitDown = { employee_id: string; day: string; type_id?: string };
 /** WDI (TMR) inspection types: every TMR type except 14 TMR Services, which is a follow-up treatment. */
 export const WDI_TYPES = ['4', '5', '21', '34', '35', '49', '62', '1496', '1498'];
 export type RepScore = {
-  rep: Rep; quotedCount: number; quotedValue: number; openValue: number; inspections: number; foundation: number; sitDowns: number; wdis: number; won: number; open: number; closeRate: number | null;
+  rep: Rep; appts: number; quotedCount: number; quotedValue: number; openValue: number; inspections: number; foundation: number; sitDowns: number; wdis: number; won: number; open: number; closeRate: number | null;
   medianDays: number | null; soldCount: number; soldValue: number; avgSale: number | null; cancelledCount: number; cancelledValue: number; upcoming: number;
 };
 
@@ -75,11 +75,13 @@ export function scoreReps(reps: Rep[], ins: Inspection[], sold: Sold[], sits: Si
     const cx = s.filter(cancelledBeforeWork);
     const soldValue = s.reduce((t, x) => t + Number(x.value || 0), 0);
     const soldCount = deals(s);
+    const sitDowns = sits.filter(x => x.employee_id === rep.employee_id && (x.type_id ?? '1481') === '1481').length;
+    const wdis = sits.filter(x => x.employee_id === rep.employee_id && WDI_TYPES.includes(x.type_id ?? '')).length;
     return {
-      rep, quotedCount: q.length, quotedValue: q.reduce((t, x) => t + Number(x.amount || 0), 0), openValue: oq.reduce((t, x) => t + Number(x.amount || 0), 0),
+      // Appointments run (John Tessier 2026-12-21): inspections + sit-downs + WDIs on the rep's route.
+      rep, appts: mine.length + sitDowns + wdis, quotedCount: q.length, quotedValue: q.reduce((t, x) => t + Number(x.amount || 0), 0), openValue: oq.reduce((t, x) => t + Number(x.amount || 0), 0),
       inspections: mine.length, foundation: mine.filter(i => i.type_id === '75').length,
-      sitDowns: sits.filter(x => x.employee_id === rep.employee_id && (x.type_id ?? '1481') === '1481').length,
-      wdis: sits.filter(x => x.employee_id === rep.employee_id && WDI_TYPES.includes(x.type_id ?? '')).length,
+      sitDowns, wdis,
       won: won.length, open, closeRate: mine.length ? Math.round((100 * won.length) / mine.length) : null,
       medianDays: median(won.map(i => Number(i.days_to_win ?? 0))),
       soldCount, soldValue, avgSale: soldCount ? Math.round(soldValue / soldCount) : null,
@@ -97,7 +99,7 @@ export function teamRow(rows: RepScore[], ins: Inspection[], today: string): Omi
   const sum = (k: keyof Omit<RepScore, 'rep'>) => rows.reduce((t, r) => t + Number(r[k] ?? 0), 0);
   const soldCount = sum('soldCount'); const soldValue = sum('soldValue');
   return {
-    quotedCount: sum('quotedCount'), quotedValue: sum('quotedValue'), openValue: sum('openValue'),
+    appts: sum('appts'), quotedCount: sum('quotedCount'), quotedValue: sum('quotedValue'), openValue: sum('openValue'),
     inspections: sum('inspections'), foundation: sum('foundation'), sitDowns: sum('sitDowns'), wdis: sum('wdis'), won: won.length, open,
     closeRate: mine.length ? Math.round((100 * won.length) / mine.length) : null,
     medianDays: median(won.map(i => Number(i.days_to_win ?? 0))), soldCount, soldValue,

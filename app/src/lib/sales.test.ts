@@ -38,7 +38,7 @@ describe('sales scorecard', () => {
     ];
     const sold = [sale('s1', 'a', '2026-08-11', 5000), sale('s2', 'a', '2026-08-20', 2000, true), sale('s3', 'b', '2026-08-20', 700)];
     const [r] = scoreReps([rep('a')], ins, sold, [{ employee_id: 'a', day: '2026-08-03' }, { employee_id: 'a', day: '2026-08-04', type_id: '1496' }, { employee_id: 'a', day: '2026-08-04', type_id: '4' }], { a: 2 }, '2026-12-13');
-    expect(r).toMatchObject({ inspections: 4, foundation: 1, sitDowns: 1, wdis: 2, won: 2, open: 1, closeRate: 50, medianDays: 6,
+    expect(r).toMatchObject({ appts: 7, inspections: 4, foundation: 1, sitDowns: 1, wdis: 2, won: 2, open: 1, closeRate: 50, medianDays: 6,
       soldCount: 2, soldValue: 7000, avgSale: 3500, cancelledCount: 1, cancelledValue: 2000, upcoming: 2 });
   });
   it('counts a job and a plan signed together as one sale', () => {
