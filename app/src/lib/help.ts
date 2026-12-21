@@ -61,12 +61,16 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-21-drawing4', date: 'Dec 21, 2026', title: 'Number keys, lock, hold menu, fill joists', roles: STAFF,
+    text: 'Drawing: tap a wall for big number keys (feet, then "in" for inches). A typed length is locked 🔒, so moving corners in Edit shape keeps it; tap the lock to free it. Touch and hold a wall or a mark for its menu (type length, lock, duplicate, repeat, delete). A fast pinch in shows the whole drawing. On a sideways iPad the products sit in a column beside the drawing. Select a beam and tap 12, 16 or 24 in to fill joists across to the next beam.' },
   { id: '2026-12-21-drawing3', date: 'Dec 21, 2026', title: 'Magnifier, show / hide, bigger handles', roles: STAFF,
     text: 'Drawing: while you drag with a finger or pencil, a magnifier above your finger shows exactly where the wall end, corner or mark will land. New Show switches (Lengths, Marks, Text, Other sections) hide things only while you draw; the proposal still shows everything. Dots, corners and line ends are easier to grab, and rows of joists show one J and small dots instead of a pile of labels.' },
   { id: '2026-12-21-drawing2', date: 'Dec 21, 2026', title: 'Box tool, Repeat, Redo', roles: STAFF,
     text: 'Drawing: ▭ Box draws a whole rectangle in one drag, corner to corner. Select a joist, beam or pier and tap Repeat for more of them at 16 in, 24 in, 8 ft or any spacing. Redo sits next to Undo; a two-finger tap undoes and a three-finger tap redoes. Wall lengths no longer sit on top of each other.' },
   { id: '2026-12-21-drawing', date: 'Dec 21, 2026', title: 'Detached garages and sheds, easier beams and joists', roles: STAFF,
     text: 'Drawing: new + Detached garage / shed button. The building sits beside the house, never snaps onto it, is not crawl space, and its outside walls count toward the exterior perimeter for termite treatment (uncheck Exterior perimeter if you are not treating it). Marks: the product you pick keeps adding until you tap it again or tap Select / move; with nothing picked, taps only select and one finger slides the drawing. Beams and joists go only straight across or up and down. Tap a beam or joist to select it, drag it to move it, and tap Duplicate for a copy right beside it.' },
+  { id: '2026-12-21-companycam-drawing', date: 'Dec 21, 2026', title: 'Drawings go to CompanyCam', roles: STAFF,
+    text: 'When a proposal is signed, the drawing (lengths, marks and notes) is added as a photo tagged Drawing on that home\'s CompanyCam job, so the crew has it. If there is no CompanyCam job yet, it is added as soon as one is made. You can also tap 📷 Send drawing to CompanyCam at the bottom of the Drawing step at any time. Draw on it or add notes in CompanyCam.' },
   { id: '2026-12-14-void', date: 'Dec 14, 2026', title: 'Void a proposal', roles: STAFF,
     text: 'Open proposals now have a Void button for tests and proposals you are redoing. A voided proposal comes off the list and out of the numbers, and its signing link stops working.' },
   { id: '2026-12-14-tabs2', date: 'Dec 14, 2026', title: 'Materials on the Board', roles: ['admin', 'manager', 'office'],

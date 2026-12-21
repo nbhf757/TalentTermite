@@ -28,21 +28,41 @@ export function corners(s: Pick<Section, 'walls' | 'origin'>): Point[] {
   return isClosed(pts) ? pts.slice(0, -1) : pts;
 }
 
-function fromPoints(s: Section, pts: Point[], closed: boolean): Section {
+/** locks[k]: wall k of the new shape keeps its 🔒 (Nathan 2026-12-21). Dropped when a wall vanished (zero length). */
+function fromPoints(s: Section, pts: Point[], closed: boolean, locks: boolean[] = []): Section {
   const all = closed ? [...pts, pts[0]] : pts;
   const origin = all[0];
+  let walls = wallsFromPoints(all.map(p => ({ x: p.x - origin.x, y: p.y - origin.y })));
+  if (walls.length === all.length - 1) walls = walls.map((w, k) => (locks[k] ? { ...w, locked: true } : w));
   // Measured overrides no longer match a reshaped drawing.
   return { ...s, origin: origin.x === 0 && origin.y === 0 ? (s.origin ? { x: 0, y: 0 } : s.origin) : origin,
-    walls: wallsFromPoints(all.map(p => ({ x: p.x - origin.x, y: p.y - origin.y }))),
-    overridePerimeterLf: null, overrideAreaSf: null };
+    walls, overridePerimeterLf: null, overrideAreaSf: null };
+}
+const lockList = (s: Section) => s.walls.map(w => !!w.locked);
+
+/** Where corner i can go when a wall beside it is locked: on the circle that keeps that wall's length. Both locked:
+ *  it stays put. */
+export function lockedSpot(s: Section, i: number, p: Point): Point {
+  const pts = placedVertices(s), closed = isClosed(pts), cs = closed ? pts.slice(0, -1) : pts, n = cs.length;
+  const before = i > 0 ? i - 1 : closed ? n - 1 : -1; // wall ending at corner i
+  const after = i < n - 1 || closed ? i : -1;           // wall starting at corner i
+  const lb = before >= 0 && s.walls[before]?.locked, la = after >= 0 && s.walls[after]?.locked;
+  if (lb && la) return cs[i];
+  const ring = (other: Point, len: number) => {
+    const dx = p.x - other.x, dy = p.y - other.y, d = Math.hypot(dx, dy) || 1;
+    return { x: other.x + (dx / d) * len, y: other.y + (dy / d) * len };
+  };
+  if (lb) return ring(cs[(i - 1 + n) % n], s.walls[before].lengthFt);
+  if (la) return ring(cs[(i + 1) % n], s.walls[after].lengthFt);
+  return snapPt(p);
 }
 
 /** Move corner i to p (snapped). */
 export function moveCorner(s: Section, i: number, p: Point): Section {
   const pts = placedVertices(s), closed = isClosed(pts), cs = closed ? pts.slice(0, -1) : pts;
   if (i < 0 || i >= cs.length) return s;
-  const next = cs.map((q, k) => (k === i ? snapPt(p) : q));
-  return fromPoints(s, next, closed);
+  const next = cs.map((q, k) => (k === i ? lockedSpot(s, i, p) : q));
+  return fromPoints(s, next, closed, lockList(s));
 }
 
 /** Add a corner in the middle of wall i (to make a bump-out). */
@@ -52,12 +72,15 @@ export function addCorner(s: Section, wall: number): Section {
   const a = pts[wall], b = pts[wall + 1];
   const mid = snapPt({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   const next = [...cs.slice(0, wall + 1), mid, ...cs.slice(wall + 1)];
-  return fromPoints(s, next, closed);
+  const old = lockList(s); // the split wall's two halves are new lengths: no lock
+  return fromPoints(s, next, closed, [...old.slice(0, wall), false, false, ...old.slice(wall + 1)]);
 }
 
 /** Remove corner i (its two walls become one). Keeps at least three corners. */
 export function removeCorner(s: Section, i: number): Section {
   const pts = placedVertices(s), closed = isClosed(pts), cs = closed ? pts.slice(0, -1) : pts;
   if (cs.length <= 3 || i < 0 || i >= cs.length) return s;
-  return fromPoints(s, cs.filter((_, k) => k !== i), closed);
+  const old = lockList(s), n = cs.length; // the two walls at corner i become one new wall: no lock
+  const locks = old.filter((_, k) => k !== i).map((l, k) => (k === (i - 1 + n) % n || (i === 0 && k === n - 2) ? false : l));
+  return fromPoints(s, cs.filter((_, k) => k !== i), closed, locks);
 }

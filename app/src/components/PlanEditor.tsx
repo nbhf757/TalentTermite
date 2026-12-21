@@ -8,6 +8,7 @@ import { fitBox, placedVertices, type Point, type Section } from '../lib/footpri
 import { crowdedLines, gridStep, kindInfo, labelLayout, straighten, lineMid, numberedMarks, snapPoint, textExtent, textLines, TEXT_FT, type MarkKind } from '../lib/crewMarks';
 import { corners } from '../lib/shapeEdit';
 import { isPanWheel } from './DragDraw';
+import { HOLD_MS, isQuickPinch } from '../lib/gestures';
 import Lens from './Lens';
 
 /** What the rep has switched off on the drawing (Nathan 2026-12-21). */
@@ -128,7 +129,7 @@ export function DrawnText({ x, y, text, ft, color = '#111827', placeholder }: { 
 
 type Box = { x: number; y: number; w: number; h: number; span: number };
 
-export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onResize, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef, placing = 'pin', onBox, onLine, onNameTap, onMoveWhole, onMoveSection, lineKind = null, straight = false, ghosts = [], hide = {} }: {
+export default function PlanEditor({ sections, activeId, mode = 'view', pending = [], selected, onTap, onMove, onResize, onSelect, onCorner, onAddCorner, selCorner, onSelectCorner, toPtRef, placing = 'pin', onBox, onLine, onNameTap, onMoveWhole, onMoveSection, lineKind = null, straight = false, ghosts = [], hide = {}, onHold }: {
   sections: Section[]; activeId: string; mode?: 'view' | 'mark' | 'shape'; pending?: Point[];
   /** What the armed tool draws (Nathan 2026-12-11): 'line' taps land on piers and beams instead of picking them;
    *  'area' boxes are pressed and dragged corner to corner (onBox). */
@@ -145,6 +146,8 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   onLine?: (a: Point, b: Point) => void;
   /** Mark mode: the rep tapped a section's name on the drawing (to reword, resize or move it, Nathan 2026-12-14). */
   onNameTap?: (sectionId: string, at: Point, ft: number) => void;
+  /** Touch and hold a mark (Nathan 2026-12-21): its menu at that spot (client px). */
+  onHold?: (id: string, at: { x: number; y: number }) => void;
   selected?: string | null; onSelect?: (id: string | null) => void;
   onTap?: (p: Point) => void; onMove?: (id: string, idx: number, p: Point) => void; onResize?: (id: string, p: Point) => void;
   onCorner?: (idx: number, p: Point) => void; onAddCorner?: (wall: number) => void;
@@ -157,6 +160,9 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
 }) {
   const ref = useRef<SVGSVGElement>(null);
   const [grab, setGrab] = useState<Grab | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null), held = useRef(false), holdAt = useRef<{ x: number; y: number } | null>(null);
+  const stopHold = () => { if (holdTimer.current) clearTimeout(holdTimer.current); holdTimer.current = null; };
+  useEffect(() => stopHold, []);
   const gid = 'pe' + useId().replace(/[^a-zA-Z0-9]/g, '');
   /** Magnifier while a finger or pencil drags a mark, corner or line end (Nathan 2026-12-21). */
   const [lens, setLens] = useState<{ at: Point; x: number; y: number; w: number; h: number } | null>(null);
@@ -174,7 +180,7 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   const frozen = useRef<Box | null>(null);
   const [zoomBox, setZoomBox] = useState<Box | null>(null); // two-finger / wheel zoom (Nathan 2026-12-14); null = fit
   const fingers = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ d0: number; mid0: { x: number; y: number }; f0: Point; b0: Box; ftPerPx: number } | null>(null);
+  const pinch = useRef<{ d0: number; mid0: { x: number; y: number }; f0: Point; b0: Box; ftPerPx: number; t0: number; ratio: number } | null>(null);
   const pinched = useRef(false);
   // Move mode + slide state. Hooks must stay above the early return below: when the first walls arrive
   // (an assessor sketch loaded, or the first wall drawn) the extra hook crashed the app to a white screen.
@@ -239,6 +245,14 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
 
   const start = (g: Grab) => (e: PointerEvent<SVGElement>) => {
     if (mode === 'view' || pinched.current) return;
+    held.current = false; stopHold();
+    if (onHold && (g.type === 'mark' || g.type === 'whole')) {
+      const at = { x: e.clientX, y: e.clientY }; holdAt.current = at;
+      holdTimer.current = setTimeout(() => {
+        holdTimer.current = null; held.current = true; justDragged.current = true;
+        setGrab(null); setBox1(null); onHold(g.id, at);
+      }, HOLD_MS);
+    }
     bgPress.current = null; // pressed on a mark or corner: this press moves or selects it, not the drawing
     e.stopPropagation(); frozen.current = box; moved.current = false; downAt.current = toPt(e);
     try { ref.current?.setPointerCapture?.(e.pointerId); } catch { /* not an active pointer */ }
@@ -265,12 +279,15 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
     if (fingers.current.size < 2) return;
     e.stopPropagation(); try { ref.current?.setPointerCapture?.(e.pointerId); } catch { /* not an active pointer */ }
     const [a, b] = [...fingers.current.values()], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, f0 = toPt({ clientX: mid.x, clientY: mid.y });
-    if (f0) pinch.current = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid0: mid, f0, b0: box, ftPerPx: ftPerPx() };
-    pinched.current = true; justDragged.current = true; setGrab(null); setBox1(null); setLens(null);
+    if (f0) pinch.current = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid0: mid, f0, b0: box, ftPerPx: ftPerPx(), t0: Date.now(), ratio: 1 };
+    pinched.current = true; justDragged.current = true; setGrab(null); setBox1(null); setLens(null); stopHold();
   };
   const fingerUp = (e: PointerEvent<SVGSVGElement>) => {
     fingers.current.delete(e.pointerId);
-    if (fingers.current.size < 2) pinch.current = null;
+    if (fingers.current.size < 2) {
+      if (pinch.current && isQuickPinch(pinch.current.t0, pinch.current.ratio)) setZoomBox(null); // quick pinch: whole drawing
+      pinch.current = null;
+    }
     if (!fingers.current.size && pinched.current) { pinched.current = false; justDragged.current = true; }
   };
   // Area tools: press on the drawing and drag to the opposite corner.
@@ -294,14 +311,17 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
     const pz = pinch.current;
     if (pz && fingers.current.size >= 2) {
       const [a, b] = [...fingers.current.values()], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      pz.ratio = Math.hypot(a.x - b.x, a.y - b.y) / pz.d0;
       setZoomBox(zoomBy(pz.b0, pz.f0, pz.d0 / (Math.hypot(a.x - b.x, a.y - b.y) || 1), pz.ftPerPx, mid.x - pz.mid0.x, mid.y - pz.mid0.y));
       return;
     }
     if (pinched.current) return;
     const rb = rub.current;
     if (rb) { const p = toPt(e); if (p) { const b = rb.line ? lineEnd(rb.a, p) : p; setBox1({ ...rb, b }); lensFor(e, b); } return; }
+    if (holdTimer.current && holdAt.current && Math.hypot(e.clientX - holdAt.current.x, e.clientY - holdAt.current.y) > 8) stopHold();
     if (!grab) return;
     const p = toPt(e); if (!p) return;
+    if (holdTimer.current) return; // still might be a hold: don't nudge the mark yet
     moved.current = true;
     const r1 = (n: number) => Math.round(n * 10) / 10;
     if (grab.type === 'whole') { const dx = p.x - grab.from.x, dy = p.y - grab.from.y; onMoveWhole?.(grab.id, grab.pts0.map(q => ({ x: r1(q.x + dx), y: r1(q.y + dy) }))); }
@@ -310,7 +330,8 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
     if (grab.type === 'mark' || grab.type === 'corner') lensFor(e, p);
   };
   const end = (e: PointerEvent<SVGSVGElement>) => {
-    bgPress.current = null; setLens(null);
+    bgPress.current = null; setLens(null); stopHold();
+    if (held.current) { held.current = false; fingers.current.delete(e.pointerId); return; }
     if (sliding.current) { sliding.current = null; justDragged.current = true; fingers.current.delete(e.pointerId); return; }
     fingerUp(e);
     if (pinched.current) return;

@@ -2,6 +2,8 @@
 // the last wall, snaps to right angles (or 45° when turned on) and to whole feet. Tap a wall to type its exact length.
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import Lens from './Lens';
+import LengthPad from './LengthPad';
+import { HOLD_MS, isQuickPinch } from '../lib/gestures';
 import { fitBox, vertices, type Point, type Wall } from '../lib/footprint';
 import { labelLayout } from '../lib/crewMarks';
 
@@ -186,6 +188,11 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
   const dragNow = useRef<Drag | null>(null); // the latest drag, even before React re-renders
   const setDrag = (d: Drag | null) => { dragNow.current = d; setDragState(d); };
   const [sel, setSel] = useState<number | null>(null);
+  /** Touch and hold a wall (Nathan 2026-12-21): its menu at the finger (px in the drawing box). */
+  const [wallMenu, setWallMenu] = useState<{ i: number; x: number; y: number; below: boolean } | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null), held = useRef(false), holdAt = useRef<{ x: number; y: number } | null>(null);
+  const stopHold = () => { if (holdTimer.current) clearTimeout(holdTimer.current); holdTimer.current = null; };
+  useEffect(() => stopHold, []);
   const [frozen, setFrozen] = useState<{ cx: number; cy: number; px: number } | null>(null); // keep the view still while dragging
 
   const o = origin ?? { x: 0, y: 0 };
@@ -258,7 +265,7 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
 
   // Two fingers zoom and slide the drawing; they never draw a wall (Nathan 2026-12-14).
   const fingers = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ d0: number; px0: number; f0: Point } | null>(null);
+  const pinch = useRef<{ d0: number; px0: number; f0: Point; t0: number; ratio: number } | null>(null);
   const pinched = useRef(false); // until every finger is up, the finger left behind doesn't draw
   const spread = () => { const [a, b] = [...fingers.current.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; };
   const zoomAround = (screen: { x: number; y: number }, f0: Point, px: number) => {
@@ -290,10 +297,10 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
     if (fingers.current.size >= 2) {
       // second finger: drop the wall being drawn and zoom instead
       const { d, mid } = spread();
-      pinch.current = { d0: d, px0: pxPerFt, f0: toFt({ clientX: mid.x, clientY: mid.y }) };
+      pinch.current = { d0: d, px0: pxPerFt, f0: toFt({ clientX: mid.x, clientY: mid.y }), t0: Date.now(), ratio: 1 };
       pinched.current = true;
       if (frozen) { setPan({ x: frozen.cx - fit.cx, y: frozen.cy - fit.cy }); setZoom(frozen.px / fit.px); }
-      setDrag(null); setBoxDrag(null); setFrozen(null); setFinger(null);
+      setDrag(null); setBoxDrag(null); setFrozen(null); setFinger(null); stopHold();
       return;
     }
     if (pinched.current) return;
@@ -323,12 +330,23 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
       : !nearDot && (done || onAWall) && onBranch ? branchPoint(p, shapes, onAWall ? tolFt * 1.5 : tolFt) : null;
     setFrozen({ cx, cy, px: pxPerFt });
     setDrag({ sx: p.x, sy: p.y, wall: null, onWall: wallEl ? Number(wallEl.getAttribute('data-i')) : null, from, at: null });
+    held.current = false; stopHold();
+    if (wallEl) {
+      const i = Number(wallEl.getAttribute('data-i')), r = svgRef.current!.getBoundingClientRect();
+      holdAt.current = { x: e.clientX, y: e.clientY };
+      const at = { x: e.clientX - r.left, y: e.clientY - r.top }, below = e.clientY < 280;
+      holdTimer.current = setTimeout(() => {
+        holdTimer.current = null; held.current = true;
+        setDrag(null); setFrozen(null); setFinger(null); setWallMenu({ i, ...at, below });
+      }, HOLD_MS);
+    }
   };
   const move = (e: RPointerEvent<SVGSVGElement>) => {
     if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch.current && fingers.current.size >= 2) {
       const { d, mid } = spread();
-      zoomAround(mid, pinch.current.f0, pinch.current.px0 * (d / pinch.current.d0));
+      pinch.current.ratio = d / pinch.current.d0;
+      zoomAround(mid, pinch.current.f0, pinch.current.px0 * pinch.current.ratio);
       return;
     }
     const sl = sliding.current;
@@ -342,6 +360,7 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
       return;
     }
     ptr.current = { x: e.clientX, y: e.clientY };
+    if (holdTimer.current && holdAt.current && Math.hypot(e.clientX - holdAt.current.x, e.clientY - holdAt.current.y) > 8) stopHold();
     const d = dragNow.current;
     if (!d) return;
     setDrag({ ...d, ...wallFor(d, toFt(e), angle, pxPerFt) });
@@ -349,8 +368,13 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
   };
   const up = (e: RPointerEvent<SVGSVGElement>) => {
     fingers.current.delete(e.pointerId);
-    setFinger(null);
-    if (fingers.current.size < 2) pinch.current = null;
+    setFinger(null); stopHold();
+    if (held.current) { held.current = false; if (fingers.current.size === 0) pinched.current = false; return; }
+    if (fingers.current.size < 2) {
+      // Quick pinch (Procreate-style, Nathan 2026-12-21): a fast pinch in shows the whole drawing.
+      if (pinch.current && isQuickPinch(pinch.current.t0, pinch.current.ratio)) { setZoom(1); setPan({ x: 0, y: 0 }); }
+      pinch.current = null;
+    }
     if (fingers.current.size === 0) pinched.current = false;
     if (sliding.current) { sliding.current = null; return; }
     const bd = boxNow.current;
@@ -410,7 +434,7 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={20 / pxPerFt} />
               <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={sel === i ? 'fp-wall dd-sel' : 'fp-wall'} strokeWidth={sw} />
               {!hideLengths && dim?.leader && <line x1={dim.leader.x1} y1={dim.leader.y1} x2={dim.leader.x2} y2={dim.leader.y2} className="fp-leader" strokeWidth={sw * 0.4} pointerEvents="none" />}
-              {!hideLengths && dim && <text x={dim.x} y={dim.y} fontSize={fs} textAnchor="middle" dominantBaseline="central" className="fp-label" pointerEvents="none">{dim.text}</text>}
+              {!hideLengths && dim && <text x={dim.x} y={dim.y} fontSize={fs} textAnchor="middle" dominantBaseline="central" className="fp-label" pointerEvents="none">{dim.text}{walls[i].locked ? ' 🔒' : ''}</text>}
             </g>
           );
         })}
@@ -431,6 +455,15 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
         <circle cx={last.x} cy={last.y} r={6 / pxPerFt} className="dd-end" />
         </g>
       </svg>
+      {wallMenu && walls[wallMenu.i] && (<>
+        <div className="hold-scrim" onClick={() => setWallMenu(null)} />
+        <div className={wallMenu.below ? 'hold-menu below' : 'hold-menu'} role="menu" style={{ left: wallMenu.x, top: wallMenu.y }}>
+          <strong className="small">Wall {wallMenu.i + 1}: {walls[wallMenu.i].lengthFt}'</strong>
+          <button role="menuitem" onClick={() => { setSel(wallMenu.i); setWallMenu(null); }}>Type length</button>
+          <button role="menuitem" onClick={() => { const i = wallMenu.i; onChange(walls.map((w, k) => (k === i ? { ...w, locked: !w.locked } : w))); setWallMenu(null); }}>{walls[wallMenu.i].locked ? '🔓 Unlock length' : '🔒 Lock length'}</button>
+          <button role="menuitem" className="danger" onClick={() => { const i = wallMenu.i; onChange(walls.filter((_, k) => k !== i)); setSel(null); setWallMenu(null); }}>Delete wall</button>
+        </div>
+      </>)}
       {finger && lensAt && <Lens target={gid} at={lensAt} finger={finger} box={{ w: finger.w, h: finger.h }} spanFt={Math.max(8, viewW / 3)} />}
       {box ? <p className="muted small">Box: press at one corner and drag to the opposite corner for a whole rectangle (whole feet; it starts on a nearby corner or wall). In an empty section one tap drops a {TAP_BOX_FT}' x {TAP_BOX_FT}' box. Tap a wall to type its real length, or use Edit shape to add corners for bump-outs. {walls.length ? 'This section already has walls, so a new box becomes its own section.' : ''}</p> :
       <p className="muted small">Drag anywhere to draw the next wall from the blue dot. Walls snap to {angle === 'any' ? 'any angle (whole degrees)' : angle === '45' ? '45°' : 'right angles'} and whole feet, and land right on a corner or wall you drag near (green ring). Press on any corner or wall and drag to start a new wall from that spot (a bump-out, porch, wall liner or the line between two halves of a duplex). {walls.length === 0 && detached ? ' Detached building: press where it sits on the lot (away from the house) and drag out its first wall.' : walls.length === 0 && others.length > 0 ? ' This section is empty: press where it starts and drag out its first wall.' : ''} Two fingers zoom and slide the drawing; on a computer, the mouse wheel zooms and ✋ Move (or the right mouse button) slides it. Tap a wall to type its exact length.</p>}
@@ -449,15 +482,10 @@ export default function DragDraw({ walls, onChange, origin, others = [], onBranc
         {close && <button className="primary" onClick={() => onChange([...walls, close])}>Close shape ({close.lengthFt}')</button>}
       </div>
       {sel != null && walls[sel] && (
-        <div className="row dd-edit">
-          <label>Wall {sel + 1} length (ft)
-            <input inputMode="decimal" autoFocus defaultValue={walls[sel].lengthFt} key={sel}
-              onBlur={e => { const n = parseFloat(e.target.value); if (n > 0) onChange(walls.map((w, i) => (i === sel ? { ...w, lengthFt: n } : w))); }}
-              onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
-          </label>
-          <button onClick={() => { onChange(walls.filter((_, i) => i !== sel)); setSel(null); }}>Delete wall</button>
-          <button onClick={() => setSel(null)}>Done</button>
-        </div>
+        <LengthPad key={sel} label={`Wall ${sel + 1}`} value={walls[sel].lengthFt} locked={!!walls[sel].locked}
+          onSet={n => onChange(walls.map((w, i) => (i === sel ? { ...w, lengthFt: n, locked: true } : w)))}
+          onLock={l => onChange(walls.map((w, i) => (i === sel ? { ...w, locked: l } : w)))}
+          onDelete={() => { onChange(walls.filter((_, i) => i !== sel)); setSel(null); }} onDone={() => setSel(null)} />
       )}
     </div>
   );

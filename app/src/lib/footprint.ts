@@ -4,7 +4,8 @@
 
 import type { Mark } from './crewMarks';
 
-export type Wall = { lengthFt: number; dirDeg: number };
+/** locked: the rep typed this length (Nathan 2026-12-21, magicplan-style), so reshaping keeps it. */
+export type Wall = { lengthFt: number; dirDeg: number; locked?: boolean };
 export type Point = { x: number; y: number };
 
 export type AreaType = 'crawlspace' | 'basement' | 'slab' | 'attic' | 'porch' | 'other';

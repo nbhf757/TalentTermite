@@ -3,7 +3,7 @@ import {
   computeSection, countsExterior, detachedSpot, exteriorLf, needsOverrideReview, placedVertices, totals,
   type AreaType, type Point, type Section, type Wall,
 } from '../lib/footprint';
-import { clampTextFt, crewDrawing, drawingProblems, duplicateMark, REPEAT_SPACINGS, repeatDir, repeatMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
+import { clampTextFt, crewDrawing, drawingProblems, fillBetweenBeams, duplicateMark, REPEAT_SPACINGS, repeatDir, repeatMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
 import { addCorner, moveCorner, removeCorner } from '../lib/shapeEdit';
 import PlanEditor, { MarkIcon, type Hide, type ToPt } from '../components/PlanEditor';
 import DragDraw from '../components/DragDraw';
@@ -211,6 +211,8 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw, c
   // Duplicate the selected mark beside itself and select the copy, ready to drag (Nathan 2026-12-21).
   // Rows (Nathan 2026-12-21): more of the selected joist, beam or pier at a set spacing. One Undo takes them all back.
   const [rep, setRep] = useState<{ id: string; count: string; spacing: number; custom: string; dir: number } | null>(null);
+  /** Touch-and-hold menu on a mark (Nathan 2026-12-21): Duplicate / Repeat / Delete right at the finger. */
+  const [hold, setHold] = useState<{ id: string; x: number; y: number; below: boolean } | null>(null);
   const repGhosts = (() => {
     if (!rep || rep.id !== selected) return [];
     const m = sections.flatMap(x => x.marks ?? []).find(k => k.id === rep.id), n = parseInt(rep.count, 10), sp = rep.custom.trim() ? parseFloat(rep.custom) / 12 : rep.spacing;
@@ -225,6 +227,19 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw, c
     setSections(ss => ss.map(s => (s.id === owner.id ? { ...s, marks: [...(s.marks ?? []), ...copies] } : s)));
     setRep(null); setSelected(null);
   };
+  /** Fill joists from the selected beam to the next beam beside it (Nathan 2026-12-21). */
+  const fillJoists = (id: string, spacingFt: number) => {
+    const owner = sections.find(s => s.marks?.some(m => m.id === id)); const m = owner?.marks?.find(k => k.id === id);
+    if (!owner || !m) return;
+    const beams = sections.flatMap(s => s.marks ?? []).filter(k => k.kind === 'beam' && k.id !== id);
+    const lines = fillBetweenBeams(m, beams, spacingFt);
+    if (!lines?.length) { setFillNote('No straight beam beside this one to fill to. Draw the next beam first.'); return; }
+    const joists: Mark[] = lines.map(pts => ({ id: crypto.randomUUID(), kind: 'joist', pts }));
+    setSections(ss => ss.map(s => (s.id === owner.id ? { ...s, marks: [...(s.marks ?? []), ...joists] } : s)));
+    setFillNote(`Added ${joists.length} joists.`);
+  };
+  const [fillNote, setFillNote] = useState<string | null>(null);
+  useEffect(() => { if (selected) setFillNote(null); }, [selected]);
   const duplicate = (id: string) => {
     const owner = sections.find(s => s.marks?.some(m => m.id === id)); const m = owner?.marks?.find(k => k.id === id);
     if (!owner || !m) return;
@@ -439,6 +454,8 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw, c
           {markKind && <span className="small">Adding: <strong>{kindInfo(markKind).label}</strong>. Tap it again, or Select / move, to stop adding.</span>}
           {!markKind && <span className="muted small">Pick a product below to add it. Taps on the drawing now only select and move.</span>}
         </div>
+        {/* Sideways iPad (Nathan 2026-12-21): the products sit in a column right of the drawing, like ArcSite. */}
+        <div className="mark-split">
         <div className="palette">
           {GROUPS.map(g => (
             <div key={g} className="palette-group">
@@ -466,7 +483,24 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw, c
           placing={!markKind ? 'none' : isLineKind(markKind) ? 'line' : isAreaKind(markKind) ? 'area' : 'pin'} onBox={addBox}
           lineKind={markKind && isLineKind(markKind) ? markKind : null} straight={isStraightKind(markKind)}
           onTap={onTap} onMove={moveMark} onResize={onResize} selected={selected} onSelect={setSelected} onLine={addLine} onNameTap={nameToText}
-          onMoveWhole={(id, pts) => patchMark(id, { pts })} ghosts={repGhosts} />
+          onMoveWhole={(id, pts) => patchMark(id, { pts })} ghosts={repGhosts}
+          onHold={(id, at) => { const r = screenRef.current?.getBoundingClientRect(); setSelected(id); setHold({ id, x: at.x - (r?.left ?? 0), y: at.y - (r?.top ?? 0), below: at.y < 280 }); }} />
+        </div>
+        {hold && (() => {
+          const m = sections.flatMap(x => x.marks ?? []).find(x => x.id === hold.id);
+          if (!m) return null;
+          const close = () => setHold(null);
+          return (<>
+            <div className="hold-scrim" onClick={close} onPointerDown={e => e.stopPropagation()} />
+            <div className={hold.below ? 'hold-menu below' : 'hold-menu'} role="menu" style={{ left: hold.x, top: hold.y }}>
+              <strong className="small">{kindInfo(m.kind).label}</strong>
+              {m.kind !== 'door' && <button role="menuitem" onClick={() => { duplicate(m.id); close(); }}>Duplicate</button>}
+              {m.kind !== 'door' && m.kind !== 'text' && <button role="menuitem" onClick={() => { setSelected(m.id); setRep({ id: m.id, count: '4', spacing: m.kind === 'joist' ? 16 / 12 : 8, custom: '', dir: repeatDir(m) }); close(); }}>Repeat…</button>}
+              <button role="menuitem" onClick={() => { setSelected(m.id); close(); }}>Edit / note</button>
+              <button role="menuitem" className="danger" onClick={() => { patchMark(m.id, null); setSelected(null); close(); }}>Delete</button>
+            </div>
+          </>);
+        })()}
         {markKind && (isLineKind(markKind) || isAreaKind(markKind)) && pending.length > 0 && (
           <div className="chips">
             <span className="small">{isAreaKind(markKind) ? 'Now tap the opposite corner.' : `Now tap where the ${kindInfo(markKind).label.toLowerCase()} ends.`}</span>
@@ -491,6 +525,12 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw, c
           <div className="card mark-edit">
             <div className="row-between"><strong>{sel.n ? `${sel.n}. ` : ''}{kindInfo(sel.kind).label}</strong>
               <span><button onClick={() => setSelected(null)}>Done</button> {sel.kind !== 'door' && <button onClick={() => duplicate(sel.id)}>Duplicate</button>} {sel.kind !== 'door' && <button className={rep?.id === sel.id ? 'active' : undefined} onClick={() => setRep(rep?.id === sel.id ? null : { id: sel.id, count: '4', spacing: sel.kind === 'joist' ? 16 / 12 : 8, custom: '', dir: repeatDir(sel) })}>Repeat</button>} <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></span></div>
+            {sel.kind === 'beam' && (
+              <div className="chips small">Fill joists to the next beam:
+                {[{ l: '12 in', ft: 1 }, { l: '16 in', ft: 16 / 12 }, { l: '24 in', ft: 2 }].map(o => <button key={o.l} className="opt" onClick={() => fillJoists(sel.id, o.ft)}>{o.l}</button>)}
+              </div>
+            )}
+            {fillNote && <p className="small muted">{fillNote}</p>}
             {rep?.id === sel.id && (() => {
               const n = parseInt(rep.count, 10), sp = rep.custom.trim() ? parseFloat(rep.custom) / 12 : rep.spacing, ok = n > 0 && sp > 0;
               const inches = Math.round(sp * 12 * 10) / 10, span = ok ? Math.round(n * sp * 12) : 0;

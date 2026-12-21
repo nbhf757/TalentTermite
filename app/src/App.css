@@ -1079,3 +1079,29 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 /* Send drawing to CompanyCam (Nathan 2026-12-21) */
 .cc-send { margin-top: 14px; }
 .cc-send p { margin: 6px 0 0; }
+
+/* Length keypad (Nathan 2026-12-21): big keys, feet then inches, lock */
+.lpad { border: 1px solid var(--line, #d1d5db); border-radius: 12px; padding: 10px; margin-top: 8px; max-width: 360px; background: var(--card, #fff); }
+.lpad-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.lpad-show { font-size: 28px; font-weight: 700; padding: 6px 4px; min-height: 44px; }
+.lpad-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.lpad-keys button { min-height: 48px; font-size: 20px; }
+.lpad-keys button.primary { grid-column: span 2; font-size: 17px; }
+.lpad-keys button:last-child:not(.primary) { grid-column: span 3; font-size: 15px; min-height: 40px; }
+
+/* Touch-and-hold menu (Nathan 2026-12-21) */
+.screen { position: relative; }
+.hold-scrim { position: fixed; inset: 0; z-index: 30; }
+.hold-menu { position: absolute; z-index: 31; transform: translate(-50%, calc(-100% - 28px)); display: flex; flex-direction: column; gap: 4px;
+  min-width: 150px; padding: 8px; border-radius: 12px; background: var(--card, #fff); border: 1px solid var(--line, #d1d5db); box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.hold-menu button { min-height: 44px; text-align: left; }
+.hold-menu .danger { color: #b91c1c; }
+.hold-menu.below { transform: translate(-50%, 28px); }
+
+/* Sideways iPad: products in a column right of the drawing (Nathan 2026-12-21) */
+@media (orientation: landscape) and (min-width: 1000px) {
+  .mark-split { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 12px; align-items: start; }
+  .mark-split > .palette { order: 2; position: sticky; top: 8px; max-height: calc(100vh - 24px); overflow-y: auto; margin: 0; }
+  .mark-split > .plan-wrap { order: 1; }
+  .mark-split .palette-items { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+}

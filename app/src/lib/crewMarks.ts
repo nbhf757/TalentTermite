@@ -146,6 +146,35 @@ export const REPEAT_SPACINGS: { label: string; ft: number }[] = [
   { label: '12 in', ft: 1 }, { label: '16 in', ft: 16 / 12 }, { label: '24 in', ft: 2 }, { label: '4 ft', ft: 4 }, { label: '6 ft', ft: 6 }, { label: '8 ft', ft: 8 },
 ];
 
+/** Fill joists between a beam and the next parallel beam (Nathan 2026-12-21): joists run square to the beams, from one
+ *  to the other, along the stretch where both beams run, spacingFt apart (first one half a space in). Only straight
+ *  beams (across or up and down). Null when there is no parallel beam beside it. */
+export function fillBetweenBeams(beam: Pick<Mark, 'pts'>, others: Pick<Mark, 'pts'>[], spacingFt: number): Point[][] | null {
+  if (beam.pts.length < 2 || !(spacingFt > 0)) return null;
+  const [a, b] = beam.pts, flat = Math.abs(b.y - a.y) < 0.01, tall = Math.abs(b.x - a.x) < 0.01;
+  if (!flat && !tall) return null;
+  // along = coordinate along the beams, across = the other one
+  const along = (p: Point) => (flat ? p.x : p.y), across = (p: Point) => (flat ? p.y : p.x);
+  const lo = Math.min(along(a), along(b)), hi = Math.max(along(a), along(b)), at = across(a);
+  let best: { gap: number; to: number; lo: number; hi: number } | null = null;
+  for (const o of others) {
+    if (o.pts.length < 2 || o === beam) continue;
+    const [c, d] = o.pts;
+    if (flat ? Math.abs(d.y - c.y) >= 0.01 : Math.abs(d.x - c.x) >= 0.01) continue; // not parallel
+    const olo = Math.max(lo, Math.min(along(c), along(d))), ohi = Math.min(hi, Math.max(along(c), along(d)));
+    const gap = Math.abs(across(c) - at);
+    if (ohi - olo < 1 || gap < 1) continue; // must overlap a foot and sit apart
+    if (!best || gap < best.gap) best = { gap, to: across(c), lo: olo, hi: ohi };
+  }
+  if (!best) return null;
+  const r2 = (n: number) => Math.round(n * 100) / 100, out: Point[][] = [];
+  for (let t = best.lo + spacingFt / 2; t <= best.hi + 1e-6 && out.length < 200; t += spacingFt) {
+    const p = (c: number) => (flat ? { x: r2(t), y: r2(c) } : { x: r2(c), y: r2(t) });
+    out.push([p(at), p(best.to)]);
+  }
+  return out;
+}
+
 /** A copy of a mark set beside the original (Nathan 2026-12-21: duplicate a joist or beam line): a straight-across
  *  line moves down, an up-and-down line moves right, anything else moves down and right. */
 export function duplicateMark<M extends Pick<Mark, 'kind' | 'pts'>>(m: M, gapFt = 2): M {
