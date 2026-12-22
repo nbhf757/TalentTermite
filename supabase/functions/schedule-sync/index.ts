@@ -62,8 +62,23 @@ async function appts(from: string, to: string) {
     for (const id of (await call('appointment/search', p)).appointmentIDs ?? []) ids.add(String(id));
   }
   const list = await getMany(call, 'appointment/get', 'appointmentIDs', 'appointments', [...ids]);
+  // Appointments we still hold in this range that the search no longer returns were moved out of the range or removed in FieldRoutes.
+  // Ask FieldRoutes for each one: a moved one gets its real day, one FieldRoutes no longer has becomes status -3 (Dylan 2026-12-22).
+  const missing: string[] = [];
+  for (let i = 0; ids.size; i += 1000) {
+    const { data, error } = await db.from('sched_appts').select('appointment_id').gte('day', from).lte('day', to).neq('status', -3).order('appointment_id').range(i, i + 999);
+    if (error) throw new Error(error.message);
+    for (const r of data ?? []) if (!ids.has(r.appointment_id)) missing.push(r.appointment_id);
+    if ((data ?? []).length < 1000) break;
+  }
+  const found = missing.length ? await getMany(call, 'appointment/get', 'appointmentIDs', 'appointments', missing) : [];
+  list.push(...found);
+  const foundIds = new Set(found.map(x => s(x.appointmentID)));
+  const gone = missing.filter(i => !foundIds.has(i));
   const rt = await call('route/search', { date, includeData: '1' });
   const routes: Record<string, any> = {}; for (const r of rt.routes ?? []) routes[s(r.routeID)] = r;
+  const farRoutes = [...new Set(found.map(x => s(x.routeID)).filter(r => r && r !== '0' && !routes[r]))];
+  if (farRoutes.length) try { for (const r of await getMany(call, 'route/get', 'routeIDs', 'routes', farRoutes)) routes[s(r.routeID)] = r; } catch { /* tech fills in once the day is in range */ }
   const empIds = new Set<string>(); for (const r of Object.values(routes)) if (s(r.assignedTech) && s(r.assignedTech) !== '0') empIds.add(s(r.assignedTech));
   const emps: Record<string, string> = {};
   if (empIds.size) for (const e of (await call('employee/get', { employeeIDs: JSON.stringify([...empIds].map(Number)) })).employees ?? []) emps[s(e.employeeID)] = `${s(e.fname)} ${s(e.lname)}`.trim();
@@ -72,8 +87,13 @@ async function appts(from: string, to: string) {
   if (subIds.length) await saveSubs(call, subIds);
   const custIds = [...new Set(list.map(x => s(x.customerID)).filter(Boolean))];
   await saveCustomers(call, custIds);
-  const { data: cust } = await db.from('sched_customers').select('customer_id,name,address,city,lat,lng').in('customer_id', custIds.slice(0, 5000));
-  const cm: Record<string, any> = {}; for (const c of cust ?? []) cm[c.customer_id] = c;
+  // In chunks: a reply is capped at 1000 rows, which left the names blank on stops past the first 1000 customers.
+  const cm: Record<string, any> = {};
+  for (const c of chunks(custIds, 500)) {
+    const { data, error } = await db.from('sched_customers').select('customer_id,name,address,city,lat,lng').in('customer_id', c);
+    if (error) throw new Error(error.message);
+    for (const r of data ?? []) cm[r.customer_id] = r;
+  }
   const rows = list.map(x => {
     const r = routes[s(x.routeID)] ?? {}; const c = cm[s(x.customerID)] ?? {}; const tech = s(r.assignedTech);
     return { appointment_id: s(x.appointmentID), day: s(x.date) || null, status: Number(x.status ?? 0), status_text: s(x.statusText), customer_id: s(x.customerID),
@@ -84,7 +104,11 @@ async function appts(from: string, to: string) {
       date_cancelled: ts(x.dateCancelled), date_added: ts(x.dateAdded), date_updated: ts(x.dateUpdated), raw: x, synced_at: new Date().toISOString() };
   });
   for (const c of chunks(rows, 500)) { const { error } = await db.from('sched_appts').upsert(c); if (error) throw new Error(error.message); }
-  return { from, to, appts: rows.length, subs: subIds.length, customers: custIds.length };
+  for (const c of chunks(gone, 200)) {
+    const { error } = await db.from('sched_appts').update({ status: -3, status_text: 'Removed in FieldRoutes', synced_at: new Date().toISOString() }).in('appointment_id', c);
+    if (error) throw new Error(error.message);
+  }
+  return { from, to, appts: rows.length, rechecked: found.length, removed: gone.length, subs: subIds.length, customers: custIds.length };
 }
 
 async function pool(since: string) {
