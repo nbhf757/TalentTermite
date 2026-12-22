@@ -472,12 +472,12 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
               {k.shape === 'line' && m.pts.length > 1
                 ? <><circle cx={p.x} cy={p.y} r={r * (thin ? 0.22 : 0.6)} fill={k.color} stroke="#fff" strokeWidth={sw / 2} />
                   {m.n ? <text x={p.x + r * 0.9} y={p.y - r * 0.8} fontSize={r * 1.1} fill={k.color} fontWeight={700} pointerEvents="none">{m.n}</text> : null}</>
-                : <MarkIcon kind={m.kind} x={p.x} y={p.y} r={r} n={m.n || undefined} sw={sw} />}
+                : <MarkIcon kind={m.kind} x={p.x} y={p.y} r={r * (m.scale ?? 1)} n={m.n || undefined} sw={sw * (m.scale ?? 1)} />}
             </g>
             {k.shape === 'line' && k.letter && m.pts.length > 1 && (cw[mi].letter || selected === m.id) && (() => { const c = lineMid(m.pts); return (
               <g pointerEvents="none"><circle cx={c.x} cy={c.y} r={r * 0.7} fill={k.color} stroke="#fff" strokeWidth={sw / 2} />
                 <text x={c.x} y={c.y} fontSize={r * 0.9} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>{k.letter}</text></g>); })()}
-            {selected === m.id && <circle cx={p.x} cy={p.y} r={r * 1.5} fill="none" stroke="#111827" strokeWidth={sw} strokeDasharray={`${sw * 2} ${sw * 2}`} pointerEvents="none" />}
+            {selected === m.id && <circle cx={p.x} cy={p.y} r={r * 1.5 * (k.shape === 'line' ? 1 : m.scale ?? 1)} fill="none" stroke="#111827" strokeWidth={sw} strokeDasharray={`${sw * 2} ${sw * 2}`} pointerEvents="none" />}
           </g>
         );
       }); })()}

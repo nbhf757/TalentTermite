@@ -3,7 +3,7 @@ import {
   computeSection, countsExterior, detachedSpot, exteriorLf, needsOverrideReview, placedVertices, totals,
   type AreaType, type Point, type Section, type Wall,
 } from '../lib/footprint';
-import { clampTextFt, crewDrawing, drawingProblems, fillBetweenBeams, duplicateMark, REPEAT_SPACINGS, repeatDir, repeatMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
+import { clampScale, clampTextFt, crewDrawing, isIconMark, ICON_SCALE_MAX, ICON_SCALE_MIN, drawingProblems, fillBetweenBeams, duplicateMark, REPEAT_SPACINGS, repeatDir, repeatMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
 import { addCorner, moveCorner, removeCorner } from '../lib/shapeEdit';
 import PlanEditor, { MarkIcon, type Hide, type ToPt } from '../components/PlanEditor';
 import DragDraw from '../components/DragDraw';
@@ -448,7 +448,7 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw, c
           <button disabled={selCorner == null} onClick={() => { if (selCorner != null) update(removeCorner(active, selCorner)); setSelCorner(null); }}>Remove selected corner</button>
         </div>
       </>) : mode === 'mark' ? (<>
-        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. The picked icon keeps adding until you tap it again or tap <strong>Select / move</strong>; with nothing picked, taps only select and drags only move. Dragging the empty drawing with one finger slides it. Beams and joists go only straight across or straight up and down. Press and drag anything to move it (press the middle of a line or box to move the whole thing, its ends to stretch it); tap it to select it, and tap Done to let go of it. Tapping right beside an icon picks it instead of adding another. Beams, joists, damaged lumber, drain lines and fences: press at the start and drag to the end in any direction, or tap the start, then the end. Ends land right on a pier, beam, house corner or wall when you are close. Inaccessible area, pool, deck, driveway, shed: press and drag from one corner to the opposite corner. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. To change the words, size or spot of a name on the drawing (like the garage or porch from an assessor sketch), tap the name. Two fingers zoom and slide the drawing. Notes and text show on the customer's proposal and the crew map.</p>
+        <p className="muted small" style={{ marginTop: 0 }}>Drag an icon onto the drawing, or tap an icon and then tap the drawing. The picked icon keeps adding until you tap it again or tap <strong>Select / move</strong>; with nothing picked, taps only select and drags only move. Dragging the empty drawing with one finger slides it. Beams and joists go only straight across or straight up and down. Press and drag anything to move it (press the middle of a line or box to move the whole thing, its ends to stretch it); tap it to select it, and tap Done to let go of it. Tapping right beside an icon picks it instead of adding another. Beams, joists, damaged lumber, drain lines and fences: press at the start and drag to the end in any direction, or tap the start, then the end. Ends land right on a pier, beam, house corner or wall when you are close. Inaccessible area, pool, deck, driveway, shed: press and drag from one corner to the opposite corner. Exclusion: drop a red X where a rodent entry point gets sealed or a vent gets screened, and add a note. Type text: tap where it goes and type; drag it to move it, and drag its corner square to make it bigger or smaller. To change the words, size or spot of a name on the drawing (like the garage or porch from an assessor sketch), tap the name. To make an icon bigger or smaller, tap it and use Icon size. Two fingers zoom and slide the drawing. Notes and text show on the customer's proposal and the crew map.</p>
         <div className="chips mark-picked">
           <button className={markKind == null ? 'opt active' : 'opt'} onClick={() => { setMarkKind(null); setPending([]); }}>👆 Select / move (add nothing)</button>
           {markKind && <span className="small">Adding: <strong>{kindInfo(markKind).label}</strong>. Tap it again, or Select / move, to stop adding.</span>}
@@ -525,6 +525,14 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw, c
           <div className="card mark-edit">
             <div className="row-between"><strong>{sel.n ? `${sel.n}. ` : ''}{kindInfo(sel.kind).label}</strong>
               <span><button onClick={() => setSelected(null)}>Done</button> {sel.kind !== 'door' && <button onClick={() => duplicate(sel.id)}>Duplicate</button>} {sel.kind !== 'door' && <button className={rep?.id === sel.id ? 'active' : undefined} onClick={() => setRep(rep?.id === sel.id ? null : { id: sel.id, count: '4', spacing: sel.kind === 'joist' ? 16 / 12 : 8, custom: '', dir: repeatDir(sel) })}>Repeat</button>} <button onClick={() => { patchMark(sel.id, null); setSelected(null); }}>Delete</button></span></div>
+            {isIconMark(sel) && (
+              <div className="chips small">Icon size
+                <button aria-label="Smaller icon" disabled={(sel.scale ?? 1) <= ICON_SCALE_MIN} onClick={() => patchMark(sel.id, { scale: clampScale((sel.scale ?? 1) - 0.25) })}>−</button>
+                <span>{Math.round((sel.scale ?? 1) * 100)}%</span>
+                <button aria-label="Bigger icon" disabled={(sel.scale ?? 1) >= ICON_SCALE_MAX} onClick={() => patchMark(sel.id, { scale: clampScale((sel.scale ?? 1) + 0.25) })}>+</button>
+                {(sel.scale ?? 1) !== 1 && <button onClick={() => patchMark(sel.id, { scale: undefined })}>Normal</button>}
+              </div>
+            )}
             {sel.kind === 'beam' && (
               <div className="chips small">Fill joists to the next beam:
                 {[{ l: '12 in', ft: 1 }, { l: '16 in', ft: 16 / 12 }, { l: '24 in', ft: 2 }].map(o => <button key={o.l} className="opt" onClick={() => fillJoists(sel.id, o.ft)}>{o.l}</button>)}

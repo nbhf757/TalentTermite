@@ -41,7 +41,7 @@ export default function PlanPreview({ map }: { map: CrewMap }) {
               strokeWidth={sw * (m.kind === 'beam' ? 3 : m.kind === 'damaged_lumber' ? 2.4 : 1.6)} strokeDasharray={m.kind === 'beam' ? undefined : `${sw * 4} ${sw * 2}`} strokeLinecap="round" />}
             {m.shape === 'line' ? <>{!cw[i].crowded && <circle cx={m.pts[0].x} cy={m.pts[0].y} r={r * 0.5} fill={m.color} />}
               {m.n ? <text x={m.pts[0].x + r * 0.8} y={m.pts[0].y - r * 0.7} fontSize={r * 1.1} fill={m.color} fontWeight={700}>{m.n}</text> : null}</>
-              : <MarkIcon kind={m.kind} x={m.pts[0].x} y={m.pts[0].y} r={r} n={m.n || undefined} sw={sw} />}
+              : <MarkIcon kind={m.kind} x={m.pts[0].x} y={m.pts[0].y} r={r * (m.scale ?? 1)} n={m.n || undefined} sw={sw * (m.scale ?? 1)} />}
           </g>
         )); })()}
       </svg>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crewMap, drawingProblems, placeLabels, repeatDir, repeatMark, duplicateMark, isStraightKind, straighten, joistText, kindInfo, lineMid, numberedMarks, productCounts, snapPoint, wallLabels, type Mark } from './crewMarks';
+import { clampScale, isIconMark, crewMap, drawingProblems, placeLabels, repeatDir, repeatMark, duplicateMark, isStraightKind, straighten, joistText, kindInfo, lineMid, numberedMarks, productCounts, snapPoint, wallLabels, type Mark } from './crewMarks';
 import { cleanMap, fitter } from '../../../supabase/functions/submit-proposal/crewmap';
 import type { Section } from './footprint';
 
@@ -112,6 +112,16 @@ describe('drawing marks, Nathan 2026-12-11', () => {
     expect(lineMid([{ x: 0, y: 0 }, { x: 10, y: 0 }])).toEqual({ x: 5, y: 0 });
     const s = { marks: [{ id: 'j', kind: 'joist' as const, pts: [{ x: 1, y: 1 }], count: 2, size: '2x8x12' }, { id: 'j2', kind: 'joist' as const, pts: [{ x: 0, y: 0 }, { x: 0, y: 8 }], count: 3, size: '2x8x12' }] };
     expect(productCounts([s])).toEqual(['5 x 2x8x12 joists']);
+  });
+  it('icon size: icons only, 50-300%, carried to the crew map', () => {
+    expect(clampScale(5)).toBe(3); expect(clampScale(0.1)).toBe(0.5); expect(clampScale(1.3)).toBe(1.25);
+    expect(isIconMark({ kind: 'dehu', pts: [{ x: 0, y: 0 }] })).toBe(true);
+    expect(isIconMark({ kind: 'beam', pts: [{ x: 0, y: 0 }, { x: 5, y: 0 }] })).toBe(false);
+    expect(isIconMark({ kind: 'text', pts: [{ x: 0, y: 0 }] })).toBe(false);
+    const s = { id: 's', label: 'Main', areaType: 'crawlspace' as const, walls: [], marks: [{ id: 'd', kind: 'dehu' as const, pts: [{ x: 1, y: 1 }], scale: 2 }, { id: 'p', kind: 'pier' as const, pts: [{ x: 2, y: 2 }] }] };
+    const map = crewMap([s as never], () => false)!;
+    expect(map.marks.find(m => m.kind === 'dehu')!.scale).toBe(2);
+    expect(map.marks.find(m => m.kind === 'pier')!.scale).toBeUndefined();
   });
   it('exclusion: screen vents are counted, custom drip edge is totaled in feet', () => {
     expect(kindInfo('screen_vent').group).toBe('Exclusion');

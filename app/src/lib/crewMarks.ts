@@ -31,7 +31,11 @@ export type MarkKind =
   | 'text';
 /** count/size: joists and beams, e.g. 4 of 2x8x12, or 3 of 6x6x8.
  *  Text on the drawing (Nathan 2026-12-04): note is the words, textFt the letter height in feet, pts[0] where the first line starts. */
-export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string; textFt?: number };
+export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string; textFt?: number; scale?: number };
+/** Icon size (Nathan 2026-12-22, Tyler's feedback): 50% to 300% of normal, in 25% steps. Lines, boxes and text size their own way. */
+export const ICON_SCALE_MIN = 0.5, ICON_SCALE_MAX = 3;
+export const clampScale = (n: number) => Math.min(ICON_SCALE_MAX, Math.max(ICON_SCALE_MIN, Math.round(n * 4) / 4));
+export const isIconMark = (m: Pick<Mark, 'kind' | 'pts'>) => !['line', 'area', 'text'].includes(kindInfo(m.kind).shape) || (kindInfo(m.kind).shape === 'line' && m.pts.length === 1);
 
 // glyph: a bold letter with no circle (T termite evidence, S Sentricon); burst: letters in a red jagged circle (TD);
 // hammer: repair; tree: outside detail (Nathan 2026-12-11); vent: a louvered vent cover (Nathan 2026-12-14).
@@ -332,7 +336,7 @@ export function numberedMarks(sections: Pick<Section, 'label' | 'marks'>[]) {
 }
 
 /** What the server needs to draw the drawing: outlines plus marks. */
-export type MapMark = { n: number; kind: MarkKind; label: string; color: string; shape: Shape; letter: string; pts: Point[]; note: string; section: string; size?: number };
+export type MapMark = { n: number; kind: MarkKind; label: string; color: string; shape: Shape; letter: string; pts: Point[]; note: string; section: string; size?: number; scale?: number };
 export type CrewMap = {
   sections: { label: string; pts: Point[]; extra: boolean }[];
   marks: MapMark[];
@@ -374,7 +378,7 @@ function drawingMap(sections: Section[], isExtra: (s: Section) => boolean, crew:
       return { n: m.n, kind: m.kind, label: named ? m.size!.trim() : k.label, color: k.color, shape: k.shape, letter: k.letter ?? '',
         pts: m.pts.map(p => ({ x: r(p.x), y: r(p.y) })),
         note: [sz, (m.note ?? '').trim()].filter(Boolean).join(' - '),
-        section: m.section };
+        section: m.section, ...(m.scale && m.scale !== 1 && k.shape !== 'line' ? { scale: m.scale } : {}) };
     }),
     counts: productCounts(sections),
     ...(crew ? { joists: joistTotals(marks) } : {}),
