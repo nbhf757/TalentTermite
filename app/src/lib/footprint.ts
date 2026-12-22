@@ -23,6 +23,8 @@ export type Section = {
   exterior?: boolean;
   /** Feet of this section's wall that touch the house (an attached garage or stoop). Not part of the outside line. */
   sharedWallLf?: number | null;
+  /** sharedWallLf was measured from the drawing (Ricky 2026-12-22), not typed by the rep, so it follows the drawing. */
+  sharedAuto?: boolean;
   /** A building that doesn't touch the house: detached garage, shed, workshop (Nathan 2026-12-21). It is drawn where it
    *  sits on the lot, shares no wall with the house and never snaps onto the house. */
   detached?: boolean;
@@ -42,6 +44,32 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export function placedVertices(s: Pick<Section, 'walls' | 'origin'>): Point[] {
   const o = s.origin ?? { x: 0, y: 0 };
   return vertices(s.walls).map(p => ({ x: p.x + o.x, y: p.y + o.y }));
+}
+
+/** Feet of this section's walls that lie along another attached section's walls (Ricky 2026-12-22: an addition drawn
+ *  against the house shares that wall, so it must not count twice toward the outside line). Detached ones share none. */
+export function touchingLf(s: Pick<Section, 'id' | 'walls' | 'origin' | 'detached'>, all: Pick<Section, 'id' | 'walls' | 'origin' | 'detached'>[], tolFt = 0.3): number {
+  if (s.detached || !s.walls.length) return 0;
+  const edges = (x: Pick<Section, 'walls' | 'origin'>) => { const v = placedVertices(x); return v.slice(1).map((b, i) => [v[i], b] as const); };
+  const mine = edges(s), theirs = all.filter(o => o.id !== s.id && !o.detached && o.walls.length).flatMap(edges);
+  let total = 0;
+  for (const [a, b] of mine) {
+    const len = Math.hypot(b.x - a.x, b.y - a.y); if (len < 0.5) continue;
+    const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+    const spans: [number, number][] = [];
+    for (const [c, d] of theirs) {
+      // both ends of the other wall within tol of this wall's line
+      const off = (q: Point) => Math.abs((q.x - a.x) * uy - (q.y - a.y) * ux);
+      if (off(c) > tolFt || off(d) > tolFt) continue;
+      const t1 = (c.x - a.x) * ux + (c.y - a.y) * uy, t2 = (d.x - a.x) * ux + (d.y - a.y) * uy;
+      const lo = Math.max(0, Math.min(t1, t2)), hi = Math.min(len, Math.max(t1, t2));
+      if (hi - lo > 0.1) spans.push([lo, hi]);
+    }
+    spans.sort((p, q) => p[0] - q[0]);
+    let end = -1;
+    for (const [lo, hi] of spans) { if (hi <= end) continue; total += hi - Math.max(lo, end); end = hi; }
+  }
+  return round2(total);
 }
 
 /** View box (in ft) that fits all the points with a margin around them. */

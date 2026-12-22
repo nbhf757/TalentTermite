@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent,
 import {
   computeSection, countsExterior, detachedSpot, exteriorLf, needsOverrideReview, placedVertices, totals,
   type AreaType, type Point, type Section, type Wall,
+  touchingLf,
 } from '../lib/footprint';
 import { clampScale, clampTextFt, crewDrawing, isIconMark, ICON_SCALE_MAX, ICON_SCALE_MIN, drawingProblems, fillBetweenBeams, duplicateMark, REPEAT_SPACINGS, repeatDir, repeatMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
 import { addCorner, moveCorner, removeCorner } from '../lib/shapeEdit';
@@ -157,6 +158,16 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw, c
   const result = useMemo(() => computeSection(active), [active]);
   const sum = useMemo(() => totals(sections), [sections]);
 
+  // An addition drawn against the house shares that wall (Ricky 2026-12-22): measure it from the drawing unless the rep typed one.
+  useEffect(() => {
+    const fix = sections.map((s, i) => {
+      if (i === 0 || s.detached || !s.walls.length || (s.sharedWallLf != null && !s.sharedAuto)) return s;
+      const lf = touchingLf(s, sections);
+      if (lf === (s.sharedWallLf ?? 0) && (s.sharedAuto || !lf)) return s;
+      return lf ? { ...s, sharedWallLf: lf, sharedAuto: true } : { ...s, sharedWallLf: null, sharedAuto: undefined };
+    });
+    if (fix.some((s, i) => s !== sections[i])) setSectionsRaw(fix);
+  }, [sections, setSectionsRaw]);
   const update = (patch: Partial<Section>) =>
     setSections(ss => ss.map(s => (s.id === activeId ? { ...s, ...patch } : s)));
 
@@ -384,7 +395,8 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw, c
         {active.areaType !== 'attic' && countsExterior(active) && sections[0].id !== activeId && !active.detached && (
           <label>Wall shared with house (ft)
             <input inputMode="decimal" style={{ width: 70 }} value={active.sharedWallLf ?? ''}
-              onChange={e => update({ sharedWallLf: numOrNull(e.target.value) })} />
+              onChange={e => update({ sharedWallLf: numOrNull(e.target.value), sharedAuto: false })} />
+            {active.sharedAuto && <span className="muted small"> measured from the drawing</span>}
           </label>
         )}
       </div>

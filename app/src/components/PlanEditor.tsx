@@ -196,7 +196,9 @@ export default function PlanEditor({ sections, activeId, mode = 'view', pending 
   const marks = numberedMarks(sections);
   const visMarks = marks.filter(m => (m.kind === 'text' ? !hide.text : !hide.marks));
   const texts = visMarks.filter(m => m.kind === 'text').map(m => ({ m, e: textExtent({ ...m, note: m.note?.trim() ? m.note : 'Text' }) }));
-  const fitted = fitBox([...placed.flatMap(p => p.pts), ...placedVertices({ walls: [], origin: active.origin }), ...marks.flatMap(m => m.pts), ...texts.map(t => t.e.corner), ...pending]);
+  const fitted = fitBox([...placed.flatMap(p => p.pts), ...placedVertices({ walls: [], origin: active.origin }), ...marks.flatMap(m => m.pts), ...texts.map(t => t.e.corner), ...pending],
+    // Marks: room around the house for a deck, pool, fence or drain line off the back (Ricky 2026-12-22).
+    mode === 'mark' ? 0.18 : 0.12, mode === 'mark' ? 8 : 4);
   const box: Box = (grab || box1) && frozen.current ? frozen.current : zoomBox ?? fitted; // keep the view still while dragging
   const walls = placed.map(p => p.pts); // marks lines snap to the house corners and walls too (Nathan 2026-12-14)
   /** Where a line being drawn ends: snapped onto a pier, line or wall, and kept square for beams and joists. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  areaSf, closureGapFt, computeSection, detachedSpot, exteriorLf, needsOverrideReview, perimeterLf,
+  areaSf, closureGapFt, touchingLf, computeSection, detachedSpot, exteriorLf, needsOverrideReview, perimeterLf,
   snap90, totals, turn, type Section, type Wall,
 } from './footprint';
 
@@ -125,3 +125,15 @@ describe('detached buildings (Nathan 2026-12-21)', () => {
     expect(detachedSpot([])).toEqual({ x: 0, y: 0 });
   });
 });
+
+describe('touchingLf (Ricky 2026-12-22)', () => {
+  const box = (w: number, h: number) => [{ lengthFt: w, dirDeg: 0 }, { lengthFt: h, dirDeg: 90 }, { lengthFt: w, dirDeg: 180 }, { lengthFt: h, dirDeg: 270 }];
+  it('measures the wall an addition shares with the house', () => {
+    const house = { id: 'h', walls: box(39, 26) as never, origin: { x: 0, y: 0 } };
+    const add = { id: 'a', walls: box(16, 21) as never, origin: { x: 39, y: 0 } };
+    expect(touchingLf(add, [house, add])).toBe(21);
+    expect(touchingLf({ ...add, origin: { x: 45, y: 0 } }, [house, add])).toBe(0);
+    expect(touchingLf({ ...add, detached: true }, [house, add])).toBe(0);
+  });
+});
+
