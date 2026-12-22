@@ -110,10 +110,15 @@ export const recurringAfter = (price: number, offPct = 0) => r2(price * (1 - off
 
 /** Ongoing services only (Nathan 2026-12-04): the rep may set any initial and recurring price, no limits, e.g. to throw
  *  service in on a larger job. Blank (null/undefined) keeps the price book. Other sections are never changed here. */
-export type PriceOverride = { initialPrice?: number | null; recurringPrice?: number | null; hourlyRate?: number | null };
+export type PriceOverride = { initialPrice?: number | null; recurringPrice?: number | null; hourlyRate?: number | null; customPrice?: number | null };
+/** Custom item (Ricky's feedback, Nathan 2026-12-22 "Yes, rep types the price"): the rep writes the work and types the
+ *  whole price. Each one emails Nathan and John when the proposal is saved. */
+export const CUSTOM_ITEM = 'Custom item';
+export const isCustomItem = (i: { name?: string } | null | undefined) => i?.name === CUSTOM_ITEM;
 /** Rep's prices: any initial/recurring price on ongoing services, and the rate on hourly work (Nathan 2026-12-04). */
-export function withOverride<T extends { section: string; initial_price: number | null; recurring_price?: number | null; unit?: string; unit_price?: number }>(item: T, o: PriceOverride): T {
+export function withOverride<T extends { section: string; initial_price: number | null; recurring_price?: number | null; unit?: string; unit_price?: number; name?: string }>(item: T, o: PriceOverride): T {
   const ok = (n: number | null | undefined): n is number => n != null && Number.isFinite(n) && n >= 0;
+  if (isCustomItem(item)) return { ...item, unit_price: ok(o.customPrice) ? r2(o.customPrice) : 0 };
   if (item.unit === 'hour' && item.section !== 'recurring') return ok(o.hourlyRate) ? { ...item, unit_price: r2(o.hourlyRate) } : item;
   if (item.section !== 'recurring') return item;
   return {

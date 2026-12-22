@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Totals } from '../lib/footprint';
 import type { BookItem, PriceBook } from '../lib/priceBook';
 import {
-  defaultQty, DISCOUNT_ABSOLUTE_MAX, downPayment, lineTotal, MILITARY_PCT, quote, recurringSummary, withOverride, type PriceOverride,
+  defaultQty, DISCOUNT_ABSOLUTE_MAX, downPayment, lineTotal, MILITARY_PCT, isCustomItem, quote, recurringSummary, withOverride, type PriceOverride,
 } from '../lib/pricing';
 import type { Suggestion } from '../lib/suggestions';
 import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, TOP_DOWN_SUBFLOOR, VARIANTS } from '../lib/variants';
@@ -73,7 +73,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
   const withItem = (cur: WorkLine[], item: BookItem): WorkLine[] | null => {
     // Hourly work can be added more than once (each with its own hours, rate and description).
     const hasEncapNow = cur.some(l => isEncapsulation(byId.get(l.itemId)?.name ?? ''));
-    if ((item.unit !== 'hour' && cur.some(l => l.itemId === item.id)) || (hasEncapNow && includedWithEncapsulation(item.name))) return null;
+    if ((item.unit !== 'hour' && !isCustomItem(item) && cur.some(l => l.itemId === item.id)) || (hasEncapNow && includedWithEncapsulation(item.name))) return null;
     // One vapor barrier and one encapsulation per job; encapsulation replaces the items it includes.
     const keep = cur.filter(l => {
       const n = byId.get(l.itemId)?.name ?? '';
@@ -81,7 +81,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
       if (isEncapsulation(item.name) && (isEncapsulation(n) || includedWithEncapsulation(n))) return false;
       return true;
     });
-    return [...keep, { key: crypto.randomUUID(), itemId: item.id, qty: item.unit === 'hour' ? 1 : null }];
+    return [...keep, { key: crypto.randomUUID(), itemId: item.id, qty: item.unit === 'hour' || isCustomItem(item) ? 1 : null }];
   };
   const addItem = (item: BookItem) => { const next = withItem(work.lines, item); if (next) set({ lines: next }); };
   // Bundle packages (Ricky's feedback, Nathan 2026-12-18): every item in one tap, shown to the customer as one package.
@@ -92,7 +92,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
     const moves = { ...pk.moves };
     for (const id of b.item_ids) {
       const item = byId.get(id); if (!item) continue;
-      const have = cur.find(l => l.itemId === id && item.unit !== 'hour');
+      const have = cur.find(l => l.itemId === id && item.unit !== 'hour' && !isCustomItem(item));
       if (have) { moves[have.key] = bundleKey(b); continue; } // already on the proposal: move it into the bundle
       const next = withItem(cur, item); if (!next) continue;
       cur = next; moves[next[next.length - 1].key] = bundleKey(b);
@@ -153,8 +153,9 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
 
       {GROUPS.map(g => {
         const gl = lines.filter(l => g.sections.includes(l.item.section));
-        const options = book.items.filter(i => g.sections.includes(i.section) && i.unit !== 'hour' && allowed(i) && !work.lines.some(l => l.itemId === i.id));
+        const options = book.items.filter(i => g.sections.includes(i.section) && i.unit !== 'hour' && !isCustomItem(i) && allowed(i) && !work.lines.some(l => l.itemId === i.id));
         const hourly = book.items.find(i => i.unit === 'hour' && g.sections.includes(i.section));
+        const custom = book.items.find(i => isCustomItem(i) && g.sections.includes(i.section));
         return (
           <section key={g.key} className="card">
             <h3>{g.title}</h3>
@@ -176,7 +177,14 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                       )}
                     </div>
                   );
-                })() : l.item.unit === 'hour' ? (() => {
+                })() : isCustomItem(l.item) ? (
+                  <div className="line-qty small hourly">
+                    <label className={`hourly-desc${(l.note ?? '').trim() ? '' : ' warn'}`}>What we'll do (prints on the proposal)
+                      <input value={l.note ?? ''} placeholder="e.g. Screen in the area under the back deck with galvanized hardware cloth" onChange={e => patchLine(l.key, { note: e.target.value })} /></label>
+                    <label className={l.customPrice ? '' : 'warn'}>Price $<PriceInput value={l.customPrice} book={0} onChange={v => patchLine(l.key, { customPrice: v })} /></label>
+                    <span className="muted">Nathan and John get an email about custom prices.</span>
+                  </div>
+                ) : l.item.unit === 'hour' ? (() => {
                   const b = byId.get(l.itemId)!;
                   return (
                     <div className="line-qty small hourly">
@@ -218,6 +226,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
               </select>
               <button disabled={!picker[g.key]} onClick={() => { const i = byId.get(picker[g.key]); if (i) addItem(i); setPicker({ ...picker, [g.key]: '' }); }}>Add</button>
               {hourly && <button onClick={() => addItem(hourly)}>+ Hourly work</button>}
+              {custom && <button onClick={() => addItem(custom)}>+ Custom item</button>}
             </div>
           </section>
         );
@@ -335,6 +344,8 @@ export function workIsSellable(work: Work, book: PriceBook, totals: Totals, meth
   if (dp.belowRequired) problems.push(`Down payment is below the required ${q.requiredDownPct}% (${q.requiredDown.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}). Set it under Down payment below, or pick financing for the whole job.`);
   if (lines.some(l => isEncapsulation(l.item.name)) && !(work.ventCount && work.ventCount > 0)) problems.push('Count the crawl space vents for the encapsulation.');
   if (work.lines.some(l => byId.get(l.itemId)?.unit === 'hour' && !(l.note ?? '').trim())) problems.push('Describe each hourly work line.');
+  if (work.lines.some(l => isCustomItem(byId.get(l.itemId)) && !(l.note ?? '').trim())) problems.push('Describe each custom item.');
+  if (work.lines.some(l => isCustomItem(byId.get(l.itemId)) && !(l.customPrice && l.customPrice > 0))) problems.push('Type a price for each custom item.');
   if (work.lines.some(l => needsPermit(byId.get(l.itemId)?.name ?? '', l.variant)) && !lines.some(l => isPermitItem(l.item.name)))
     problems.push('Piers, beams and strong posts need the Pull Permit line.');
   if (lines.some(l => l.item.name === TOP_DOWN_SUBFLOOR) && !work.topDownAck) problems.push('Confirm demo, dumpster, and flooring notice for the top-down subfloor.');

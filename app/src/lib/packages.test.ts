@@ -42,6 +42,8 @@ describe('packages', () => {
     expect(scopeText(line('Talent Plus', 1))).toMatch(/^General pest and rodent control/);
     expect(scopeText({ key: 'x', qty: 2, item: { ...get('Floor Joist 2x8x12'), description: null } })).toBe('Floor Joist 2x8x12 (qty 2)');
     expect(scopeText(line('Termidor HE Termite Treatment', 140))).not.toMatch(/\$/);
+    // Custom item prints the rep's own words (Nathan 2026-12-22).
+    expect(scopeText({ key: 'c', qty: 1, note: 'Screen in under the back deck', item: { ...get('Floor Joist 2x8x12'), name: 'Custom item', unit: 'lump', description: 'Custom work as described.' } })).toBe('Screen in under the back deck.');
   });
 });
 

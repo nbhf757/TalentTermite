@@ -100,3 +100,12 @@ describe('ongoing service price override', () => {
     expect(withOverride(job, { initialPrice: 0 })).toBe(job);
   });
 });
+
+describe('custom item (Nathan 2026-12-22)', () => {
+  it('is priced from the rep-typed price, $0 until typed', () => {
+    const c = item({ section: 'pest', name: 'Custom item', unit: 'lump', unit_price: 0 });
+    expect(withOverride(c, { customPrice: 1250.555 }).unit_price).toBe(1250.56);
+    expect(withOverride(c, {}).unit_price).toBe(0);
+    expect(lineTotal({ item: withOverride(c, { customPrice: 900 }), qty: 1 })).toBe(900);
+  });
+});

@@ -64,7 +64,7 @@ export function scopeText(l: PkgLine): string {
     else if (item.unit === 'each' && (qty !== 1 || /joist|sill|band board|beam|girder|subfloor/i.test(item.name))) q = `qty ${fmtQty(qty)}`; // woodwork always says how many (Nathan 2026-12-15)
   }
   // Hourly work prints the rep's own description of the work (Nathan 2026-12-04).
-  const desc = (item.unit === 'hour' && l.note?.trim() ? l.note.trim().replace(/([^.!?])$/, '$1.') : null) ?? variantDescription(item.name, l.variant) ?? item.description;
+  const desc = ((item.unit === 'hour' || item.name === 'Custom item') && l.note?.trim() ? l.note.trim().replace(/([^.!?])$/, '$1.') : null) ?? variantDescription(item.name, l.variant) ?? item.description;
   // quantity goes at the end of the first sentence
   if (desc) return q ? (/\.(\s|$)/.test(desc) ? desc.replace(/\.(\s|$)/, ` (${q}).$1`) : `${desc} (${q}).`) : desc;
   return item.name + (q ? ` (${q})` : '');

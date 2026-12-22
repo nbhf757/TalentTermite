@@ -810,6 +810,21 @@ async function signedAlert(db: Db, a: Alert) {
   } catch (e) { console.error('signed alert', (e as Error).message); }
 }
 
+// Custom items (Nathan 2026-12-22): the rep typed the work and the price, so Nathan and John hear about each one.
+const customAlertTo = () => (Deno.env.get('CUSTOM_ALERT_TO') || 'nathan@talenttermite.com,johntessier@talenttermite.com').split(',').map(x => x.trim()).filter(Boolean);
+async function customAlert(db: Db, a: { id: string; number: number; rep: string; customer: string; signed: boolean; lines: Record<string, unknown>[] }) {
+  const custom = a.lines.filter(l => String(l.name ?? '') === 'Custom item');
+  if (!custom.length) return;
+  try {
+    const money = (n: unknown) => Number(n ?? 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+    const rows = custom.map(l => `<li>${esc(String(l.description ?? '').slice(0, 300))}: <b>${money(l.line_total)}</b></li>`).join('');
+    const e = await sendEmail({ to: customAlertTo(), fromName: 'Talent Proposals', attachments: [],
+      subject: `Custom price on proposal #${a.number} (${a.rep})`,
+      html: `<p>${esc(a.rep)} ${a.signed ? 'had a customer sign' : 'sent'} proposal #${a.number} for ${esc(a.customer || 'a customer')} with a custom item priced by the rep:</p><ul>${rows}</ul><p>Sent by the Talent app.</p>` });
+    if ('response' in e) await db.from('fr_sync_log').insert({ proposal_id: a.id, action: 'email_custom_alert', response: { body: e.response }, ok: e.ok });
+  } catch (e) { console.error('custom alert', (e as Error).message); }
+}
+
 // ---------- email to sign ----------
 const appUrl = () => (Deno.env.get('APP_URL') || 'https://talenttermite.netlify.app').replace(/\/+$/, '');
 const tokenHash = (t: string) => sha256(new TextEncoder().encode(t));
@@ -1062,6 +1077,7 @@ Deno.serve(async req => {
     }
 
     await db.from('proposal_lines').insert(p.lines.map(l => ({ ...l, proposal_id: id }))).throwOnError();
+    await customAlert(db, { id, number, rep: rep.full_name, customer: `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim(), signed: !!signing, lines: p.lines });
     if (p.drawings.length) await db.from('drawings').insert(p.drawings.map(d => ({ ...d, proposal_id: id }))).throwOnError();
     if (p.answers.length) await db.from('inspection_answers').insert(p.answers.map(a => ({ ...a, proposal_id: id }))).throwOnError();
     await db.from('inspection_header').insert({ proposal_id: id, technician_id: rep.id, inspected_on: now.slice(0, 10), comments: p.comments || null }).throwOnError();
