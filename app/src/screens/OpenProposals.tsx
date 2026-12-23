@@ -4,7 +4,7 @@ import { METHOD_LABEL, money as $, type PaymentMethod } from '../lib/proposalDoc
 import { deleteProposalDraft, loadProposalDrafts, type DraftRow } from '../lib/proposalDrafts';
 
 /** Saved, unsigned proposals, oldest first. Reopen one to get it signed, or mark it lost. */
-export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen: (r: OpenRow) => void; onOpenDraft: (r: DraftRow) => void; onClose?: () => void }) {
+export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onClose }: { onOpen: (r: OpenRow) => void; onDuplicate: (r: OpenRow) => void; onOpenDraft: (r: DraftRow) => void; onClose?: () => void }) {
   const [rows, setRows] = useState<OpenRow[] | null>(null);
   const [drafts, setDrafts] = useState<DraftRow[]>([]);
   const [err, setErr] = useState('');
@@ -144,6 +144,7 @@ export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen
               <button disabled={!r.app_draft} title={r.app_draft ? '' : 'Saved before reopening was available'} onClick={() => onOpen(r)}>
                 Open to sign
               </button>
+              <button disabled={!r.app_draft} title={r.app_draft ? 'Start a new proposal from this one. This one stays as it is.' : 'Saved before copying was available'} onClick={() => onDuplicate(r)}>Duplicate</button>
               <button onClick={() => openBox(r, 'resend')}>{r.sign_emailed_at ? 'Re-send' : 'Email to sign'}</button>
               <button onClick={() => openBox(r, 'signed')}>Signed outside the app</button>
               <button onClick={() => openBox(r, 'follow')}>Follow-up date</button>

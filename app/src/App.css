@@ -284,6 +284,9 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .sheet input { width: 100%; box-sizing: border-box; }
 .sheet .row input { width: auto; }
 .sheet-actions { position: sticky; bottom: 0; background: #fff; padding-top: 10px; display: flex; justify-content: flex-end; }
+.result-row { display: flex; gap: 6px; align-items: stretch; margin-top: 6px; }
+.result-row .result { margin-top: 0; flex: 1; min-width: 0; }
+.copy-note { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; line-height: 1.45; }
 .sr-head { margin: 14px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
 .help-sec h3 { margin: 16px 0 6px; font-size: 16px; }
 .help-sec details { border-bottom: 1px solid var(--line); padding: 8px 0; }

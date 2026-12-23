@@ -9,12 +9,12 @@ import { WDI_KIND_LABEL } from '../lib/wdi';
 
 type Props = {
   role: string; onClose: () => void; onTab: (v: View) => void; onHelp: (q: string) => void;
-  onReopen: (r: FoundProposal) => void; onRevise: (r: SavedWdi) => void; onCustomer: (c: Customer) => void;
+  onReopen: (r: FoundProposal) => void; onDuplicate: (r: FoundProposal) => void; onRevise: (r: SavedWdi) => void; onCustomer: (c: Customer) => void;
 };
 const $ = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
 /** One search box: saved proposals, WDIs, Help topics and tabs; FieldRoutes customers on request. */
-export default function SearchPanel({ role, onClose, onTab, onHelp, onReopen, onRevise, onCustomer }: Props) {
+export default function SearchPanel({ role, onClose, onTab, onHelp, onReopen, onDuplicate, onRevise, onCustomer }: Props) {
   const [q, setQ] = useState('');
   const [props, setProps] = useState<(FoundProposal & { phone: string })[] | null>(null);
   const [wdis, setWdis] = useState<SavedWdi[]>([]);
@@ -60,10 +60,13 @@ export default function SearchPanel({ role, onClose, onTab, onHelp, onReopen, on
         {ps.map(r => {
           const canOpen = r.status !== 'signed' && r.status !== 'lost' && !!r.app_draft;
           return (
-            <button key={r.id} className="result" onClick={() => { if (canOpen) onReopen(r); else if (office) onTab('board'); onClose(); }}>
+            <div key={r.id} className="result-row">
+            <button className="result" onClick={() => { if (canOpen) onReopen(r); else if (office) onTab('board'); onClose(); }}>
               <strong>#{r.number} {r.customer} · {$(r.total)}</strong>
               <span className="small muted">{r.address}{r.rep ? ` · ${r.rep}` : ''} · {proposalState(r)}{canOpen ? ' · tap to open and sign' : office ? ' · tap for Board' : ''}</span>
             </button>
+            {r.app_draft && <button aria-label={`Duplicate #${r.number}`} onClick={() => { onDuplicate(r); onClose(); }}>Duplicate</button>}
+            </div>
           );
         })}
         {ws.length > 0 && <h4 className="sr-head">WDI reports</h4>}

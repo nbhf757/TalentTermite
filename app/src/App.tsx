@@ -12,6 +12,7 @@ import type { Answers } from './lib/inspection';
 import { bookFor, emptyBook, loadPriceBook, type PriceBook } from './lib/priceBook';
 import { suggest } from './lib/suggestions';
 import { clearDraft, loadDraft, saveDraft } from './lib/draft';
+import { copyState, missingItems } from './lib/duplicateProposal';
 import { canSaveDraft, deleteProposalDraft, draftChanged, saveProposalDraft, type DraftRow } from './lib/proposalDrafts';
 import { supabase } from './lib/supabase';
 import SignIn, { ALLOWED_DOMAIN, isAllowedEmail, useSession } from './components/SignIn';
@@ -66,6 +67,7 @@ type Draft = {
   step: Step; sections: Section[]; answers: Answers; comments: string; work: Work;
   brand: Brand; customer: Customer; signoff: Signoff; wdi: Wdi;
   cloud?: Cloud; // saved as a draft in Open (Tyler 2026-12-14)
+  copyOf?: number; // this is a copy of that proposal, not saved yet (Nathan 2026-12-23)
 };
 type Cloud = { id: string; status: 'saving' | 'saved' | 'error'; at?: string; snap?: string; note?: string };
 /** What a draft holds, as text, to tell whether anything changed since it was saved. */
@@ -86,6 +88,7 @@ export default function App() {
   const [brand, setBrand] = useState<Brand>(init.brand);
   const [customer, setCustomer] = useState<Customer>(init.customer);
   const [signoff, setSignoff] = useState<Signoff>(init.signoff);
+  const [copyOf, setCopyOf] = useState<number | undefined>(init.copyOf);
   const [wdi, setWdi] = useState<Wdi>({ ...emptyWdi(), ...init.wdi });
   const [cloud, setCloud] = useState<Cloud | undefined>(init.cloud);
   const [fullName, setFullName] = useState('');
@@ -142,8 +145,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    saveDraft<Draft>({ step, sections, answers, comments, work, brand, customer, signoff, wdi, cloud });
-  }, [step, sections, answers, comments, work, brand, customer, signoff, wdi, cloud]);
+    saveDraft<Draft>({ step, sections, answers, comments, work, brand, customer, signoff, wdi, cloud, copyOf });
+  }, [step, sections, answers, comments, work, brand, customer, signoff, wdi, cloud, copyOf]);
 
   // WDI: always Talent Pest Control; the inspector's license fills in from the settings by name.
   useEffect(() => { if (wdi.on && brand !== 'talent_pest') setBrand('talent_pest'); }, [wdi.on, brand]);
@@ -182,7 +185,7 @@ export default function App() {
     || (!signoff.signedAt && signoff.unsigned?.status !== 'saved' && !draftSafe && (work.lines.length > 0 || sections.some(x => x.walls.length > 0)));
   const load = (d: Draft) => {
     setStep(d.step); setSections(d.sections); setAnswers(d.answers); setComments(d.comments);
-    setWork(d.work); setBrand(d.brand); setCustomer(d.customer); setSignoff(d.signoff); setWdi({ ...emptyWdi(), ...d.wdi }); setCloud(d.cloud);
+    setWork(d.work); setBrand(d.brand); setCustomer(d.customer); setSignoff(d.signoff); setWdi({ ...emptyWdi(), ...d.wdi }); setCloud(d.cloud); setCopyOf(d.copyOf);
   };
   // Save draft (Tyler 2026-12-14): keep the proposal at any step, e.g. the drawing before the inspection. Nothing is sent anywhere.
   const saveCloudDraft = async () => {
@@ -191,7 +194,7 @@ export default function App() {
     setCloud({ id, status: 'saving', at: cloud?.at, snap: cloud?.snap });
     try {
       const w = await withRepPhotos().catch(() => work); // photos that can't upload yet stay on this iPad
-      await saveProposalDraft(id, customer, shownStep, { step: shownStep, sections, answers, comments, work: w, brand, customer });
+      await saveProposalDraft(id, customer, shownStep, { step: shownStep, sections, answers, comments, work: w, brand, customer, copyOf });
       setCloud({ id, status: 'saved', at: new Date().toISOString(), snap: at });
     } catch (e) {
       setCloud({ id, status: 'error', note: navigator.onLine ? (e as Error).message : 'No signal. It is still on this device; try again when you have signal.' });
@@ -231,6 +234,13 @@ export default function App() {
     });
     setView('proposal');
   };
+  // Copy a whole saved proposal to change something (Nathan 2026-12-23). No clientRef, so it saves as a new number.
+  const duplicate = (r: OpenRow) => {
+    if (!r.app_draft) return;
+    if ((wdiUnsent || unsent) && !window.confirm(`The proposal on this device has NOT been saved to the office. Making a copy of #${r.number} replaces it. Continue? (Use "Save draft" at the bottom of any step to keep it.)`)) return;
+    clearDraft(); load({ ...freshDraft(), ...(copyState(r.app_draft) as Partial<Draft>), step: 'Work', copyOf: r.number });
+    setView('proposal');
+  };
   // Office: reopen a saved WDI to correct it and re-issue the reports.
   const revise = (r: SavedWdi) => {
     const d = reviseDraft(r);
@@ -244,6 +254,8 @@ export default function App() {
   const [rawBook, setBook] = useState<PriceBook>(emptyBook);
   // Real estate prices on a WDI and on a repair proposal paid at closing (Nathan 2026-12-15).
   const book = useMemo(() => bookFor(rawBook, wdi.on || !!work.closing), [rawBook, wdi.on, work.closing]);
+
+  const lostItems = useMemo(() => missingItems(work.lines, rawBook.items.map(i => i.id)), [work.lines, rawBook]);
 
   useEffect(() => { if (session) loadPriceBook().then(setBook); }, [session]); // reload live prices after sign-in
   const sum = useMemo(() => ({ ...totals(sections), counts: woodCounts(sections) }), [sections]);
@@ -435,14 +447,14 @@ export default function App() {
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
       : v === 'crew' ? <main>{['admin', 'manager', 'office'].includes(role) ? <CrewGameScreen canPickCrew /> : <CrewLeadHome />}</main>
       : v === 'sales' ? <main><SalesScreen onClose={back}
-          openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} /><OutsideProposals /></>}
+          openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} /><OutsideProposals /></>}
           techLeads={<PestLeads />}
           leads={['admin', 'manager'].includes(role) ? <LeadsBySource canEditSpend={role === 'admin'} /> : undefined} /></main>
       : v === 'pest' ? <main><PestOffice onClose={back} /></main>
       : v === 'service' && allTabs.some(t => t.view === 'service') ? <main><ServiceScreen /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
-      : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onOpenDraft={openDraft} onClose={back} /></main>
+      : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onClose={back} /></main>
       : v === 'prices' && sub === 'materials' ? <main><MaterialsEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' && sub === 'education' ? <main><EducationEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' ? <main><PriceEditor onClose={() => { loadPriceBook().then(setBook); back(); }}
@@ -453,6 +465,12 @@ export default function App() {
         ))}
       </nav>
       <main>
+        {copyOf && !wdi.on && !signoff.signedAt && signoff.unsigned?.status !== 'saved' && (
+          <div className="copy-note small" role="status">
+            <strong>Copy of #{copyOf}.</strong> Change what you need, then save, email or sign it on the Proposal step. It gets its own number, and #{copyOf} stays as it is.
+            {lostItems > 0 && <div className="warn-text">{lostItems} work item{lostItems === 1 ? '' : 's'} on #{copyOf} {lostItems === 1 ? 'is' : 'are'} no longer in the price book and did not carry over. Check the work before you send it.</div>}
+          </div>
+        )}
         {shownStep === 'Customer' && <CustomerScreen brand={brand} onBrand={setBrand} customer={customer} onChange={setCustomer}
           hideBrand={wdi.on} top={<WdiSetup wdi={wdi} onChange={setWdi} />}
           afterAddress={<WdiAgent wdi={wdi} onChange={setWdi} frId={customer.fr_customer_id} address={customer.address} />} />}
@@ -489,7 +507,7 @@ export default function App() {
       </main>
       </>}
       {panel?.kind === 'search' && <SearchPanel role={role} onClose={() => setPanel(null)} onTab={setView}
-        onHelp={q => setPanel({ kind: 'help', q })} onReopen={reopen} onRevise={revise} onCustomer={c => startFor(c)} />}
+        onHelp={q => setPanel({ kind: 'help', q })} onReopen={reopen} onDuplicate={duplicate} onRevise={revise} onCustomer={c => startFor(c)} />}
       {panel?.kind === 'help' && <HelpPanel role={role} email={session.user.email ?? ''} start={panel.q} onClose={() => setPanel(null)} onSignOut={signOut} />}
       {role && <WhatsNew role={role} />}
       <FeedbackButton screen={fbScreen} proposalRef={fbProposal != null ? String(fbProposal) : null} showAuthor={isAdmin} />
