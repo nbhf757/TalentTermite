@@ -33,7 +33,7 @@ export const HELP: HelpSection[] = [
     { title: 'Save a draft', text: 'Save draft, at the bottom of every step, keeps the proposal in Open under Drafts so you can finish it later, even with no inspection points or work items yet (for example, draw before the inspection). Nothing goes to the customer, the office or FieldRoutes. Tap Continue in Open to pick it up. The draft goes away once you save or sign the real proposal.' },
     { title: 'Inspection', text: 'Answer the 27-point inspection. Findings suggest work on the Work step. Add a note under each finding marked in orange.' },
     { title: 'Work', text: 'Pick the work and quantities. Suggested items come from the inspection. Prices come from the price book.' },
-    { title: 'Proposal and signing', text: 'The customer sees packages with one total, not a price on every line. Pick the payment method and down payment (jobs over $4,000 need at least 25% down). Discounts over 5% flag your manager; 10% is the most. Then sign in person on the screen, Email to customer to sign later, or Save, not signed yet to finish later from Open. Save, not signed yet does not email the customer: it numbers the proposal and adds a NOT SIGNED copy to FieldRoutes, hidden from the customer portal.' },
+    { title: 'Proposal and signing', text: 'The customer sees packages with one total, not a price on every line. Pick the payment method and down payment (jobs over $4,000 need at least 25% down). Discounts over 5% flag your manager; 10% or more needs John, Ian or Nathan to approve (military 10% alone does not). Then sign in person on the screen, Email to customer to sign later, or Save, not signed yet to finish later from Open. Save, not signed yet does not email the customer: it numbers the proposal and adds a NOT SIGNED copy to FieldRoutes, hidden from the customer portal.' },
     { title: 'When the customer opens it', text: 'When you email a proposal to sign, you get an alert the first time the customer opens it. Open shows how many times it was opened.' },
   ]},
   { title: 'Open proposals', roles: STAFF, topics: [
@@ -61,6 +61,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-23-discount', date: 'Dec 23, 2026', title: 'Discounts over 10%', roles: STAFF,
+    text: 'You can now go over 10%, for example an incentive on top of a military discount. Type the combined percent on the Work step and pick who approved it (John, Ian or Nathan). Get their OK first. Military 10% on its own still needs no approval.' },
   { id: '2026-12-21-drawing4', date: 'Dec 21, 2026', title: 'Number keys, lock, hold menu, fill joists', roles: STAFF,
     text: 'Drawing: tap a wall for big number keys (feet, then "in" for inches). A typed length is locked 🔒, so moving corners in Edit shape keeps it; tap the lock to free it. Touch and hold a wall or a mark for its menu (type length, lock, duplicate, repeat, delete). A fast pinch in shows the whole drawing. On a sideways iPad the products sit in a column beside the drawing. Select a beam and tap 12, 16 or 24 in to fill joists across to the next beam.' },
   { id: '2026-12-21-drawing3', date: 'Dec 21, 2026', title: 'Magnifier, show / hide, bigger handles', roles: STAFF,

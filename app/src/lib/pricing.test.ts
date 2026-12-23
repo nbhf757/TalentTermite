@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultQty, discountStatus, downPayment, lineTotal, MILITARY_PCT, quote, recurringAfter, recurringSummary, withOverride, type PriceItem } from './pricing';
+import { defaultQty, discountLabel, discountStatus, downPayment, lineTotal, MILITARY_PCT, quote, recurringAfter, recurringSummary, withOverride, type PriceItem } from './pricing';
 
 const item = (p: Partial<PriceItem>): PriceItem => ({
   id: 'x', section: 'moisture', name: 'x', unit: 'sf', qty_source: 'manual',
@@ -28,12 +28,12 @@ describe('pricing', () => {
     expect(lineTotal({ item: plus, qty: 1 })).toBe(250);
   });
 
-  it('discount rules: 5% rep, >5% manager flag, 10% approval, >10% blocked', () => {
+  it('discount rules: 5% rep, >5% manager flag, 10% and up approval', () => {
     expect(discountStatus(0)).toBe('none');
     expect(discountStatus(5)).toBe('ok');
     expect(discountStatus(7.5)).toBe('manager_flag');
     expect(discountStatus(10)).toBe('needs_approval');
-    expect(discountStatus(12)).toBe('over_max');
+    expect(discountStatus(12)).toBe('needs_approval');
   });
 
   it('military is an automatic 10% off, no approval, initial and recurring', () => {
@@ -43,7 +43,13 @@ describe('pricing', () => {
     const q = quote(l, MILITARY_PCT, { military: true });
     expect(q.discountStatus).toBe('ok');
     expect(q.total).toBe(900);
-    expect(quote(l, 11, { military: true }).discountStatus).toBe('over_max');
+    // An incentive on top of military goes over 10% and needs an approver (Nathan 2026-12-23).
+    const stacked = quote(l, 15, { military: true });
+    expect(stacked.discountStatus).toBe('needs_approval');
+    expect(stacked.total).toBe(850);
+    expect(discountLabel(10, true)).toBe('Military discount (10%)');
+    expect(discountLabel(15, true)).toBe('Military and special discount (15%)');
+    expect(discountLabel(15, false)).toBe('Discount (15%)');
     const r = { ...item({ section: 'recurring' }), recurring_price: 55, recurring_interval: 'quarterly' };
     expect(recurringAfter(55, MILITARY_PCT)).toBe(49.5);
     expect(Object.values(recurringSummary([r], MILITARY_PCT))).toEqual([49.5]);

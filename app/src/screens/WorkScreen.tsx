@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Totals } from '../lib/footprint';
 import type { BookItem, PriceBook } from '../lib/priceBook';
 import {
-  defaultQty, DISCOUNT_ABSOLUTE_MAX, downPayment, lineTotal, MILITARY_PCT, isCustomItem, quote, recurringSummary, withOverride, type PriceOverride,
+  defaultQty, downPayment, lineTotal, MILITARY_PCT, isCustomItem, quote, recurringSummary, withOverride, type PriceOverride,
 } from '../lib/pricing';
 import type { Suggestion } from '../lib/suggestions';
 import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, TOP_DOWN_SUBFLOOR, VARIANTS } from '../lib/variants';
@@ -280,21 +280,21 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
         <div className="sum-row"><span>Subtotal</span><span>{$(q.subtotal)}</span></div>
         <div className="sum-row">
           <label className="inline">Discount %
-            <input inputMode="decimal" value={work.discountPct || ''} onChange={e => set({ discountPct: Math.min(Number(e.target.value) || 0, 100) })} />
+            <input inputMode="decimal" value={work.discountPct || ''} onChange={e => set({ discountPct: Math.min(Number(e.target.value) || 0, 100), approver: '' })} />
           </label>
           <span>−{$(q.discountAmount)}</span>
         </div>
-        <label className="check small"><input type="checkbox" checked={!!work.military} onChange={e => set({ military: e.target.checked, discountPct: e.target.checked ? MILITARY_PCT : 0 })} />
+        <label className="check small"><input type="checkbox" checked={!!work.military} onChange={e => set({ military: e.target.checked, discountPct: e.target.checked ? MILITARY_PCT : 0, approver: '' })} />
           Military discount</label>
+        {work.military && <p className="muted small">Military is {MILITARY_PCT}% on its own. Adding an incentive? Type the combined percent above, for example 15.</p>}
         {q.discountStatus === 'manager_flag' && <p className="warn">Over 5%: your manager will be flagged.</p>}
         {q.discountStatus === 'needs_approval' && (
-          <label className="block warn">10% needs approval from
+          <label className="block warn">{q.discountPct}% needs approval from
             <select value={work.approver} onChange={e => set({ approver: e.target.value })}>
               <option value="">Choose…</option>{APPROVERS.map(a => <option key={a}>{a}</option>)}
             </select>
           </label>
         )}
-        {q.discountStatus === 'over_max' && <p className="warn">The most you can discount is {DISCOUNT_ABSOLUTE_MAX}%.</p>}
         <div className="sum-row total"><span>Total Investment{Object.keys(ongoing).length ? ' (one-time and start-up)' : ''}</span><span>{$(q.total)}</span></div>
         {Object.entries(ongoing).map(([k, v]) => (
           <div key={k} className="sum-row muted"><span>Ongoing after the job</span><span>{$(v)}{INTERVAL[k]}</span></div>
@@ -339,8 +339,7 @@ export function workIsSellable(work: Work, book: PriceBook, totals: Totals, meth
   if (work.closing) Object.assign(dp, { balance: q.total, pct: 0, amount: 0 });
   const problems: string[] = [];
   if (!lines.length) problems.push('Add at least one item.');
-  if (q.discountStatus === 'over_max') problems.push(`Discount is over ${DISCOUNT_ABSOLUTE_MAX}%.`);
-  if (q.discountStatus === 'needs_approval' && !work.approver) problems.push('Choose who approved the 10% discount.');
+  if (q.discountStatus === 'needs_approval' && !work.approver) problems.push(`Choose who approved the ${q.discountPct}% discount.`);
   if (dp.belowRequired) problems.push(`Down payment is below the required ${q.requiredDownPct}% (${q.requiredDown.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}). Set it under Down payment below, or pick financing for the whole job.`);
   if (lines.some(l => isEncapsulation(l.item.name)) && !(work.ventCount && work.ventCount > 0)) problems.push('Count the crawl space vents for the encapsulation.');
   if (work.lines.some(l => byId.get(l.itemId)?.unit === 'hour' && !(l.note ?? '').trim())) problems.push('Describe each hourly work line.');

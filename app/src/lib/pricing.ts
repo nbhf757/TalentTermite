@@ -37,21 +37,21 @@ export function lineTotal(l: Line): number {
   return r2(l.item.min_price != null ? Math.max(raw, l.item.min_price) : raw);
 }
 
-export type DiscountStatus = 'none' | 'ok' | 'manager_flag' | 'needs_approval' | 'over_max';
+export type DiscountStatus = 'none' | 'ok' | 'manager_flag' | 'needs_approval';
 
 export const DISCOUNT_REP_MAX = 5;      // up to 5%: rep decides
-export const DISCOUNT_ABSOLUTE_MAX = 10; // 10% is the floor; needs John, Ian or Nathan
+export const DISCOUNT_APPROVAL_PCT = 10; // 10% and up needs John, Ian or Nathan
 
 /**
  * Discount rules (Nathan, 2026-11-23): up to 5% the rep decides; over 5% flags the manager;
- * 10% is the maximum and needs John, Ian or Nathan to approve; above 10% is not allowed.
+ * 10% and up needs John, Ian or Nathan to approve. Over 10% used to be blocked; since 2026-12-23 it needs the
+ * approval too, so an incentive can go on top of a military discount (Nathan).
  */
 export function discountStatus(pct: number): DiscountStatus {
   if (pct <= 0) return 'none';
   if (pct <= DISCOUNT_REP_MAX) return 'ok';
-  if (pct < DISCOUNT_ABSOLUTE_MAX) return 'manager_flag';
-  if (pct === DISCOUNT_ABSOLUTE_MAX) return 'needs_approval';
-  return 'over_max';
+  if (pct < DISCOUNT_APPROVAL_PCT) return 'manager_flag';
+  return 'needs_approval';
 }
 
 export const DEPOSIT_THRESHOLD = 4000;
@@ -70,6 +70,11 @@ export type Quote = {
 /** Military discount (Nathan 2026-12-04): checking Military sets 10% off the job AND 10% off recurring charges,
  *  with no manager flag or approver needed. */
 export const MILITARY_PCT = 10;
+
+/** What the customer sees next to the discount. Over 10% with military ticked, an incentive is stacked on top.
+ *  Keep in step with discountLabel in submit-proposal/choice.ts. */
+export const discountLabel = (pct: number, military: boolean) =>
+  `${military ? (pct > MILITARY_PCT ? 'Military and special discount' : 'Military discount') : 'Discount'} (${pct}%)`;
 
 /** military: a military discount up to 10% doesn't flag the manager or need approval (Nathan 2026-11-23, 2026-12-04). */
 export function quote(lines: Line[], discountPct: number, opts: { military?: boolean; noDown?: boolean } = {}): Quote {

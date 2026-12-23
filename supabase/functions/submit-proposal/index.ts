@@ -1033,7 +1033,9 @@ Deno.serve(async req => {
 
   if (!/^[0-9a-f-]{36}$/i.test(p.client_ref ?? '')) return json({ error: 'Missing client_ref' }, 400);
   if (!p.lines?.length) return json({ error: 'The proposal has no work on it.' }, 400);
-  if (p.quote.discount_pct > 10) return json({ error: 'Discount is over 10%.' }, 400);
+  // Over 10% needs John, Ian or Nathan (Nathan 2026-12-23: e.g. an incentive on top of a military discount).
+  if (!(p.quote.discount_pct >= 0 && p.quote.discount_pct <= 100)) return json({ error: 'Check the discount percent.' }, 400);
+  if (p.quote.discount_pct > 10 && !p.quote.approver) return json({ error: `Choose who approved the ${p.quote.discount_pct}% discount.` }, 400);
 
   const signing = !!(p.signatures?.customer && p.signatures?.rep && p.signed_at);
 

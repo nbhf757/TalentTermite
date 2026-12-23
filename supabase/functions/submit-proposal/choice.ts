@@ -23,11 +23,15 @@ export function choiceTotals(c: Choice, declined: string[]) {
   return { subtotal, discountPct: c.discountPct, discountAmount, total, down, ongoing, kept, closing: !!c.closing };
 }
 
+/** Same wording as discountLabel in app/src/lib/pricing.ts: over 10% with military, an incentive is stacked on top. */
+const discountLabel = (pct: number, military: boolean) =>
+  `${military ? (pct > 10 ? 'Military and special discount' : 'Military discount') : 'Discount'} (${pct}%)`;
+
 function totalBlocks(t: ReturnType<typeof choiceTotals>, military: boolean): Block[] {
   const b: Block[] = [];
   if (t.discountAmount > 0) {
     b.push({ kind: 'row', text: 'Plan value', right: money(t.subtotal) });
-    b.push({ kind: 'row', text: `${military ? 'Military discount' : 'Discount'} (${t.discountPct}%)`, right: `-${money(t.discountAmount)}` });
+    b.push({ kind: 'row', text: discountLabel(t.discountPct, military), right: `-${money(t.discountAmount)}` });
   }
   b.push({ kind: 'row', text: Object.keys(t.ongoing).length ? 'Total Investment (one-time and start-up)' : 'Total Investment', right: money(t.total), bold: true });
   for (const [k, amt] of Object.entries(t.ongoing)) b.push({ kind: 'row', text: 'Plus ongoing service', right: `${money(amt)} ${INTERVAL[k]}` });

@@ -2,7 +2,7 @@
 // The server renders these blocks into the PDF the customer receives, so the PDF says what the screen said.
 import type { Totals } from './footprint';
 import type { PriceBook } from './priceBook';
-import { DEPOSIT_PCT, DEPOSIT_THRESHOLD, MILITARY_PCT, defaultQty, downPayment, lineTotal, recurringAfter, recurringSummary, withOverride } from './pricing';
+import { DEPOSIT_PCT, DEPOSIT_THRESHOLD, MILITARY_PCT, defaultQty, discountLabel, downPayment, lineTotal, recurringAfter, recurringSummary, withOverride } from './pricing';
 import type { Suggestion } from './suggestions';
 import { COMPANY, DRYING_WOOD_TERM, FINANCING, INTRO, TERMS_DRAFT, WARRANTY, notices } from './terms';
 import { buildPackages, defaultPackaging } from './packages';
@@ -121,7 +121,7 @@ export function totalBlocks(t: { subtotal: number; discountPct: number; discount
   const b: DocBlock[] = [];
   if (t.discountAmount > 0) {
     b.push({ kind: 'row', text: 'Plan value', right: money(t.subtotal) });
-    b.push({ kind: 'row', text: `${military ? 'Military discount' : 'Discount'} (${t.discountPct}%)`, right: `-${money(t.discountAmount)}` });
+    b.push({ kind: 'row', text: discountLabel(t.discountPct, military), right: `-${money(t.discountAmount)}` });
   }
   b.push({ kind: 'row', text: totalLabel(t.ongoing), right: money(t.total), bold: true });
   for (const [k, amt] of Object.entries(t.ongoing)) b.push({ kind: 'row', text: ONGOING_LABEL, right: `${money(amt)} ${INTERVAL[k]}` });

@@ -7,6 +7,7 @@ import { COMPANY, FINANCING, INTRO, WARRANTY, notices } from '../lib/terms';
 import SignaturePad from '../components/SignaturePad';
 import PortalSteps from '../components/PortalSteps';
 import { INTERVAL, METHOD_LABEL, ONGOING_LABEL, money as $, declinedText, packagePriceText, proposalView, recurringNote, totalLabel, type PaymentMethod } from '../lib/proposalDoc';
+import { discountLabel } from '../lib/pricing';
 import { defaultPackaging, type PkgKey } from '../lib/packages';
 import { BRANDS, customerReady, type Brand, type Customer } from './CustomerScreen';
 import type { Work } from './WorkScreen';
@@ -119,7 +120,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
         ))}
         <div className="summary">
           {q.discountAmount > 0 && <div className="sum-row"><span>Plan value</span><span>{$(q.subtotal)}</span></div>}
-          {q.discountAmount > 0 && <div className="sum-row"><span>{work.military ? 'Military discount' : 'Discount'} ({q.discountPct}%)</span><span>−{$(q.discountAmount)}</span></div>}
+          {q.discountAmount > 0 && <div className="sum-row"><span>{discountLabel(q.discountPct, !!work.military)}</span><span>−{$(q.discountAmount)}</span></div>}
           <div className="sum-row total"><span>{totalLabel(ongoing)}</span><span>{$(q.total)}</span></div>
           {Object.entries(ongoing).map(([k, v]) => <div key={k} className="sum-row muted"><span>{ONGOING_LABEL}</span><span>{$(v)} {INTERVAL[k]}</span></div>)}
           {closing && <div className="sum-row"><span>Due at closing</span><span>{$(down.balance)}</span></div>}
