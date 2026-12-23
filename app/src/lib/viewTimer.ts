@@ -8,10 +8,20 @@ export function onScreenSeconds(doneMs: number, visibleSince: number | null, now
   return Math.round((doneMs + (visibleSince != null ? now - visibleSince : 0)) / 1000);
 }
 
-/** Starts timing; returns a stop function. `send(seconds, final)` should use keepalive when final is true. */
-export function startViewTimer(send: (seconds: number, final: boolean) => void, doc: Document = document, win: Window = window) {
+/** Runs once at the first tap, scroll wheel or key press: proof a person is there. Returns a stop function.
+ *  Not 'scroll': a script can cause that by itself. */
+export function onFirstTouch(run: () => void, win: Window = window) {
+  const events = ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const;
+  const stop = () => events.forEach(e => win.removeEventListener(e, go));
+  const go = () => { stop(); run(); };
+  events.forEach(e => win.addEventListener(e, go, { passive: true }));
+  return stop;
+}
+
+/** Starts timing (from `from`, when the page came up, if given); returns a stop function. `send(seconds, final)` should use keepalive when final is true. */
+export function startViewTimer(send: (seconds: number, final: boolean) => void, doc: Document = document, win: Window = window, from?: number) {
   let done = 0;
-  let since: number | null = doc.visibilityState === 'visible' ? Date.now() : null;
+  let since: number | null = doc.visibilityState === 'visible' ? from ?? Date.now() : null;
   let last = -1;
   const report = (final: boolean) => {
     const s = onScreenSeconds(done, since, Date.now());

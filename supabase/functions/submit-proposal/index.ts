@@ -1,5 +1,5 @@
 // Saves a proposal from the rep app and renders its PDF. Signed: status 'signed', signatures saved, customer emailed.
-// Unsigned (no signatures sent): status 'sent', PDF marked NOT SIGNED. Saving again with the same client_ref
+// Unsigned (no signatures sent): status 'sent', PDF ends with blank signature lines. Saving again with the same client_ref
 // updates an unsigned proposal (e.g. the customer signs later); a signed proposal is never changed.
 // The rep path requires a signed-in Talent user (checked in code). Writes with the service role because signatures are server-written only.
 // Email: Microsoft 365 (Graph) as office@, when the MS_* and MAIL_FROM secrets are set. Without them the proposal still saves.
@@ -8,6 +8,8 @@
 // Email to sign (Nathan 2026-11-24): an unsigned save with email_to_sign emails the customer the PDF and a private link
 // (APP_URL/?sign=<token>, 30 days). The customer page calls this function with { action: 'view' | 'sign', token }.
 // Those two actions need no login (the token is the key); everything else needs a signed-in Talent user.
+// Signed outside the app (Nathan 2026-12-23): { action: 'record_signed' } files a PDF the customer signed on paper or in
+// another tool (outside.ts checks it).
 // Deployed with verify_jwt off for that reason: the rep path checks the user's JWT itself below.
 import { pushDrawing } from './ccpush.ts';
 import { chosenBlocks, choiceTotals, type Block, type Choice } from './choice.ts';
@@ -16,6 +18,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, concatTransformationMatrix, popGraphicsState, pushGraphicsState, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
 import { signedEmail, viewEmail } from './notify.ts';
+import { checkOutside, isMailScanner, type OutsideReq } from './outside.ts';
 import { BOX_FILL, cleanMap, cleanPlan, fitter, gridStep, crowdedLines, lineMid, placeLabels, rgbOf, textLines, type CrewMap } from './crewmap.ts';
 import { cleanBlockPhotos, cleanSeen, loadBlockPhotos, withPastWork } from './pastwork.ts';
 
@@ -211,12 +214,17 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
   }
 
   if (!sigs || !signedAt) {
-    // Unsigned copy for the customer file
-    ensure(90); y -= 16; para('Not signed', 13, bold, rgb(0.7, 0.2, 0.1), 0, 4);
-    para(`This proposal has not been accepted. Prepared by ${names.rep}. To accept, call us at ${doc.company.phone}.`, 10);
-    for (const p of pdf.getPages()) {
-      p.drawText('NOT SIGNED', { x: W - M - bold.widthOfTextAtSize('NOT SIGNED', 9), y: 28, size: 9, font: bold, color: rgb(0.7, 0.2, 0.1) });
+    // Unsigned copy: blank lines to sign on. Agents often have the seller sign this PDF in their own tool
+    // (Authentisign, DocuSign) and email it back, so nothing on it may say "not signed" (Nathan 2026-12-23).
+    ensure(170); y -= 16; para('ACCEPTANCE', 11.5, bold, ink, 0, 0);
+    y -= 4; page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.5, color: green }); y -= 14;
+    para(`To accept, sign and date below and return this proposal to us, or use the "Review and sign" link if we emailed you one. Prepared by ${names.rep}. Questions? Call us at ${doc.company.phone}.`, 10);
+    const sigW = (CW - 20) * 0.68, dateW = (CW - 20) * 0.32;
+    for (const [label, x, w, dy] of [['Customer signature', M, sigW, 34], ['Date', M + sigW + 20, dateW, 34], ['Printed name', M, sigW, 78]] as const) {
+      page.drawLine({ start: { x, y: y - dy }, end: { x: x + w, y: y - dy }, thickness: 0.75, color: muted });
+      page.drawText(label, { x, y: y - dy - 11, size: 8.5, font: reg, color: muted });
     }
+    y -= 94;
   } else {
     // Signatures
     ensure(170); y -= 16; para('ACCEPTANCE', 11.5, bold, ink, 0, 0);
@@ -754,11 +762,12 @@ async function finishSigned(db: Db, s: Signed) {
       const bomPdf = await renderBomPdf(bom, p.doc, number, names.rep, s.crew ?? null);
       await up(`${dir}/bom.pdf`, bomPdf, 'application/pdf');
       await db.from('proposals').update({ bom, bom_pdf_path: `${dir}/bom.pdf` }).eq('id', id).throwOnError();
+      const withSigned = bomPdf.length + pdf.length <= MAX_ATTACH;
       const e = await sendEmail({
         to: bomRecipients(), fromName: 'Talent Proposals', subject: `Materials list - SOLD proposal #${number} (${names.customer})`,
         html: `<p>Proposal #${number} for ${esc(names.customer)} was signed. Sold by ${esc(names.rep)}.</p>` +
-          `<p>The materials list is attached${bom.has_draft ? ' (some quantities are DRAFT, check before ordering)' : ''}${s.crew ? ', with the rep\'s crew map on the last page' : ''}. The signed proposal is attached too.</p>`,
-        attachments: [{ filename: `materials-${number}.pdf`, content: b64(bomPdf) }, { filename: `proposal-${number}-signed.pdf`, content: b64(pdf) }],
+          `<p>The materials list is attached${bom.has_draft ? ' (some quantities are DRAFT, check before ordering)' : ''}${s.crew ? ', with the rep\'s crew map on the last page' : ''}. The signed proposal is ${withSigned ? 'attached too' : 'in FieldRoutes'}.</p>`,
+        attachments: [{ filename: `materials-${number}.pdf`, content: b64(bomPdf) }, ...(withSigned ? [{ filename: `proposal-${number}-signed.pdf`, content: b64(pdf) }] : [])],
       });
       if ('response' in e) await db.from('fr_sync_log').insert({ proposal_id: id, action: 'email_bom', response: { body: e.response }, ok: e.ok });
       bomNote = e.ok ? undefined : `Materials list saved but not emailed: ${e.note}`;
@@ -801,16 +810,20 @@ async function drawingToCompanyCam(db: Db, id: string, number: number, rep: stri
   }
 }
 
+// Microsoft refuses emails over about 4 MB, so a big scan is left off and the email points to FieldRoutes instead.
+const MAX_ATTACH = 2_700_000;
+
 // ---------- signed alert ----------
 /** Lindsey, John and the rep who sent it get an email whenever a proposal is signed, in person or online (Nathan 2026-12-04). */
 const signedAlertTo = () => (Deno.env.get('SIGNED_ALERT_TO') || 'lindsey@talenttermite.com,johntessier@talenttermite.com').split(',').map(x => x.trim()).filter(Boolean);
-type Alert = { id: string; number: number; customer: string; rep: string; online: boolean; payment: string; total: number; down: number; outNames: string[]; pdf: Uint8Array };
+type Alert = { id: string; number: number; customer: string; rep: string; online: boolean; outside?: { by: string }; payment: string; total: number; down: number; outNames: string[]; pdf: Uint8Array };
 async function signedAlert(db: Db, a: Alert) {
   try {
     const { data: row } = await db.from('proposals').select('rep_id').eq('id', a.id).maybeSingle();
     const { data: u } = row?.rep_id ? await db.auth.admin.getUserById(String(row.rep_id)) : { data: null };
     const to = [...new Set([u?.user?.email, ...signedAlertTo()].filter((x): x is string => !!x).map(x => x.toLowerCase()))];
-    const e = await sendEmail({ to, fromName: 'Talent Proposals', ...signedEmail(a), attachments: [{ filename: `proposal-${a.number}-signed.pdf`, content: b64(a.pdf) }] });
+    const e = await sendEmail({ to, fromName: 'Talent Proposals', ...signedEmail({ ...a, attached: a.pdf.length <= MAX_ATTACH }),
+      attachments: a.pdf.length <= MAX_ATTACH ? [{ filename: `proposal-${a.number}-signed.pdf`, content: b64(a.pdf) }] : [] });
     if ('response' in e) await db.from('fr_sync_log').insert({ proposal_id: a.id, action: 'email_signed_alert', response: { body: e.response }, ok: e.ok });
   } catch (e) { console.error('signed alert', (e as Error).message); }
 }
@@ -832,6 +845,7 @@ async function customAlert(db: Db, a: { id: string; number: number; rep: string;
 
 // ---------- email to sign ----------
 const appUrl = () => (Deno.env.get('APP_URL') || 'https://talenttermite.netlify.app').replace(/\/+$/, '');
+const clientIp = (req: Request) => (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || null;
 const tokenHash = (t: string) => sha256(new TextEncoder().encode(t));
 const SIGN_DAYS = 30;
 
@@ -900,7 +914,7 @@ async function noteView(db: Db, id: string, number: number, repId: string, cust:
   return viewId;
 }
 
-type PublicReq = { action: 'view' | 'sign' | 'ping'; token?: string; view_id?: string; seconds?: number; updated_at?: string; name?: string; signature?: string; method?: string; agree?: boolean; declined?: unknown };
+type PublicReq = { action: 'view' | 'opened' | 'sign' | 'ping'; quiet?: boolean; token?: string; view_id?: string; seconds?: number; updated_at?: string; name?: string; signature?: string; method?: string; agree?: boolean; declined?: unknown };
 async function customerLink(db: Db, req: Request, b: PublicReq) {
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(b.token ?? '')) return json({ error: 'This link is not valid.' }, 404);
   type LinkRow = { id: string; number: number; status: string; doc: Doc; total: number; down_payment_amount: number | null; payment_method: string | null;
@@ -921,8 +935,13 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
       await db.rpc('ping_proposal_view', { pid: r.id, vid: b.view_id, secs: Math.round(Number(b.seconds)) });
     return json({ ok: true });
   }
+  // Email security scanners load this page by themselves and set off "opened their proposal" (Nathan 2026-12-23). The page now
+  // loads with quiet and sends 'opened' at the first tap, scroll or key; opens from Microsoft's scanners never count.
+  const countOpen = () => isMailScanner(clientIp(req)) ? Promise.resolve(null)
+    : noteView(db, r.id, r.number, r.rep_id, cust, Number(r.total)).catch(e => { console.error('view', (e as Error).message); return null; });
+  if (b.action === 'opened') return json({ view_id: await countOpen() });
   if (b.action === 'view') {
-    const viewId = await noteView(db, r.id, r.number, r.rep_id, cust, Number(r.total)).catch(e => { console.error('view', (e as Error).message); return null; });
+    const viewId = b.quiet ? null : await countOpen();
     return json({ signed: false, view_id: viewId, number: r.number, doc, updated_at: r.updated_at, payment_method: methodOf(r.payment_method, r.financing_plan),
       customer_name: `${cust.first_name ?? ''} ${cust.last_name ?? ''}`.trim(), rep_name: repName, portal_url: await portalUrl(db) });
   }
@@ -959,7 +978,7 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
     const hash = await sha256(pdf), dir = `${r.number}`, up = store(db);
     await up(`${dir}/signed.pdf`, pdf, 'application/pdf');
     await up(`${dir}/sig-customer.png`, sig, 'image/png');
-    const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || null;
+    const ip = clientIp(req);
     await db.from('signatures').insert({ proposal_id: r.id, signer_role: 'customer', signer_name: name, signature_image_path: `${dir}/sig-customer.png`,
       signed_at: signedAt, ip_address: ip, user_agent: req.headers.get('user-agent'), document_sha256: hash, signed_pdf_path: `${dir}/signed.pdf` }).throwOnError();
     await db.from('proposals').update({ signed_pdf_path: `${dir}/signed.pdf`, signed_pdf_sha256: hash, doc: signedDoc,
@@ -988,7 +1007,7 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
 
 // ---------- re-send the "Review and sign" email (Nathan 2026-12-18) ----------
 // Reps re-send their own; office (Lindsey), managers and admins (John, Nathan) any. Sends a fresh link (the old one stops
-// working) with the saved NOT SIGNED PDF. An email typed here replaces the one on the customer record.
+// working) with the saved unsigned PDF. An email typed here replaces the one on the customer record.
 type ResendReq = { action: 'resend'; proposal_id?: string; email?: string };
 async function resend(db: Db, me: { id: string; role: string | null }, b: ResendReq) {
   if (!/^[0-9a-f-]{36}$/i.test(b.proposal_id ?? '')) return json({ error: 'Missing proposal.' }, 400);
@@ -1012,6 +1031,56 @@ async function resend(db: Db, me: { id: string; role: string | null }, b: Resend
   return json({ ok: true, number: r.number, to: email });
 }
 
+// ---------- signed outside the app (Nathan 2026-12-23) ----------
+// The seller's agent had the PDF signed in Authentisign and emailed it back (#11), so the app never knew. Same people as re-send.
+// Everything a signed proposal does happens (FieldRoutes, materials list, alerts) except the customer's copy: they already have it.
+async function recordSigned(db: Db, me: { id: string; role: string | null; full_name: string | null }, b: OutsideReq) {
+  if (!/^[0-9a-f-]{36}$/i.test(b.proposal_id ?? '')) return json({ error: 'Missing proposal.' }, 400);
+  type Row = { id: string; number: number; status: string; doc: Doc; rep_id: string; total: number; down_payment_amount: number | null; payment_method: string | null; financing_plan: string | null;
+    crew_map: unknown; sent_at: string | null; sign_token_hash: string | null; updated_at: string;
+    customer: { fr_customer_id: string | null; address: string | null; city: string | null } | null; rep: { full_name: string | null } | null };
+  const { data: r } = await db.from('proposals')
+    .select('id, number, status, doc, rep_id, total, down_payment_amount, payment_method, financing_plan, crew_map, sent_at, sign_token_hash, updated_at, customer:customers(fr_customer_id, address, city), rep:profiles!proposals_rep_id_fkey(full_name)')
+    .eq('id', b.proposal_id!).maybeSingle() as unknown as { data: Row | null };
+  if (!r) return json({ error: 'Proposal not found.' }, 404);
+  if (r.rep_id !== me.id && !['office', 'manager', 'admin'].includes(me.role ?? '')) return json({ error: 'Only the rep who wrote it, the office or a manager can mark it signed.' }, 403);
+  if (!['sent', 'viewed'].includes(r.status)) return json({ error: `#${r.number} is already ${r.status}.` }, 409);
+  const c = checkOutside(b, r.sent_at, new Date());
+  if ('error' in c) return json({ error: c.error }, 400);
+
+  // The method they picked, or the one already on the proposal. It may stay blank: the office asks.
+  const method = c.method || methodOf(r.payment_method, r.financing_plan);
+  const fin = method === 'finance_sac' ? 'regions_9mo_sac' : method === 'finance_5yr' ? 'regions_5yr' : null;
+  const now = new Date().toISOString();
+  // Claim it first so two taps, or the customer signing online right now, can never make two signed copies.
+  const { data: claimed } = await db.from('proposals').update({ status: 'signed', signed_at: c.signedAt, sign_token_hash: null, signed_via: 'outside', signed_recorded_by: me.id })
+    .eq('id', r.id).in('status', ['sent', 'viewed']).eq('updated_at', r.updated_at).select('id');
+  if (!claimed?.length) return json({ error: 'This proposal was just updated or signed. Refresh the list.' }, 409);
+  const p: SoldInfo = { payment_method: method, doc: { ...r.doc, choice: undefined }, quote: { total: Number(r.total), down_amount: Number(r.down_payment_amount ?? 0) } };
+  const names = { customer: c.signer, rep: r.rep?.full_name ?? 'Talent' };
+  let lines: Record<string, unknown>[] = [];
+  try {
+    const path = `${r.number}/signed.pdf`, hash = await sha256(c.pdf);
+    await store(db)(path, c.pdf, 'application/pdf');
+    const { data: l } = await db.from('proposal_lines').select('price_item_id, name, qty, unit_price, line_total').eq('proposal_id', r.id).throwOnError() as unknown as { data: Record<string, unknown>[] | null };
+    lines = l ?? [];
+    await db.from('proposals').update({ signed_pdf_path: path, signed_pdf_sha256: hash, updated_at: now,
+      ...(method ? { payment_method: fin ? 'financing' : method, financing_plan: fin } : {}) }).eq('id', r.id).throwOnError();
+    await db.from('signatures').insert({ proposal_id: r.id, signer_role: 'customer', signer_name: c.signer, signature_image_path: null,
+      signed_at: c.signedAt, document_sha256: hash, signed_pdf_path: path }).throwOnError();
+  } catch (e) {
+    await db.from('proposals').update({ status: r.status, signed_at: null, sign_token_hash: r.sign_token_hash, signed_via: null, signed_recorded_by: null,
+      signed_pdf_path: null, signed_pdf_sha256: null, updated_at: r.updated_at, payment_method: r.payment_method, financing_plan: r.financing_plan }).eq('id', r.id);
+    console.error('record signed', (e as { message?: string }).message);
+    return json({ error: 'Could not save the signed copy. Nothing was changed. Try again.' }, 500);
+  }
+  const done = await finishSigned(db, { id: r.id, number: r.number, pdf: c.pdf, frCustomerId: r.customer?.fr_customer_id ?? null, email: null, firstName: '', names, p, lines,
+    crew: cleanMap(r.crew_map), address: r.customer?.address ?? null, city: r.customer?.city ?? null });
+  await signedAlert(db, { id: r.id, number: r.number, customer: c.signer, rep: names.rep, online: false, outside: { by: me.full_name ?? 'the office' },
+    payment: method ? METHOD_TEXT[method] : 'not chosen yet', total: p.quote.total, down: p.quote.down_amount, outNames: [], pdf: c.pdf });
+  return json({ ok: true, number: r.number, notes: [done.bom_note, done.fr?.note].filter(Boolean) });
+}
+
 // ---------- handler ----------
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -1022,7 +1091,7 @@ Deno.serve(async req => {
   let p: Payload;
   try { p = await req.json(); } catch { return json({ error: 'Bad request' }, 400); }
   const pub = p as unknown as PublicReq;
-  if (pub.action === 'view' || pub.action === 'sign' || pub.action === 'ping') return customerLink(db, req, pub);
+  if (pub.action === 'view' || pub.action === 'opened' || pub.action === 'sign' || pub.action === 'ping') return customerLink(db, req, pub);
 
   const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   const { data: u } = await db.auth.getUser(jwt);
@@ -1030,6 +1099,8 @@ Deno.serve(async req => {
   const { data: rep } = await db.from('profiles').select('id, full_name, active, role').eq('id', u.user.id).maybeSingle();
   if (!rep?.active) return json({ error: 'Your login is not set up as a Talent user yet. Ask Nathan or John.' }, 403);
   if ((p as unknown as { action?: string }).action === 'resend') return resend(db, rep, p as unknown as ResendReq);
+
+  if ((p as unknown as { action?: string }).action === 'record_signed') return recordSigned(db, rep, p as unknown as OutsideReq);
 
   if (!/^[0-9a-f-]{36}$/i.test(p.client_ref ?? '')) return json({ error: 'Missing client_ref' }, 400);
   if (!p.lines?.length) return json({ error: 'The proposal has no work on it.' }, 400);
@@ -1109,7 +1180,7 @@ Deno.serve(async req => {
     await up(`${dir}/sig-customer.png`, sigs.customer, 'image/png');
     await up(`${dir}/sig-rep.png`, sigs.rep, 'image/png');
 
-    const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || null;
+    const ip = clientIp(req);
     const ua = req.headers.get('user-agent');
     await db.from('signatures').insert([
       { proposal_id: id, signer_role: 'customer', signer_name: names.customer, signature_image_path: `${dir}/sig-customer.png`, signed_at: p.signed_at, ip_address: ip, user_agent: ua, document_sha256: hash, signed_pdf_path: `${dir}/signed.pdf` },

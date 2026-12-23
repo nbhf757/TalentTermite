@@ -2,16 +2,16 @@
 // Shows the saved proposal exactly as the PDF says it, lets the customer pick how to pay, type their name and sign.
 import PortalSteps from '../components/PortalSteps';
 import PlanPreview from '../components/PlanPreview';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import SignaturePad from '../components/SignaturePad';
 import { METHOD_LABEL, chosenBlocks, type DocBlock, type PaymentMethod, type ProposalDoc } from '../lib/proposalDoc';
 import { supabase } from '../lib/supabase';
-import { pingView, startViewTimer } from '../lib/viewTimer';
+import { onFirstTouch, pingView, startViewTimer } from '../lib/viewTimer';
 
 type View =
   | { state: 'loading' }
   | { state: 'error'; message: string; reload?: boolean }
-  | { state: 'open'; view_id?: string | null; number: number; doc: ProposalDoc; updated_at: string; customer_name: string; rep_name: string; payment_method: PaymentMethod; portal_url: string | null }
+  | { state: 'open'; number: number; doc: ProposalDoc; updated_at: string; customer_name: string; rep_name: string; payment_method: PaymentMethod; portal_url: string | null }
   | { state: 'signed'; number: number; brand?: string; phone?: string; emailed?: boolean; card?: boolean; portal_url?: string | null };
 
 async function call(body: Record<string, unknown>) {
@@ -76,20 +76,31 @@ export default function CustomerSign({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [declined, setDeclined] = useState<string[]>([]);
+  const [viewId, setViewId] = useState<string | null>(null);
+  const openedAt = useRef<number | undefined>(undefined);
 
   const load = () => {
     setView({ state: 'loading' }); setMsg('');
-    call({ action: 'view', token }).then(d => {
+    setViewId(null);
+    call({ action: 'view', quiet: true, token }).then(d => {
       if (d.signed) setView({ state: 'signed', number: d.number, brand: d.brand, phone: d.phone });
       else { setView({ state: 'open', ...d }); setMethod(m => m || d.payment_method || ''); setName(n => n || d.customer_name || ''); }
     }).catch((e: Error & { reload?: boolean }) => setView({ state: 'error', message: e.message }));
   };
   useEffect(load, [token]);
   // Time on screen for this open, shown to the rep on Open proposals.
-  const viewId = view.state === 'open' ? view.view_id : null;
+  // It counts from the first tap, scroll or key press, because email security scanners load this page by themselves.
+  const isOpen = view.state === 'open';
+  useEffect(() => {
+    if (!isOpen) return;
+    const shown = Date.now();
+    return onFirstTouch(() => {
+      call({ action: 'opened', token }).then(d => { openedAt.current = shown; setViewId(d.view_id ?? null); }).catch(() => { /* best effort */ });
+    });
+  }, [isOpen, token]);
   useEffect(() => {
     if (!viewId) return;
-    return startViewTimer((secs, final) => pingView(token, viewId, secs, final));
+    return startViewTimer((secs, final) => pingView(token, viewId, secs, final), document, window, openedAt.current);
   }, [token, viewId]);
 
   const sign = async () => {

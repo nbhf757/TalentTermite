@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { addDays, ageDays, duration, followUpState, followUpText, loadOpenProposals, loadViews, viewText, viewWhen, markLost, resendProposal, resendText, setFollowUp, STALE_DAYS, summarize, todayET, VOID_REASONS, voidProposal, type OpenRow, type ViewRow } from '../lib/openProposals';
-import { money as $ } from '../lib/proposalDoc';
+import { addDays, ageDays, duration, followUpState, followUpText, loadOpenProposals, loadViews, viewText, viewWhen, markLost, recordSigned, resendProposal, resendText, setFollowUp, STALE_DAYS, summarize, todayET, VOID_REASONS, voidProposal, type OpenRow, type ViewRow } from '../lib/openProposals';
+import { METHOD_LABEL, money as $, type PaymentMethod } from '../lib/proposalDoc';
 import { deleteProposalDraft, loadProposalDrafts, type DraftRow } from '../lib/proposalDrafts';
 
 /** Saved, unsigned proposals, oldest first. Reopen one to get it signed, or mark it lost. */
@@ -12,28 +12,43 @@ export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen
   const [reason, setReason] = useState('');
   const [voiding, setVoiding] = useState<string | null>(null);
   const [voidWhy, setVoidWhy] = useState('');
-  // One box open at a time: re-send, follow-up, or the list of opens.
-  const [box, setBox] = useState<{ id: string; kind: 'resend' | 'follow' | 'views' } | null>(null);
+  // One box open at a time: re-send, follow-up, signed outside, or the list of opens.
+  const [box, setBox] = useState<{ id: string; kind: 'resend' | 'follow' | 'views' | 'signed' } | null>(null);
   const [email, setEmail] = useState('');
   const [fuDate, setFuDate] = useState('');
   const [fuNote, setFuNote] = useState('');
+  const [sigFile, setSigFile] = useState<File | null>(null);
+  const [signer, setSigner] = useState('');
+  const [sigDate, setSigDate] = useState('');
+  const [sigPay, setSigPay] = useState<PaymentMethod>('');
+  const [filed, setFiled] = useState('');
   const [views, setViews] = useState<ViewRow[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ id: string; text: string } | null>(null);
   const today = todayET();
 
-  const openBox = (r: OpenRow, kind: 'resend' | 'follow' | 'views') => {
-    setLosing(null); setVoiding(null); setDone(null);
+  const openBox = (r: OpenRow, kind: 'resend' | 'follow' | 'views' | 'signed') => {
+    setLosing(null); setVoiding(null); setDone(null); setFiled('');
     if (box?.id === r.id && box.kind === kind) { setBox(null); return; }
     setBox({ id: r.id, kind });
     if (kind === 'resend') setEmail(r.email);
     if (kind === 'follow') { setFuDate(r.follow_up_on ?? ''); setFuNote(r.follow_up_note ?? ''); }
+    if (kind === 'signed') { setSigFile(null); setSigner(''); setSigDate(''); setSigPay(''); }
     if (kind === 'views') { setViews(null); loadViews(r.id).then(setViews).catch(e => setErr((e as Error).message)); }
   };
   const doResend = async (r: OpenRow) => {
     setBusy(true); setErr('');
     try { const to = await resendProposal(r.id, email); setBox(null); setDone({ id: r.id, text: `Sent to ${to}. The old link no longer works.` }); load(); }
     catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  };
+  const doSigned = async (r: OpenRow) => {
+    if (!sigFile) return;
+    setBusy(true); setErr('');
+    try {
+      const notes = await recordSigned(r.id, { file: sigFile, signer, signedOn: sigDate, method: sigPay });
+      setBox(null); setFiled([`#${r.number} is marked signed. ${r.rep || 'The rep'}, Lindsey and John are being emailed.`, ...notes].join(' ')); load();
+    } catch (e) { setErr((e as Error).message); }
     setBusy(false);
   };
   const saveFollow = async (r: OpenRow, on: string | null) => {
@@ -73,6 +88,7 @@ export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen
         </div>
       )}
       {err && <p className="warn small">{navigator.onLine ? err : "You're offline. Open proposals load when you have signal."}</p>}
+      {filed && <p className="small ok-text">{filed}</p>}
       {!rows && !err && <p className="muted">Loading…</p>}
       {s && (
         <p className="small">
@@ -129,6 +145,7 @@ export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen
                 Open to sign
               </button>
               <button onClick={() => openBox(r, 'resend')}>{r.sign_emailed_at ? 'Re-send' : 'Email to sign'}</button>
+              <button onClick={() => openBox(r, 'signed')}>Signed outside the app</button>
               <button onClick={() => openBox(r, 'follow')}>Follow-up date</button>
               <button onClick={() => { setLosing(losing === r.id ? null : r.id); setReason(''); setVoiding(null); setBox(null); }}>Mark lost</button>
               <button className="void-btn" onClick={() => { setVoiding(voiding === r.id ? null : r.id); setVoidWhy(''); setLosing(null); setBox(null); }}>Void</button>
@@ -138,6 +155,21 @@ export default function OpenProposals({ onOpen, onOpenDraft, onClose }: { onOpen
                 <div className="small">Emails {r.customer} the proposal PDF and a new "Review and sign" link. Any older link stops working.</div>
                 <input type="email" placeholder="Customer email" value={email} onChange={e => setEmail(e.target.value)} />
                 <button className="primary" disabled={busy || !email.trim()} onClick={() => doResend(r)}>{busy ? 'Sending…' : `Send #${r.number}`}</button>
+              </div>
+            )}
+            {box?.id === r.id && box.kind === 'signed' && (
+              <div className="lost-box stack signed-out">
+                <div className="small">For a copy signed on paper or in another tool (Authentisign, DocuSign). It marks #{r.number} signed, adds the PDF to FieldRoutes, emails {r.rep || 'the rep'}, Lindsey and John, and turns off the customer's signing link. The customer is not emailed.</div>
+                <label className="small">Signed PDF<input type="file" accept="application/pdf,.pdf" onChange={e => setSigFile(e.target.files?.[0] ?? null)} /></label>
+                <label className="small">Who signed<input placeholder="Name or names on the signature" value={signer} maxLength={80} onChange={e => setSigner(e.target.value)} /></label>
+                <label className="small">Date signed<input type="date" max={today} value={sigDate} onChange={e => setSigDate(e.target.value)} /></label>
+                <label className="small">How they will pay
+                  <select value={sigPay} onChange={e => setSigPay(e.target.value as PaymentMethod)}>
+                    <option value="">Not sure yet</option>
+                    {Object.entries(METHOD_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                  </select>
+                </label>
+                <button className="primary" disabled={busy || !sigFile || signer.trim().length < 3 || !sigDate} onClick={() => doSigned(r)}>{busy ? 'Saving…' : `Mark #${r.number} signed`}</button>
               </div>
             )}
             {box?.id === r.id && box.kind === 'follow' && (

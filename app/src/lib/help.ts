@@ -33,11 +33,12 @@ export const HELP: HelpSection[] = [
     { title: 'Save a draft', text: 'Save draft, at the bottom of every step, keeps the proposal in Open under Drafts so you can finish it later, even with no inspection points or work items yet (for example, draw before the inspection). Nothing goes to the customer, the office or FieldRoutes. Tap Continue in Open to pick it up. The draft goes away once you save or sign the real proposal.' },
     { title: 'Inspection', text: 'Answer the 27-point inspection. Findings suggest work on the Work step. Add a note under each finding marked in orange.' },
     { title: 'Work', text: 'Pick the work and quantities. Suggested items come from the inspection. Prices come from the price book.' },
-    { title: 'Proposal and signing', text: 'The customer sees packages with one total, not a price on every line. Pick the payment method and down payment (jobs over $4,000 need at least 25% down). Discounts over 5% flag your manager; 10% is the most. Then sign in person on the screen, Email to customer to sign later, or Save, not signed yet to finish later from Open. Save, not signed yet does not email the customer: it numbers the proposal and adds a NOT SIGNED copy to FieldRoutes, hidden from the customer portal.' },
-    { title: 'When the customer opens it', text: 'When you email a proposal to sign, you get an alert the first time the customer opens it. Open shows how many times it was opened.' },
+    { title: 'Proposal and signing', text: 'The customer sees packages with one total, not a price on every line. Pick the payment method and down payment (jobs over $4,000 need at least 25% down). Discounts over 5% flag your manager; 10% is the most. Then sign in person on the screen, Email to customer to sign later, or Save, not signed yet to finish later from Open. Save, not signed yet does not email the customer: it numbers the proposal and adds an unsigned copy to FieldRoutes, hidden from the customer portal.' },
+    { title: 'When the customer opens it', text: 'When you email a proposal to sign, you get an alert the first time the customer opens it. Automatic checks by email security scanners are not counted. Open shows how many times it was opened.' },
   ]},
   { title: 'Open proposals', roles: STAFF, topics: [
     { title: 'What is listed', text: 'Proposals saved but not signed yet, oldest first. Reps see their own; managers and the office see everyone\'s. Ones open more than 30 days are marked.' },
+    { title: 'Signed outside the app', text: 'If the customer signed on paper or in another tool such as Authentisign, tap Signed outside the app, pick the signed PDF, and enter who signed and the date. It marks the proposal signed, adds the PDF to FieldRoutes and emails the rep, Lindsey and John. The customer is not emailed.' },
     { title: 'Open to sign and Mark lost', text: 'Open to sign loads the proposal on your device so the customer can sign it. Mark lost takes it off the list with a reason. Void is for tests and proposals you are redoing: it comes off the list and out of the numbers, and the customer\'s signing link stops working.' },
   ]},
   { title: 'WDI inspections', roles: STAFF, topics: [
@@ -61,6 +62,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-23-outside', date: 'Dec 23, 2026', title: 'Signed outside the app', roles: STAFF,
+    text: 'Open proposals have a new Signed outside the app button for copies signed on paper or in a tool like Authentisign: add the signed PDF and it is marked signed, filed in FieldRoutes and emailed to the rep, Lindsey and John. New proposal PDFs end with lines to sign and date on instead of a red Not signed. Automatic opens by email security scanners no longer set off the opened alert.' },
   { id: '2026-12-21-drawing4', date: 'Dec 21, 2026', title: 'Number keys, lock, hold menu, fill joists', roles: STAFF,
     text: 'Drawing: tap a wall for big number keys (feet, then "in" for inches). A typed length is locked 🔒, so moving corners in Edit shape keeps it; tap the lock to free it. Touch and hold a wall or a mark for its menu (type length, lock, duplicate, repeat, delete). A fast pinch in shows the whole drawing. On a sideways iPad the products sit in a column beside the drawing. Select a beam and tap 12, 16 or 24 in to fill joists across to the next beam.' },
   { id: '2026-12-21-drawing3', date: 'Dec 21, 2026', title: 'Magnifier, show / hide, bigger handles', roles: STAFF,

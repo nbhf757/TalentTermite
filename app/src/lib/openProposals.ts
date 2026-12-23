@@ -1,5 +1,6 @@
 // Open proposals: saved but not signed yet. Reps see their own (row-level security); managers and office see all.
 // John's goal: no proposal stays open more than a month.
+import type { PaymentMethod } from './proposalDoc';
 import { supabase } from './supabase';
 
 export const STALE_DAYS = 30;
@@ -130,6 +131,28 @@ export async function resendProposal(id: string, email: string): Promise<string>
     throw new Error(msg);
   }
   return (data as { to: string }).to;
+}
+
+export const MAX_SIGNED_PDF = 10_000_000;
+export type OutsideSigned = { file: File; signer: string; signedOn: string; method: PaymentMethod };
+const fileB64 = (f: File) => new Promise<string>((ok, no) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result).replace(/^data:[^,]*,/, ''));
+  r.onerror = () => no(new Error('Could not read that file.'));
+  r.readAsDataURL(f);
+});
+/** Signed on paper or in another tool (Authentisign, DocuSign): files the signed PDF and marks it signed (Nathan 2026-12-23). */
+export async function recordSigned(id: string, o: OutsideSigned): Promise<string[]> {
+  if (!supabase) throw new Error('The app is not connected to the server.');
+  if (o.file.size > MAX_SIGNED_PDF) throw new Error('That PDF is over 10 MB. Save a smaller copy and try again.');
+  const { data, error } = await supabase.functions.invoke('submit-proposal', { body: {
+    action: 'record_signed', proposal_id: id, pdf: await fileB64(o.file), signer: o.signer.trim(), signed_on: o.signedOn, method: o.method } });
+  if (error) {
+    let msg = navigator.onLine ? 'It may not have saved. Refresh the list before you try again.' : "You're offline. Try again when you have signal.";
+    try { const b = await (error as { context?: Response }).context?.json(); if (b?.error) msg = b.error; } catch { /* keep */ }
+    throw new Error(msg);
+  }
+  return (data as { notes?: string[] }).notes ?? [];
 }
 
 /** Follow-up date ("call me in 30 days"). Pass null to clear it. */
