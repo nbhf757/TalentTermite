@@ -5,6 +5,10 @@ import type { Work } from '../screens/WorkScreen';
 
 export type SavedState = { brand?: unknown; customer?: unknown; sections?: unknown; answers?: unknown; comments?: unknown; work?: Work };
 
+/** What a copy was made from: a proposal number, or a saved draft (which has no number). */
+export type CopyOf = number | 'draft';
+export const copyName = (c: CopyOf) => (c === 'draft' ? 'your draft' : `#${c}`);
+
 /** The saved state to start a copy from. Only what a proposal is made of: never a signature, number or client_ref.
  *  Whoever approved the original's discount did not approve this one, so the rep picks the approver again. */
 export function copyState(appDraft: Record<string, unknown>): SavedState {

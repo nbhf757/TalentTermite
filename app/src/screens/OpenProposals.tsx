@@ -4,7 +4,7 @@ import { METHOD_LABEL, money as $, type PaymentMethod } from '../lib/proposalDoc
 import { deleteProposalDraft, loadProposalDrafts, type DraftRow } from '../lib/proposalDrafts';
 
 /** Saved, unsigned proposals, oldest first. Reopen one to get it signed, or mark it lost. */
-export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onClose }: { onOpen: (r: OpenRow) => void; onDuplicate: (r: OpenRow) => void; onOpenDraft: (r: DraftRow) => void; onClose?: () => void }) {
+export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onDuplicateDraft, onClose }: { onOpen: (r: OpenRow) => void; onDuplicate: (r: OpenRow) => void; onOpenDraft: (r: DraftRow) => void; onDuplicateDraft: (r: DraftRow) => void; onClose?: () => void }) {
   const [rows, setRows] = useState<OpenRow[] | null>(null);
   const [drafts, setDrafts] = useState<DraftRow[]>([]);
   const [err, setErr] = useState('');
@@ -107,6 +107,7 @@ export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onClos
             <div className="small">{d.rep && <>{d.rep} · </>}Saved {new Date(d.updated_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} on {d.step}</div>
             <div className="chips">
               <button className="primary" onClick={() => onOpenDraft(d)}>Continue</button>
+              <button onClick={() => onDuplicateDraft(d)}>Duplicate</button>
               <button onClick={() => dropDraft(d)}>Delete</button>
             </div>
           </section>

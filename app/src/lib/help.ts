@@ -39,7 +39,7 @@ export const HELP: HelpSection[] = [
   { title: 'Open proposals', roles: STAFF, topics: [
     { title: 'What is listed', text: 'Proposals saved but not signed yet, oldest first. Reps see their own; managers and the office see everyone\'s. Ones open more than 30 days are marked.' },
     { title: 'Signed outside the app', text: 'If the customer signed on paper or in another tool such as Authentisign, tap Signed outside the app, pick the signed PDF, and enter who signed and the date. It marks the proposal signed, adds the PDF to FieldRoutes and emails the rep, Lindsey and John. The customer is not emailed.' },
-    { title: 'Duplicate a proposal', text: 'Tap Duplicate on an open proposal to copy all of it: customer, drawing, inspection, work and photos. For a signed or lost one, find it with Search and tap Duplicate there. Change what you need, then save, email or sign the copy. It gets its own number and today\'s prices, and the original and its signing link stay as they are. A discount that needs approval has to be approved again. If the copy replaces the original, Void the original so it is not counted twice.' },
+    { title: 'Duplicate a proposal', text: 'Tap Duplicate on an open proposal or a saved draft to copy all of it: customer, drawing, inspection, work and photos. For a signed or lost one, find it with Search and tap Duplicate there. Good for a partial scope: build the full scope, duplicate it, then take items off. Marks stay on the drawing until you delete them there. Then save, email or sign the copy. It gets its own number and today\'s prices, and the original and its signing link stay as they are. A discount that needs approval has to be approved again. If the copy replaces the original, Void the original so it is not counted twice.' },
     { title: 'Open to sign and Mark lost', text: 'Open to sign loads the proposal on your device so the customer can sign it. Mark lost takes it off the list with a reason. Void is for tests and proposals you are redoing: it comes off the list and out of the numbers, and the customer\'s signing link stops working.' },
   ]},
   { title: 'WDI inspections', roles: STAFF, topics: [
@@ -64,7 +64,7 @@ export const HELP: HelpSection[] = [
 
 export const UPDATES: Update[] = [
   { id: '2026-12-24-duplicate', date: 'Dec 24, 2026', title: 'Duplicate a proposal', roles: STAFF,
-    text: 'Open proposals have a new Duplicate button. It copies the customer, drawing, inspection, work and photos into a new proposal so you can change something without touching the original. Signed and lost proposals can be duplicated from Search. If the copy replaces the original, Void the original.' },
+    text: 'Open proposals and saved drafts have a new Duplicate button. It copies the customer, drawing, inspection, work and photos into a new proposal so you can change something, such as taking items off for a partial scope, without touching the original. Signed and lost proposals can be duplicated from Search. If the copy replaces the original, Void the original.' },
   { id: '2026-12-23-taped', date: 'Dec 23, 2026', title: 'Homeowners: taped vapor barrier only', roles: STAFF,
     text: 'Homeowner proposals now offer vapor barrier with taped seams only. The staked one is for WDIs and real estate repairs: tick "Real estate repairs" under Down payment on the Work step and it shows up. If an open proposal has the staked one, tap Change to taped seams on that line before you send it.' },
   { id: '2026-12-23-outside', date: 'Dec 23, 2026', title: 'Signed outside the app', roles: STAFF,

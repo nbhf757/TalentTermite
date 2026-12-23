@@ -12,7 +12,7 @@ import type { Answers } from './lib/inspection';
 import { bookFor, emptyBook, loadPriceBook, type PriceBook } from './lib/priceBook';
 import { suggest } from './lib/suggestions';
 import { clearDraft, loadDraft, saveDraft } from './lib/draft';
-import { copyState, missingItems } from './lib/duplicateProposal';
+import { copyName, copyState, missingItems, type CopyOf } from './lib/duplicateProposal';
 import { canSaveDraft, deleteProposalDraft, draftChanged, saveProposalDraft, type DraftRow } from './lib/proposalDrafts';
 import { supabase } from './lib/supabase';
 import SignIn, { ALLOWED_DOMAIN, isAllowedEmail, useSession } from './components/SignIn';
@@ -67,7 +67,7 @@ type Draft = {
   step: Step; sections: Section[]; answers: Answers; comments: string; work: Work;
   brand: Brand; customer: Customer; signoff: Signoff; wdi: Wdi;
   cloud?: Cloud; // saved as a draft in Open (Tyler 2026-12-14)
-  copyOf?: number; // this is a copy of that proposal, not saved yet (Nathan 2026-12-23)
+  copyOf?: CopyOf; // this is a copy of that proposal or draft, not saved yet (Nathan 2026-12-23)
 };
 type Cloud = { id: string; status: 'saving' | 'saved' | 'error'; at?: string; snap?: string; note?: string };
 /** What a draft holds, as text, to tell whether anything changed since it was saved. */
@@ -88,7 +88,7 @@ export default function App() {
   const [brand, setBrand] = useState<Brand>(init.brand);
   const [customer, setCustomer] = useState<Customer>(init.customer);
   const [signoff, setSignoff] = useState<Signoff>(init.signoff);
-  const [copyOf, setCopyOf] = useState<number | undefined>(init.copyOf);
+  const [copyOf, setCopyOf] = useState<CopyOf | undefined>(init.copyOf);
   const [wdi, setWdi] = useState<Wdi>({ ...emptyWdi(), ...init.wdi });
   const [cloud, setCloud] = useState<Cloud | undefined>(init.cloud);
   const [fullName, setFullName] = useState('');
@@ -235,12 +235,15 @@ export default function App() {
     setView('proposal');
   };
   // Copy a whole saved proposal to change something (Nathan 2026-12-23). No clientRef, so it saves as a new number.
-  const duplicate = (r: OpenRow) => {
-    if (!r.app_draft) return;
-    if ((wdiUnsent || unsent) && !window.confirm(`The proposal on this device has NOT been saved to the office. Making a copy of #${r.number} replaces it. Continue? (Use "Save draft" at the bottom of any step to keep it.)`)) return;
-    clearDraft(); load({ ...freshDraft(), ...(copyState(r.app_draft) as Partial<Draft>), step: 'Work', copyOf: r.number });
+  // Saved drafts too (Tyler 2026-12-23: draft the full scope, then copy it and take items off).
+  const startCopy = (appDraft: Record<string, unknown> | null, from: CopyOf) => {
+    if (!appDraft) return;
+    if ((wdiUnsent || unsent) && !window.confirm(`The proposal on this device has NOT been saved to the office. Making a copy of ${copyName(from)} replaces it. Continue? (Use "Save draft" at the bottom of any step to keep it.)`)) return;
+    clearDraft(); load({ ...freshDraft(), ...(copyState(appDraft) as Partial<Draft>), step: 'Work', copyOf: from });
     setView('proposal');
   };
+  const duplicate = (r: OpenRow) => startCopy(r.app_draft, r.number);
+  const duplicateDraft = (r: DraftRow) => startCopy(r.app_draft, 'draft');
   // Office: reopen a saved WDI to correct it and re-issue the reports.
   const revise = (r: SavedWdi) => {
     const d = reviseDraft(r);
@@ -447,14 +450,14 @@ export default function App() {
       : v === 'board' ? <main><BoardScreen onClose={back} /></main>
       : v === 'crew' ? <main>{['admin', 'manager', 'office'].includes(role) ? <CrewGameScreen canPickCrew /> : <CrewLeadHome />}</main>
       : v === 'sales' ? <main><SalesScreen onClose={back}
-          openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} /><OutsideProposals /></>}
+          openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onDuplicateDraft={duplicateDraft} /><OutsideProposals /></>}
           techLeads={<PestLeads />}
           leads={['admin', 'manager'].includes(role) ? <LeadsBySource canEditSpend={role === 'admin'} /> : undefined} /></main>
       : v === 'pest' ? <main><PestOffice onClose={back} /></main>
       : v === 'service' && allTabs.some(t => t.view === 'service') ? <main><ServiceScreen /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
-      : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onClose={back} /></main>
+      : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onDuplicateDraft={duplicateDraft} onClose={back} /></main>
       : v === 'prices' && sub === 'materials' ? <main><MaterialsEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' && sub === 'education' ? <main><EducationEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' ? <main><PriceEditor onClose={() => { loadPriceBook().then(setBook); back(); }}
@@ -467,8 +470,8 @@ export default function App() {
       <main>
         {copyOf && !wdi.on && !signoff.signedAt && signoff.unsigned?.status !== 'saved' && (
           <div className="copy-note small" role="status">
-            <strong>Copy of #{copyOf}.</strong> Change what you need, then save, email or sign it on the Proposal step. It gets its own number, and #{copyOf} stays as it is.
-            {lostItems > 0 && <div className="warn-text">{lostItems} work item{lostItems === 1 ? '' : 's'} on #{copyOf} {lostItems === 1 ? 'is' : 'are'} no longer in the price book and did not carry over. Check the work before you send it.</div>}
+            <strong>Copy of {copyName(copyOf)}.</strong> Change what you need, then save, email or sign it on the Proposal step. It gets its own number, and {copyName(copyOf)} stays as it is. Taking work off? Its marks stay on the drawing until you delete them there.
+            {lostItems > 0 && <div className="warn-text">{lostItems} work item{lostItems === 1 ? '' : 's'} on {copyName(copyOf)} {lostItems === 1 ? 'is' : 'are'} no longer in the price book and did not carry over. Check the work before you send it.</div>}
           </div>
         )}
         {shownStep === 'Customer' && <CustomerScreen brand={brand} onBrand={setBrand} customer={customer} onChange={setCustomer}
