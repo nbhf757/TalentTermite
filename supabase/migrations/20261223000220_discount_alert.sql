@@ -16,7 +16,6 @@ exception when others then
 end $$;
 revoke all on function public.discount_alert_call() from public, anon, authenticated;
 
-drop trigger if exists discount_alert on public.proposals;
 create trigger discount_alert after insert or update of discount_pct on public.proposals
   for each row when (new.discount_pct > 0 and new.discount_pct is distinct from new.discount_alerted_pct)
   execute function public.discount_alert_call();
