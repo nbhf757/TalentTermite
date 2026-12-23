@@ -16,12 +16,14 @@ export function viewEmail(number: number, c: Cust, total: number, count: number)
   };
 }
 
-export function signedEmail(a: { number: number; customer: string; rep: string; online: boolean; payment: string; total: number; down: number; outNames: string[] }) {
+export function signedEmail(a: { number: number; customer: string; rep: string; online: boolean; payment: string; total: number; down: number; outNames: string[];
+  outside?: { by: string }; attached?: boolean }) {
+  const how = a.outside ? ' outside the app (on paper or in another signing tool)' : a.online ? ' online' : ` in person with ${esc(a.rep)}`;
   return {
     subject: `SIGNED${a.online ? ' online' : ''} - proposal #${a.number} (${a.customer})`,
-    html: `<p>${esc(a.customer)} signed proposal #${a.number}${a.online ? ' online' : ` in person with ${esc(a.rep)}`}. Sold by ${esc(a.rep)}.</p>` +
+    html: `<p>${esc(a.customer)} signed proposal #${a.number}${how}. Sold by ${esc(a.rep)}.${a.outside ? ` Recorded by ${esc(a.outside.by)}.` : ''}</p>` +
       `<p>Total ${esc(money(a.total))}${a.down > 0 ? `, ${esc(money(a.down))} down` : ''}. Payment: ${esc(a.payment)}.</p>` +
       (a.outNames.length ? `<p><strong>Left out for now:</strong> ${esc(a.outNames.join(', '))}. Worth a follow-up later.</p>` : '') +
-      `<p>The signed PDF is attached and is in FieldRoutes.</p>`,
+      `<p>The signed PDF ${a.attached === false ? 'is too big to attach. It is in FieldRoutes.' : 'is attached and is in FieldRoutes.'}</p>`,
   };
 }
