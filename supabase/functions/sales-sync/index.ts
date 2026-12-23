@@ -10,7 +10,8 @@ const s = (v: unknown) => (v == null ? '' : String(v)).trim();
 const ts = (v: unknown) => { const x = s(v); return !x || x.startsWith('0000') ? null : x; };
 // 31 Service Inspection, 75 Foundation Inspection, 57 Second Opinion, 1481 Proposal Sit Down, plus WDI (TMR) inspections
 // (every TMR type except 14 TMR Services, which is a follow-up treatment) so WDI inspectors' rows count their inspections.
-const WDI_TYPES = ['4', '5', '21', '34', '35', '49', '62', '1496', '1498'];
+// 1499 TMR- Jared Special added Dec 17 2026.
+const WDI_TYPES = ['4', '5', '21', '34', '35', '49', '62', '1496', '1498', '1499'];
 const SALES_TYPES = new Set(['31', '75', '57', '1481', ...WDI_TYPES]);
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
@@ -32,6 +33,26 @@ async function getMany(call: Call, path: string, idParam: string, prop: string, 
 }
 async function upsert(table: string, rows: any[]) {
   for (const c of chunks(rows, 500)) { const { error } = await db.from(table).upsert(c); if (error) throw new Error(`${table}: ${error.message}`); }
+}
+
+// Customer flag assignments. FieldRoutes returns at most 1,000 rows per search and drops the rest without an error, so one customer with
+// a select-all slip (#268256, 1,450 flags) hid everyone else's agent tags Dec 17-23 2026. A full reply is split until it fits. A customer
+// who fills a whole reply alone gets no flags, so their WDI shows as untagged until the office cleans it up.
+const FR_CAP = 1000;
+type Link = { customer_id: string; flag_id: string };
+async function readFlags(call: Call, ids: string[]): Promise<{ links: Link[]; overflagged: string[] }> {
+  const links: Link[] = []; const overflagged: string[] = [];
+  const read = async (c: string[]): Promise<void> => {
+    const rows = (await call('genericFlagAssignment/search', { entityIDs: JSON.stringify(c.map(Number)), includeData: '1' })).genericFlagAssignments ?? [];
+    if (rows.length >= FR_CAP) {
+      if (c.length === 1) { overflagged.push(c[0]); return; }
+      const mid = Math.ceil(c.length / 2);
+      await read(c.slice(0, mid)); await read(c.slice(mid)); return;
+    }
+    for (const a of rows) if (s(a.type) === 'CUST') links.push({ customer_id: s(a.entityID), flag_id: s(a.genericFlagID) });
+  };
+  for (const c of chunks(ids, 300)) await read(c);
+  return { links, overflagged };
 }
 
 async function range(from: string, to: string) {
@@ -80,17 +101,13 @@ async function range(from: string, to: string) {
 }
 
 // Agent tags live on the customer as FieldRoutes "generic flags" (code = agent name, description = brokerage).
-// Reads customers from wdi_flag_todo(): never read, or with a WDI in the last 21 days (tags are often added a few days late).
+// Reads customers from wdi_flag_todo(): never read, untagged (hourly for Specials and recent WDIs, else nightly), or a WDI in the last 21 days.
 async function flags(limit: number) {
   const call = frCall();
   const { data: todo, error } = await db.rpc('wdi_flag_todo', { p_limit: Math.min(Math.max(limit || 1500, 1), 3000) });
   if (error) throw new Error(`wdi_flag_todo: ${error.message}`);
   const ids = (todo ?? []).map((r: any) => s(r.customer_id)).filter(Boolean);
-  const links: { customer_id: string; flag_id: string }[] = [];
-  for (const c of chunks(ids, 300)) {
-    const fa = await call('genericFlagAssignment/search', { entityIDs: JSON.stringify(c.map(Number)), includeData: '1' });
-    for (const a of fa.genericFlagAssignments ?? []) if (s(a.type) === 'CUST') links.push({ customer_id: s(a.entityID), flag_id: s(a.genericFlagID) });
-  }
+  const { links, overflagged } = await readFlags(call, ids);
   // Replace each customer's flags (a removed tag disappears too), then mark them read.
   for (const c of chunks(ids, 500)) { const { error: e } = await db.from('fr_customer_flags').delete().in('customer_id', c); if (e) throw new Error(`fr_customer_flags: ${e.message}`); }
   const uniq = [...new Map(links.map(l => [`${l.customer_id}|${l.flag_id}`, l])).values()];
@@ -103,7 +120,7 @@ async function flags(limit: number) {
   await upsert('fr_flags', meta.map((f: any) => ({ flag_id: s(f.genericFlagID), code: s(f.code), description: s(f.description), synced_at: new Date().toISOString() })));
   const now = new Date().toISOString();
   await upsert('fr_customer_flags_checked', ids.map((customer_id: string) => ({ customer_id, checked_at: now })));
-  return { customers: ids.length, links: uniq.length, new_flags: meta.length };
+  return { customers: ids.length, links: uniq.length, new_flags: meta.length, overflagged };
 }
 
 // Leads by source: every customer added in the window, with FR's customer source (customerSource / customerSourceID;
@@ -123,11 +140,7 @@ async function leads(from: string, to: string) {
   await upsert('sched_customers', cs.map(c => ({ customer_id: s(c.customerID), name: (s(c.companyName) || `${s(c.fname)} ${s(c.lname)}`).trim(), address: s(c.address), city: s(c.city),
     lat: n(c.lat), lng: n(c.lng), phone: s(c.phone1), email: s(c.email), synced_at: now })));
   // Flags (e.g. "LeadLaunch TFS") on these customers.
-  const links: { customer_id: string; flag_id: string }[] = [];
-  for (const c of chunks(ids, 300)) {
-    const fa = await call('genericFlagAssignment/search', { entityIDs: JSON.stringify(c.map(Number)), includeData: '1' });
-    for (const a of fa.genericFlagAssignments ?? []) if (s(a.type) === 'CUST') links.push({ customer_id: s(a.entityID), flag_id: s(a.genericFlagID) });
-  }
+  const { links, overflagged } = await readFlags(call, ids);
   for (const c of chunks(ids, 500)) { const { error: e } = await db.from('fr_customer_flags').delete().in('customer_id', c); if (e) throw new Error(`fr_customer_flags: ${e.message}`); }
   const uniq = [...new Map(links.map(l => [`${l.customer_id}|${l.flag_id}`, l])).values()];
   await upsert('fr_customer_flags', uniq);
@@ -146,7 +159,7 @@ async function leads(from: string, to: string) {
   await upsert('lead_subs', subs.map(x => ({ subscription_id: s(x.subscriptionID), customer_id: s(x.customerID), sold_by: s(x.soldBy) && s(x.soldBy) !== '0' ? s(x.soldBy) : null,
     service_type: s(x.serviceType), frequency: Number(x.frequency ?? 0), date_added: ts(x.dateAdded), value: n(x.contractValue) ?? n(x.initialServiceTotal) ?? 0,
     initial_status: s(x.initialStatusText), active: s(x.active) === '1', last_completed: ts(x.lastCompleted)?.slice(0, 10) ?? null, synced_at: now })));
-  return { from, to, customers: cs.length, flags: uniq.length, subs: subs.length };
+  return { from, to, customers: cs.length, flags: uniq.length, subs: subs.length, overflagged };
 }
 
 Deno.serve(async req => {
