@@ -20,7 +20,9 @@ export type BookSource = 'live' | 'cache' | 'none';
 /** A package the price editors set up (Ricky's feedback, Nathan 2026-12-18): the rep adds every item with one tap and
  *  the customer sees one package with one price. Items keep their book prices. */
 export type Bundle = { id: string; name: string; pitch: string | null; item_ids: string[]; sort_order: number };
-export type PriceBook = { items: BookItem[]; source: BookSource; loadedAt: string | null; bundles?: Bundle[] };
+export type PriceBook = { items: BookItem[]; source: BookSource; loadedAt: string | null; bundles?: Bundle[];
+  /** Set by bookFor: this is real estate work, so the staked vapor barrier is allowed. */
+  realEstate?: boolean };
 
 const CACHE_KEY = 'talent.priceBook.v1';
 
@@ -64,5 +66,5 @@ export function bookFor(book: PriceBook, realEstate: boolean): PriceBook {
   const items = realEstate
     ? book.items.map(i => (i.re_unit_price != null ? { ...i, unit_price: i.re_unit_price } : i))
     : book.items.filter(i => !i.re_only);
-  return { ...book, items };
+  return { ...book, items, realEstate };
 }

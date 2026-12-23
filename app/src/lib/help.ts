@@ -61,6 +61,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-23-taped', date: 'Dec 23, 2026', title: 'Homeowners: taped vapor barrier only', roles: STAFF,
+    text: 'Homeowner proposals now offer vapor barrier with taped seams only. The staked one is for WDIs and real estate repairs: tick "Real estate repairs" under Down payment on the Work step and it shows up. If an open proposal has the staked one, tap Change to taped seams on that line before you send it.' },
   { id: '2026-12-21-drawing4', date: 'Dec 21, 2026', title: 'Number keys, lock, hold menu, fill joists', roles: STAFF,
     text: 'Drawing: tap a wall for big number keys (feet, then "in" for inches). A typed length is locked 🔒, so moving corners in Edit shape keeps it; tap the lock to free it. Touch and hold a wall or a mark for its menu (type length, lock, duplicate, repeat, delete). A fast pinch in shows the whole drawing. On a sideways iPad the products sit in a column beside the drawing. Select a beam and tap 12, 16 or 24 in to fill joists across to the next beam.' },
   { id: '2026-12-21-drawing3', date: 'Dec 21, 2026', title: 'Magnifier, show / hide, bigger handles', roles: STAFF,
