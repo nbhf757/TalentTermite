@@ -5,7 +5,7 @@ import {
   defaultQty, downPayment, lineTotal, MILITARY_PCT, isCustomItem, quote, recurringSummary, withOverride, type PriceOverride,
 } from '../lib/pricing';
 import type { Suggestion } from '../lib/suggestions';
-import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, TOP_DOWN_SUBFLOOR, VARIANTS } from '../lib/variants';
+import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, realEstateOnlyBarrier, TAPED_BARRIER, TOP_DOWN_SUBFLOOR, VARIANTS, withTapedBarrier } from '../lib/variants';
 import { isPermitItem, needsPermit, permitLocked, PULL_PERMIT, withAutoPermit } from '../lib/permit';
 import ProposalExtras from '../components/ProposalExtras';
 import RepPhotos from '../components/RepPhotos';
@@ -56,7 +56,9 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
   });
   const q = quote(lines.map(l => ({ item: l.item, qty: l.qty })), work.discountPct, { military: work.military, noDown: !!work.closing });
   const hasEncap = lines.some(l => isEncapsulation(l.item.name));
-  const allowed = (i: BookItem) => !(hasEncap && includedWithEncapsulation(i.name));
+  // Homeowners only get a vapor barrier with taped seams (Nathan 2026-12-23).
+  const untaped = (name: string) => !book.realEstate && realEstateOnlyBarrier(name);
+  const allowed = (i: BookItem) => !(hasEncap && includedWithEncapsulation(i.name)) && !untaped(i.name);
   const dp = downPayment(q.total, work.down, q.requiredDown);
   const ongoing = recurringSummary(lines.map(l => l.item), work.military ? MILITARY_PCT : 0);
 
@@ -70,7 +72,10 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
   useEffect(() => { if (permitFix !== work.lines) onChange({ ...work, lines: permitFix }); });
   const permitStuck = permitLocked(work.lines, nameOf);
   /** The lines after adding one item, by the usual rules (null = can't add it). */
-  const withItem = (cur: WorkLine[], item: BookItem): WorkLine[] | null => {
+  const withItem = (cur: WorkLine[], picked: BookItem): WorkLine[] | null => {
+    // A package with the staked barrier adds the taped one on a homeowner job.
+    const item = untaped(picked.name) ? byName.get(TAPED_BARRIER) : picked;
+    if (!item) return null;
     // Hourly work can be added more than once (each with its own hours, rate and description).
     const hasEncapNow = cur.some(l => isEncapsulation(byId.get(l.itemId)?.name ?? ''));
     if ((item.unit !== 'hour' && !isCustomItem(item) && cur.some(l => l.itemId === item.id)) || (hasEncapNow && includedWithEncapsulation(item.name))) return null;
@@ -165,6 +170,10 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                   {l.item.name}
                   {l.item.rep_notes && <div className="muted small">{l.item.rep_notes}</div>}
                   {isPermitItem(l.item.name) && permitStuck && <div className="muted small">Added automatically: piers, beams and strong posts need a permit.</div>}
+                  {untaped(l.item.name) && (
+                    <div className="warn small">Homeowner jobs need taped seams. {byName.get(TAPED_BARRIER) && (
+                      <button className="chip" onClick={() => set({ lines: withTapedBarrier(work.lines, nameOf, byName.get(TAPED_BARRIER)!.id) })}>Change to taped seams</button>)}</div>
+                  )}
                 </div>
                 {g.key === 'recurring' ? (() => {
                   const b = byId.get(l.itemId)!;
@@ -218,6 +227,9 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                     onChange={e => { const n = parseInt(e.target.value, 10); set({ ventCount: n > 0 ? n : undefined }); }} />
                 </label>
               </div>
+            )}
+            {g.key === 'moisture' && !book.realEstate && !hasEncap && (
+              <p className="muted small">Homeowners get a vapor barrier with taped seams only. For real estate repairs, tick "Real estate repairs" under Down payment to use the staked one.</p>
             )}
             <div className="row add-line">
               <select value={picker[g.key] ?? ''} onChange={e => setPicker({ ...picker, [g.key]: e.target.value })}>
@@ -342,6 +354,8 @@ export function workIsSellable(work: Work, book: PriceBook, totals: Totals, meth
   if (q.discountStatus === 'needs_approval' && !work.approver) problems.push(`Choose who approved the ${q.discountPct}% discount.`);
   if (dp.belowRequired) problems.push(`Down payment is below the required ${q.requiredDownPct}% (${q.requiredDown.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}). Set it under Down payment below, or pick financing for the whole job.`);
   if (lines.some(l => isEncapsulation(l.item.name)) && !(work.ventCount && work.ventCount > 0)) problems.push('Count the crawl space vents for the encapsulation.');
+  if (!book.realEstate && lines.some(l => realEstateOnlyBarrier(l.item.name)))
+    problems.push('Homeowner jobs need a vapor barrier with taped seams. Change it on the Work step, or tick "Real estate repairs" there if this is a real estate job.');
   if (work.lines.some(l => byId.get(l.itemId)?.unit === 'hour' && !(l.note ?? '').trim())) problems.push('Describe each hourly work line.');
   if (work.lines.some(l => isCustomItem(byId.get(l.itemId)) && !(l.note ?? '').trim())) problems.push('Describe each custom item.');
   if (work.lines.some(l => isCustomItem(byId.get(l.itemId)) && !(l.customPrice && l.customPrice > 0))) problems.push('Type a price for each custom item.');
