@@ -34,7 +34,6 @@ export const HELP: HelpSection[] = [
     { title: 'Inspection', text: 'Answer the 27-point inspection. Findings suggest work on the Work step. Add a note under each finding marked in orange.' },
     { title: 'Work', text: 'Pick the work and quantities. Suggested items come from the inspection. Prices come from the price book.' },
     { title: 'Proposal and signing', text: 'The customer sees packages with one total, not a price on every line. Pick the payment method and down payment (jobs over $4,000 need at least 25% down). Discounts over 5% flag your manager; 10% or more needs John, Ian or Nathan to approve (military 10% alone does not). Then sign in person on the screen, Email to customer to sign later, or Save, not signed yet to finish later from Open. Save, not signed yet does not email the customer: it numbers the proposal and adds an unsigned copy to FieldRoutes, hidden from the customer portal.' },
-    { title: 'When the customer opens it', text: 'When you email a proposal to sign, you get an alert the first time the customer opens it. Open shows how many times it was opened.' },
     { title: 'When the customer opens it', text: 'When you email a proposal to sign, you get an alert the first time the customer opens it. Automatic checks by email security scanners are not counted. Open shows how many times it was opened.' },
   ]},
   { title: 'Open proposals', roles: STAFF, topics: [
