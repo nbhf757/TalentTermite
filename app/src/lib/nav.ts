@@ -2,7 +2,7 @@
 // Jobs and Close out tabs removed (Nathan 2026-12-14): Board covers sold jobs and close-out lives in FieldRoutes.
 // On a phone the tabs are a bar at the bottom; past five, the rest go under More.
 
-export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'wdis' | 'margin' | 'prices' | 'owners' | 'crew' | 'pest' | 'service' | 'home' | 'agents';
+export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'wdis' | 'margin' | 'prices' | 'owners' | 'crew' | 'pest' | 'service' | 'home' | 'agents' | 'map';
 export type Tab = { view: View; label: string; icon: string };
 
 const ALL: (Tab & { roles: string[] })[] = [
@@ -16,6 +16,8 @@ const ALL: (Tab & { roles: string[] })[] = [
   // Pest techs (Nathan 2026-12-15): full scoreboard, tech leads, any tech's day. Pest techs themselves get one page (App.tsx).
   { view: 'pest', label: 'Pest', icon: '🪲', roles: ['admin', 'manager', 'office'] },
   { view: 'wdis', label: 'WDIs', icon: '🐜', roles: ['admin', 'manager', 'office'] },
+  // Process map (Nathan 2026-12-24, after Heartwood's VSM): where leads and jobs wait, by step.
+  { view: 'map', label: 'Process', icon: '🗺️', roles: ['admin', 'manager'] },
   { view: 'margin', label: 'Margin', icon: '💰', roles: ['admin'] },
   { view: 'prices', label: 'Prices', icon: '💲', roles: ['admin'] },
 ];

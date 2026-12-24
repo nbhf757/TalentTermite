@@ -63,6 +63,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-24-process', date: 'Dec 24, 2026', title: 'Process map', roles: ['admin', 'manager'],
+    text: 'The new Process tab shows how work moves through Talent, from the first call to the next job. Pick homeowner or real estate jobs, and the traditional or circular layout. Yellow triangles count what is waiting, a red dashed ring marks where work gets stuck, and tapping a step shows who owns it and how it is measured. The numbers update every hour during the day.' },
   { id: '2026-12-24-duplicate', date: 'Dec 24, 2026', title: 'Duplicate a proposal', roles: STAFF,
     text: 'Open proposals and saved drafts have a new Duplicate button. It copies the customer, drawing, inspection, work and photos into a new proposal so you can change something, such as taking items off for a partial scope, without touching the original. Signed and lost proposals can be duplicated from Search. If the copy replaces the original, Void the original.' },
   { id: '2026-12-23-taped', date: 'Dec 23, 2026', title: 'Homeowners: taped vapor barrier only', roles: STAFF,
