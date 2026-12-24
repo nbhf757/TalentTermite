@@ -111,6 +111,10 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [fuCount, setFuCount] = useState(0); // follow-up drafts waiting, shown on a rep's Open tab
   useEffect(() => { if (session && role === 'rep') countFollowUps().then(setFuCount); }, [session, role, view]);
+  useEffect(() => { // the list tells the tab as drafts are sent or skipped
+    const on = (e: Event) => setFuCount((e as CustomEvent<number>).detail);
+    window.addEventListener('talent-followups', on); return () => window.removeEventListener('talent-followups', on);
+  }, []);
   const setView = (v: View) => { setViewRaw(v); setSub(null); setMoreOpen(false); sessionStorage.setItem('talent_view', v); window.scrollTo(0, 0); };
   useEffect(() => {
     if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); setServiceManager(false); return; }

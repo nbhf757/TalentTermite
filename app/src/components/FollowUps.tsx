@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { loadFollowUps, sendFollowUp, skipFollowUp, stopFollowUps, type FollowUp } from '../lib/followups';
 import { money as $ } from '../lib/proposalDoc';
 
@@ -9,6 +9,9 @@ export default function FollowUps({ reload, onChange }: { reload: number; onChan
   const [err, setErr] = useState('');
   const [said, setSaid] = useState('');
   useEffect(() => { loadFollowUps().then(r => { setRows(r.rows); setOffer(r.offer); setErr(''); }).catch(e => setErr((e as Error).message)); }, [reload]);
+
+  const loaded = useRef(false);
+  useEffect(() => { if (rows.length) loaded.current = true; if (loaded.current) window.dispatchEvent(new CustomEvent('talent-followups', { detail: rows.length })); }, [rows]);
 
   if (!rows.length && !said && !err) return null;
   return (
