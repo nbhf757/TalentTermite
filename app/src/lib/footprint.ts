@@ -3,6 +3,7 @@
 // Direction is in degrees on screen: 0 = right, 90 = down, 180 = left, 270 = up.
 
 import type { Mark } from './crewMarks';
+import { regionArea } from './region';
 
 /** locked: the rep typed this length (Nathan 2026-12-21, magicplan-style), so reshaping keeps it. */
 export type Wall = { lengthFt: number; dirDeg: number; locked?: boolean };
@@ -108,7 +109,8 @@ export function closureGapFt(walls: Wall[]): number {
   return round2(Math.hypot(end.x, end.y));
 }
 
-/** Enclosed area (sq ft) by the shoelace formula; an open shape is closed straight back to the start. */
+/** Enclosed area (sq ft); an open shape is closed straight back to the start. A house and addition drawn as one outline
+ *  that comes back on itself counts both parts (the shoelace formula alone would subtract one, Nathan 2026-12-24). */
 export function areaSf(walls: Wall[]): number {
   const pts = vertices(walls);
   if (pts.length < 3) return 0;
@@ -118,7 +120,8 @@ export function areaSf(walls: Wall[]): number {
     const b = pts[(i + 1) % pts.length];
     twice += a.x * b.y - b.x * a.y;
   }
-  return round2(Math.abs(twice) / 2);
+  const shoelace = Math.abs(twice) / 2, covered = regionArea([pts]);
+  return round2(Math.abs(covered - shoelace) < 0.05 ? shoelace : covered);
 }
 
 /** Snap a direction to the nearest 90 degrees (the default while drawing). */

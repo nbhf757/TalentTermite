@@ -10,6 +10,7 @@ import { noDownNeeded, workIsSellable, type Work } from '../screens/WorkScreen';
 import { encapsulationIncludes, isEncapsulation } from './variants';
 import { FINANCING_QR } from './financingQr';
 import type { CrewMap } from './crewMarks';
+import type { Scene } from './crawl3d';
 import { BRANDS, type Brand, type Customer } from '../screens/CustomerScreen';
 import { LOGOS } from './logos';
 import { pickedForItem, type DocPhoto, type Photo } from './pastWork';
@@ -52,6 +53,7 @@ export type ProposalDoc = {
   customerLines: string[];               // name, address, phone/email
   date: string; blocks: DocBlock[];
   choice?: DocChoice;                    // only when there are 2+ packages
+  crawl3d?: Scene;                       // the 3D crawl space for the customer's link, when the rep included it (Nathan 2026-12-24)
   education?: string[];                  // educational content ids, attached after the last page (Nathan 2026-12-04)
 };
 

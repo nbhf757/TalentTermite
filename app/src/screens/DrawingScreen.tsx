@@ -4,7 +4,7 @@ import {
   type AreaType, type Point, type Section, type Wall,
   touchingLf,
 } from '../lib/footprint';
-import { clampScale, clampTextFt, crewDrawing, isIconMark, ICON_SCALE_MAX, ICON_SCALE_MIN, drawingProblems, fillBetweenBeams, duplicateMark, REPEAT_SPACINGS, repeatDir, repeatMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
+import { clampScale, clampTextFt, crewDrawing, isIconMark, ICON_SCALE_MAX, WORK_CHOICES, ICON_SCALE_MIN, drawingProblems, fillBetweenBeams, duplicateMark, REPEAT_SPACINGS, repeatDir, repeatMark, isStraightKind, straighten, GROUPS, isAreaKind, isLineKind, kindInfo, MARK_KINDS, numberedMarks, productCounts, resizeText, textFtForHandle, TEXT_FT, type Mark, type MarkKind } from '../lib/crewMarks';
 import { addCorner, moveCorner, removeCorner } from '../lib/shapeEdit';
 import PlanEditor, { MarkIcon, type Hide, type ToPt } from '../components/PlanEditor';
 import DragDraw from '../components/DragDraw';
@@ -543,6 +543,12 @@ export default function DrawingScreen({ sections, setSections: setSectionsRaw, c
                 <span>{Math.round((sel.scale ?? 1) * 100)}%</span>
                 <button aria-label="Bigger icon" disabled={(sel.scale ?? 1) >= ICON_SCALE_MAX} onClick={() => patchMark(sel.id, { scale: clampScale((sel.scale ?? 1) + 0.25) })}>+</button>
                 {(sel.scale ?? 1) !== 1 && <button onClick={() => patchMark(sel.id, { scale: undefined })}>Normal</button>}
+              </div>
+            )}
+            {(sel.kind === 'beam' || sel.kind === 'joist') && (
+              <div className="chips small">What is the work?
+                {WORK_CHOICES[sel.kind].map(o => <button key={o.id} className={sel.work === o.id ? 'opt active' : 'opt'} aria-pressed={sel.work === o.id}
+                  onClick={() => patchMark(sel.id, { work: sel.work === o.id ? undefined : o.id })}>{o.label}</button>)}
               </div>
             )}
             {sel.kind === 'beam' && (

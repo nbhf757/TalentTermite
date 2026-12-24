@@ -34,6 +34,7 @@ export const HELP: HelpSection[] = [
     { title: 'Inspection', text: 'Answer the 27-point inspection. Findings suggest work on the Work step. Add a note under each finding marked in orange.' },
     { title: 'Work', text: 'Pick the work and quantities. Suggested items come from the inspection. Prices come from the price book.' },
     { title: 'Proposal and signing', text: 'The customer sees packages with one total, not a price on every line. Pick the payment method and down payment (jobs over $4,000 need at least 25% down). Discounts over 5% flag your manager; 10% or more needs John, Ian or Nathan to approve (military 10% alone does not). Then sign in person on the screen, Email to customer to sign later, or Save, not signed yet to finish later from Open. Save, not signed yet does not email the customer: it numbers the proposal and adds an unsigned copy to FieldRoutes, hidden from the customer portal.' },
+    { title: 'The crawl space in 3D', text: 'When the drawing has a crawl space and at least three things marked, the Proposal step offers a 3D view. Tick Include the 3D view, then Open the 3D view. Today shows what you marked; The plan shows only the work on this proposal, and leaves out any package the customer unchecks. Wall lengths, square feet and every spot come from your drawing, so draw beams and joists where they really go. Tap a beam or joist on the drawing to say replace or add new. On Work, tap Pick the spot under a photo to show it at that spot. If you measured the crawl height, put it in 3D settings; otherwise it shows 42 inches. The customer sees it on the emailed signing link too. It is an illustration, not an engineering plan.' },
     { title: 'When the customer opens it', text: 'When you email a proposal to sign, you get an alert the first time the customer opens it. Automatic checks by email security scanners are not counted. Open shows how many times it was opened.' },
   ]},
   { title: 'Open proposals', roles: STAFF, topics: [
@@ -63,6 +64,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-24-three-d', date: 'Dec 24, 2026', title: 'Show the crawl space in 3D', roles: STAFF,
+    text: 'The Proposal step can now show the customer their crawl space in 3D, built from your drawing: what you found today, and the plan with the work on this proposal done. Tick Include the 3D view under the drawing. It also goes on the link when you email the proposal to sign. It is offered when a drawing has a crawl space and at least three things marked. On the Drawing step, tap a beam or joist to say replace or add new. On Work, tie each photo to its spot. Also fixed: when a house and an addition are drawn as one outline, the square feet now count both.' },
   { id: '2026-12-24-duplicate', date: 'Dec 24, 2026', title: 'Duplicate a proposal', roles: STAFF,
     text: 'Open proposals and saved drafts have a new Duplicate button. It copies the customer, drawing, inspection, work and photos into a new proposal so you can change something, such as taking items off for a partial scope, without touching the original. Signed and lost proposals can be duplicated from Search. If the copy replaces the original, Void the original.' },
   { id: '2026-12-23-taped', date: 'Dec 23, 2026', title: 'Homeowners: taped vapor barrier only', roles: STAFF,

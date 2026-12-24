@@ -9,6 +9,8 @@ import { supabase } from './supabase';
 import { crewMap, proposalPlan } from './crewMarks';
 import { sectionIsExtra } from '../screens/DrawingScreen';
 import type { Photo } from './pastWork';
+import { proposalScene, type Scene } from './crawl3d';
+import { photoThumb } from './repPhotos';
 
 export type SubmitResult = { proposal_id: string; number: number; status: 'sent' | 'signed'; emailed: boolean; email_note?: string;
   fr?: { document_id?: string; task_ids?: string[]; note?: string }; sign_emailed?: boolean; sign_note?: string };
@@ -18,7 +20,19 @@ export type SubmitInput = ProposalInput & {
   customerSig: string | null; repSig: string | null; signedAt: string | null; // all null = save unsigned
   customerPrintName?: string; // printed under the customer's signature
   photos?: Photo[]; // synced past-work photos (Nathan 2026-12-10)
+  crawl3d?: Scene | null; // from customerScene(), when the rep included the 3D view
 };
+
+/** The 3D crawl space for the customer's link, with small copies of the photos tied to a spot. Never holds up a send. */
+export async function customerScene(i: ProposalInput & { sections: Section[]; answers: Answers }): Promise<Scene | null> {
+  try {
+    const s = proposalScene({ sections: i.sections, isExtra: sectionIsExtra, packages: proposalView(i).packages, view: i.work.view3d, answers: i.answers });
+    if (!s) return null;
+    const ids = new Set([...s.today, ...s.plan].flatMap(x => x.marks)), photos: NonNullable<Scene['photos']> = [];
+    for (const p of i.work.repPhotos ?? []) if (p.spot && ids.has(p.spot)) { const src = await photoThumb(p); if (src) photos.push({ spot: p.spot, note: p.note.trim(), src }); }
+    return photos.length ? { ...s, photos } : s;
+  } catch (e) { console.error('3D view left out', e); return null; }
+}
 
 export function buildSubmission(i: SubmitInput) {
   const v = proposalView(i);
@@ -50,7 +64,10 @@ export function buildSubmission(i: SubmitInput) {
     answers: Object.entries(i.answers).map(([point_key, a]) => ({ point_key, answer: a.value, notes: a.note ?? null })),
     comments: i.comments,
     top_down_ack: !!i.work.topDownAck,
-    doc: buildProposalDoc({ ...i, plan: proposalPlan(i.sections, sectionIsExtra), photos: i.photos ?? [] }, i.signedAt ? new Date(i.signedAt) : new Date()),
+    doc: {
+      ...buildProposalDoc({ ...i, plan: proposalPlan(i.sections, sectionIsExtra), photos: i.photos ?? [] }, i.signedAt ? new Date(i.signedAt) : new Date()),
+      ...(i.crawl3d ? { crawl3d: i.crawl3d } : {}),
+    },
     // Everything needed to reopen this proposal later on any device (signatures are never included).
     app_draft: { v: 1, brand: i.brand, customer: i.customer, sections: i.sections, answers: i.answers, comments: i.comments, work: i.work },
     signatures: i.signedAt && i.customerSig && i.repSig ? { customer: i.customerSig, rep: i.repSig, ...(i.customerPrintName?.trim() ? { customer_name: i.customerPrintName.trim().slice(0, 80) } : {}) } : null,

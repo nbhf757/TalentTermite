@@ -1111,3 +1111,80 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   .mark-split > .plan-wrap { order: 1; }
   .mark-split .palette-items { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 }
+
+/* 3D crawl space (components/Crawl3DViewer.tsx): full screen, over everything */
+.c3d { position: fixed; inset: 0; z-index: 1000; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 380px; background: #e9ece9; color: #1f2723; outline: none; }
+.c3d-wait { place-items: center; display: grid; grid-template: none; font-weight: 600; }
+.c3d button { font: inherit; font-size: 15px; min-height: 44px; cursor: pointer; }
+.c3d button:focus-visible { outline: 3px solid #1d5fa8; outline-offset: 2px; }
+.c3d-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 8px 16px; padding-top: max(8px, env(safe-area-inset-top)); background: #fff; border-bottom: 1px solid #d5dad6; }
+.c3d-head img { height: 34px; max-width: 150px; object-fit: contain; }
+.c3d-head div { flex: 1; min-width: 0; }
+.c3d-head strong { display: block; font-size: 17px; line-height: 1.25; }
+.c3d-head span { font-size: 13px; color: #55605a; }
+.c3d-stage { position: relative; overflow: hidden; touch-action: none; background: radial-gradient(circle at 50% 45%, #f7f8f6, #dfe4df); }
+.c3d-stage[hidden] { display: none; }
+.c3d-stage:has(.c3d-views [aria-pressed='true']:nth-child(3)) { background: #15110d; }
+.c3d-stage canvas { display: block; position: absolute; inset: 0; }
+.c3d-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 12px; background: #fff; box-shadow: 0 1px 6px rgb(0 0 0 / .22); }
+.c3d-seg button { border: 0; border-radius: 9px; background: none; color: #1f2723; padding: 0 16px; font-weight: 600; white-space: nowrap; }
+.c3d-seg button[aria-pressed='true'] { background: #24282c; color: #fff; }
+.c3d-when { position: absolute; z-index: 3; top: 14px; left: 50%; transform: translateX(-50%); }
+.c3d-when button { min-width: 104px; }
+.c3d-when button[data-v='today'][aria-pressed='true'] { background: #a8431d; }
+.c3d-when button[data-v='plan'][aria-pressed='true'] { background: #3b6a0c; }
+.c3d-views { position: absolute; z-index: 3; bottom: 14px; left: 0; right: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; pointer-events: none; }
+.c3d-views > * { pointer-events: auto; }
+.c3d-size { border: 0; border-radius: 12px; background: #fff; box-shadow: 0 1px 6px rgb(0 0 0 / .22); padding: 0 14px; font-weight: 600; color: #1f2723; }
+.c3d-size[aria-pressed='true'] { box-shadow: inset 0 0 0 2px #24282c, 0 1px 6px rgb(0 0 0 / .22); }
+.c3d-hint { position: absolute; z-index: 2; top: 76px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%; padding: 5px 12px; border-radius: 8px; background: rgb(31 39 35 / .82); color: #fff; font-size: 13px; pointer-events: none; text-align: center; }
+.c3d-pin, .c3d-dim { position: absolute; left: 0; top: 0; visibility: hidden; }
+.c3d .c3d-pin { width: 44px; height: 44px; min-height: 0; margin: -22px 0 0 -22px; padding: 0; border: 0; background: none; display: grid; place-items: center; z-index: 1; }
+.c3d-pin i { font-style: normal; font-weight: 700; font-size: 14px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #a8431d; border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .45); }
+.c3d-plan .c3d-pin i { background: #3b6a0c; }
+.c3d-pin.on { z-index: 2; }
+.c3d-pin.on i { width: 36px; height: 36px; font-size: 16px; outline: 3px solid #1f2723; }
+.c3d-dim { pointer-events: none; }
+.c3d-dim i { position: absolute; transform: translate(-50%, -50%); font-style: normal; font-size: 12px; font-weight: 700; white-space: nowrap; padding: 1px 6px; border-radius: 5px; background: rgb(255 255 255 / .88); color: #1f2723; }
+.c3d-name i { background: rgb(36 40 44 / .82); color: #fff; }
+.c3d aside { overflow: auto; background: #fff; border-left: 1px solid #d5dad6; padding: 18px 20px calc(18px + env(safe-area-inset-bottom)); }
+.c3d aside h2 { margin: 0 0 6px; font-size: 21px; }
+.c3d aside h3 { margin: 18px 0 6px; font-size: 15px; }
+.c3d aside p { margin: 0 0 10px; line-height: 1.5; }
+.c3d aside ol { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid #e4e8e5; }
+.c3d aside ol button { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #e4e8e5; border-radius: 0; background: none; padding: 6px 4px; color: inherit; }
+.c3d aside ol button[aria-current='true'] { background: #f1f4f0; font-weight: 700; }
+.c3d aside ol b { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; color: #fff; background: #a8431d; }
+.c3d-plan aside ol b { background: #3b6a0c; }
+.c3d aside ul { margin: 0; padding-left: 20px; line-height: 1.5; }
+.c3d aside ul li { margin-bottom: 6px; }
+.c3d-ph { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 12px; }
+.c3d-ph.one { grid-template-columns: 1fr; }
+.c3d-ph button { position: relative; padding: 0; border: 0; background: none; text-align: left; color: inherit; }
+.c3d-ph img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+.c3d-ph em { position: absolute; top: 6px; left: 6px; font-style: normal; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 5px; background: rgb(31 39 35 / .82); color: #fff; }
+.c3d-ph span { display: block; font-size: 13px; margin-top: 4px; }
+.c3d .c3d-fine { margin-top: 18px; font-size: 13px; color: #55605a; }
+.c3d-big { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; background: rgb(15 18 16 / .93); color: #fff; }
+.c3d-big img { max-width: 100%; max-height: 78vh; object-fit: contain; border-radius: 8px; }
+.c3d-big div { display: flex; align-items: center; gap: 16px; }
+@media (max-width: 860px) {
+  .c3d { grid-template: auto minmax(0, 1.35fr) minmax(0, 1fr) / minmax(0, 1fr); }
+  .c3d-head { padding: 6px 12px; padding-top: max(6px, env(safe-area-inset-top)); }
+  .c3d-head img { display: none; }
+  .c3d-head strong { font-size: 16px; }
+  .c3d aside { border-left: 0; border-top: 1px solid #d5dad6; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); }
+  .c3d-views { gap: 6px; }
+  .c3d-views .c3d-seg button { padding: 0 9px; font-size: 14px; }
+  .c3d .c3d-size { padding: 0 10px; font-size: 14px; }
+  .c3d-pin i { width: 25px; height: 25px; font-size: 13px; }
+}
+/* Tie a photo to a spot on the drawing */
+.spot-btn { margin-top: 6px; }
+.spot-pick { margin-top: 8px; }
+.spot-pick .footprint { height: 260px; cursor: pointer; }
+@media (max-width: 940px) and (max-height: 480px) { /* phone on its side */
+  .c3d { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 270px; }
+  .c3d aside { border-top: 0; border-left: 1px solid #d5dad6; }
+  .c3d-hint { display: none; }
+}
