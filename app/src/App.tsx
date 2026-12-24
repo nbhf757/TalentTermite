@@ -447,7 +447,7 @@ export default function App() {
       : v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
       : v === 'agents' && agentRep ? <main><AgentHome /></main>
       : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
-      : v === 'board' ? <main><BoardScreen onClose={back} /></main>
+      : v === 'board' ? <main><BoardScreen role={role} onClose={back} /></main>
       : v === 'crew' ? <main>{['admin', 'manager', 'office'].includes(role) ? <CrewGameScreen canPickCrew /> : <CrewLeadHome />}</main>
       : v === 'sales' ? <main><SalesScreen onClose={back}
           openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onDuplicateDraft={duplicateDraft} /><OutsideProposals /></>}
