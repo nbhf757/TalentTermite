@@ -63,6 +63,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-24-nightly-causes', date: 'Dec 24, 2026', title: 'Callback causes suggested every night', roles: OFFICE,
+    text: 'Each morning, the Service tab has a suggested cause for new callbacks, read from the FieldRoutes notes and CompanyCam photos. Tap Accept or pick a different cause. Nothing is confirmed until someone does. What keeps coming back shows the same repair on two or more callbacks and which crew did the original job.' },
   { id: '2026-12-24-duplicate', date: 'Dec 24, 2026', title: 'Duplicate a proposal', roles: STAFF,
     text: 'Open proposals and saved drafts have a new Duplicate button. It copies the customer, drawing, inspection, work and photos into a new proposal so you can change something, such as taking items off for a partial scope, without touching the original. Signed and lost proposals can be duplicated from Search. If the copy replaces the original, Void the original.' },
   { id: '2026-12-23-taped', date: 'Dec 23, 2026', title: 'Homeowners: taped vapor barrier only', roles: STAFF,
