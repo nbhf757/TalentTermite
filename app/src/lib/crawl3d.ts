@@ -10,7 +10,7 @@ import { ftIn, isComplete, kindInfo, type Mark } from './crewMarks';
 import type { RepPhoto } from './repPhotos';
 import type { Answers } from './inspection';
 import type { Package } from './packages';
-import { chords, isInside, without, type Span } from './region';
+import { chords, cutWalls, isInside, rooms, without, type Span } from './region';
 
 /** The rep's choices for one proposal, kept with the work. */
 export type View3d = { on?: boolean; heightIn?: number | null; run?: 'x' | 'y' | null };
@@ -76,26 +76,14 @@ const outline = (s: Section) => {
 export function wallPieces(polys: Point[][]): WallPiece[] {
   const segs = polys.flatMap(ps => ps.map((a, i) => ({ a, b: ps[(i + 1) % ps.length] }))).filter(s => dist(s.a, s.b) > 0.05);
   const seen = new Set<string>(), out: WallPiece[] = [];
-  const ends = segs.flatMap(s => [s.a, s.b]);
-  for (const { a, b } of segs) {
-    const L = dist(a, b), ux = (b.x - a.x) / L, uy = (b.y - a.y) / L, cuts = [0, L];
-    for (const p of ends) { const t = (p.x - a.x) * ux + (p.y - a.y) * uy, off = Math.abs((p.x - a.x) * uy - (p.y - a.y) * ux); if (off < 0.1 && t > 0.1 && t < L - 0.1) cuts.push(t); }
-    for (const s of segs) { // walls that cross in the middle
-      const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y, den = ux * dy - uy * dx; if (Math.abs(den) < 1e-9) continue;
-      const t = ((s.a.x - a.x) * dy - (s.a.y - a.y) * dx) / den, q = ((s.a.x - a.x) * uy - (s.a.y - a.y) * ux) / den;
-      if (q > 0 && q < 1 && t > 0.1 && t < L - 0.1) cuts.push(t);
-    }
-    cuts.sort((p, q) => p - q);
-    for (let i = 0; i + 1 < cuts.length; i++) {
-      if (cuts[i + 1] - cuts[i] < 0.05) continue;
-      const p = { x: a.x + ux * cuts[i], y: a.y + uy * cuts[i] }, q = { x: a.x + ux * cuts[i + 1], y: a.y + uy * cuts[i + 1] };
-      const key = [p, q].map(z => `${Math.round(z.x * 5)},${Math.round(z.y * 5)}`).sort().join('|');
-      if (seen.has(key)) continue; seen.add(key);
-      const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, nx = uy, ny = -ux;
-      const one = isInside(polys, { x: mx + nx * 0.2, y: my + ny * 0.2 }), two = isInside(polys, { x: mx - nx * 0.2, y: my - ny * 0.2 });
-      const f = one && !two ? -1 : 1;
-      out.push({ a: xy(p), b: xy(q), n: [r1(nx * f) || 0, r1(ny * f) || 0], kind: one && two ? 'mid' : 'out' });
-    }
+  for (const { a: p, b: q } of cutWalls(segs)) {
+    const L = dist(p, q), ux = (q.x - p.x) / L, uy = (q.y - p.y) / L;
+    const key = [p, q].map(z => `${Math.round(z.x * 5)},${Math.round(z.y * 5)}`).sort().join('|');
+    if (seen.has(key)) continue; seen.add(key);
+    const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, nx = uy, ny = -ux;
+    const one = isInside(polys, { x: mx + nx * 0.2, y: my + ny * 0.2 }), two = isInside(polys, { x: mx - nx * 0.2, y: my - ny * 0.2 });
+    const f = one && !two ? -1 : 1;
+    out.push({ a: xy(p), b: xy(q), n: [r1(nx * f) || 0, r1(ny * f) || 0], kind: one && two ? 'mid' : 'out' });
   }
   return out;
 }
@@ -201,7 +189,7 @@ export function buildScene({ sections, isExtra, lines, view = {}, barrierWorn = 
   const crawl = sections.filter(s => isCrawl(s) && !isExtra(s));
   if (!crawl.length) return null;
   const measured = { sf: Math.round(crawl.reduce((t, s) => t + computeSection(s).areaSf, 0)) };
-  const polys = crawl.map(outline), marks = allMarks(sections), walls = wallPieces(polys);
+  const polys = crawl.flatMap(s => { const v = placedVertices(s), r = rooms(v); return r[0] === v ? [outline(s)] : r; }), marks = allMarks(sections), walls = wallPieces(polys);
   const of = (...ks: Mark['kind'][]) => marks.filter(m => ks.includes(m.kind));
   const does = (j: Job) => linesFor(lines, j), pk = (ls: LineIn[]) => [...new Set(ls.map(l => l.pkg))];
   const h = Math.min(HEIGHT_MAX_IN, Math.max(HEIGHT_MIN_IN, view.heightIn || DEFAULT_HEIGHT_IN)) / 12;

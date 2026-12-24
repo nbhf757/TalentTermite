@@ -3,7 +3,7 @@
 // Direction is in degrees on screen: 0 = right, 90 = down, 180 = left, 270 = up.
 
 import type { Mark } from './crewMarks';
-import { regionArea } from './region';
+import { innerWallLf, regionArea, rooms } from './region';
 
 /** locked: the rep typed this length (Nathan 2026-12-21, magicplan-style), so reshaping keeps it. */
 export type Wall = { lengthFt: number; dirDeg: number; locked?: boolean };
@@ -120,7 +120,7 @@ export function areaSf(walls: Wall[]): number {
     const b = pts[(i + 1) % pts.length];
     twice += a.x * b.y - b.x * a.y;
   }
-  const shoelace = Math.abs(twice) / 2, covered = regionArea([pts]);
+  const shoelace = Math.abs(twice) / 2, covered = regionArea(rooms(pts));
   return round2(Math.abs(covered - shoelace) < 0.05 ? shoelace : covered);
 }
 
@@ -187,7 +187,8 @@ export function countsExterior(s: Section): boolean {
 /** A section's share of the exterior perimeter: its walls, minus the stretch it shares with the house (on both sides). */
 export function exteriorLf(s: Section): number {
   if (!countsExterior(s) || s.areaType === 'attic') return 0;
-  const p = computeSection(s).perimeterLf;
+  // An addition drawn in the same outline: the wall between it and the house is not outside. A typed override stands.
+  const p = computeSection(s).perimeterLf - (s.overridePerimeterLf == null ? innerWallLf(vertices(s.walls)) : 0);
   return round2(Math.max(0, p - 2 * (s.detached ? 0 : Math.max(0, s.sharedWallLf ?? 0))));
 }
 
