@@ -13,6 +13,7 @@ export type OpenRow = {
   sign_emailed_at: string | null; view_count: number; last_viewed_at: string | null;
   view_seconds: number; email: string; resend_count: number; last_resent_at: string | null;
   follow_up_on: string | null; follow_up_note: string | null;
+  followups_off?: boolean; customer_replied_at?: string | null; last_followup_at?: string | null;
 };
 
 export const ageDays = (sentAt: string | null, now = new Date()) =>
@@ -81,6 +82,7 @@ type Raw = {
   sent_at: string | null; updated_at: string | null; app_draft: Record<string, unknown> | null;
   sign_emailed_at: string | null; view_count: number | null; last_viewed_at: string | null;
   view_seconds: number | null; resend_count: number | null; last_resent_at: string | null; follow_up_on: string | null; follow_up_note: string | null;
+  followups_off: boolean | null; customer_replied_at: string | null; followups: { status: string; acted_at: string | null }[] | null;
   customer: { first_name: string | null; last_name: string | null; address: string | null; city: string | null; email: string | null } | null;
   rep: { full_name: string | null } | null;
 };
@@ -88,7 +90,7 @@ type Raw = {
 export async function loadOpenProposals(): Promise<OpenRow[]> {
   if (!supabase) throw new Error('The app is not connected to the server.');
   const { data, error } = await supabase.from('proposals')
-    .select('id,number,status,total,brand,client_ref,sent_at,updated_at,app_draft,sign_emailed_at,view_count,last_viewed_at,view_seconds,resend_count,last_resent_at,follow_up_on,follow_up_note,customer:customers(first_name,last_name,address,city,email),rep:profiles!proposals_rep_id_fkey(full_name)')
+    .select('id,number,status,total,brand,client_ref,sent_at,updated_at,app_draft,sign_emailed_at,view_count,last_viewed_at,view_seconds,resend_count,last_resent_at,follow_up_on,follow_up_note,followups_off,customer_replied_at,followups:proposal_followups(status,acted_at),customer:customers(first_name,last_name,address,city,email),rep:profiles!proposals_rep_id_fkey(full_name)')
     .in('status', ['sent', 'viewed']).order('sent_at', { ascending: true }).limit(500);
   if (error) throw new Error(error.message);
   return ((data ?? []) as unknown as Raw[]).map(r => ({
@@ -97,6 +99,8 @@ export async function loadOpenProposals(): Promise<OpenRow[]> {
     sign_emailed_at: r.sign_emailed_at, view_count: r.view_count ?? 0, last_viewed_at: r.last_viewed_at,
     view_seconds: r.view_seconds ?? 0, email: r.customer?.email ?? '', resend_count: r.resend_count ?? 0, last_resent_at: r.last_resent_at,
     follow_up_on: r.follow_up_on, follow_up_note: r.follow_up_note,
+    followups_off: !!r.followups_off, customer_replied_at: r.customer_replied_at,
+    last_followup_at: (r.followups ?? []).filter(f => f.status === 'sent' || f.status === 'unsure').map(f => f.acted_at ?? '').sort().pop() || null,
     customer: `${r.customer?.first_name ?? ''} ${r.customer?.last_name ?? ''}`.trim() || 'Unknown customer',
     address: [r.customer?.address, r.customer?.city].filter(Boolean).join(', '),
     rep: r.rep?.full_name ?? '',

@@ -1111,3 +1111,12 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   .mark-split > .plan-wrap { order: 1; }
   .mark-split .palette-items { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 }
+
+/* Follow-up drafts waiting for the rep (Nathan 2026-12-24) */
+.followup { border-left: 4px solid var(--green); }
+.followup textarea { width: 100%; min-height: 190px; line-height: 1.45; }
+.followup label { display: block; margin-top: 8px; }
+.followup label input { width: 100%; }
+.followup-adds { border-left: 2px solid var(--line, #d1d5db); padding-left: 8px; margin: 6px 0 0; }
+.tb-ic { position: relative; }
+.tb-count { position: absolute; top: -6px; right: -12px; min-width: 18px; padding: 0 4px; border-radius: 999px; background: #b45309; color: #fff; font-size: 11px; line-height: 18px; text-align: center; font-weight: 700; }

@@ -56,6 +56,7 @@ import type { Appointment } from './lib/schedule';
 import UpdateBanner from './components/UpdateBanner';
 import ShieldLogo from './components/ShieldLogo';
 import NavIcon from './components/NavIcon';
+import { countFollowUps } from './lib/followups';
 import '@fontsource-variable/inter';
 import './App.css';
 import './theme.css';
@@ -108,6 +109,8 @@ export default function App() {
   const [sub, setSub] = useState<'materials' | 'education' | null>(null); // pages under Prices
   const [panel, setPanel] = useState<{ kind: 'search' } | { kind: 'help'; q?: string } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [fuCount, setFuCount] = useState(0); // follow-up drafts waiting, shown on a rep's Open tab
+  useEffect(() => { if (session && role === 'rep') countFollowUps().then(setFuCount); }, [session, role, view]);
   const setView = (v: View) => { setViewRaw(v); setSub(null); setMoreOpen(false); sessionStorage.setItem('talent_view', v); window.scrollTo(0, 0); };
   useEffect(() => {
     if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); setServiceManager(false); return; }
@@ -427,7 +430,7 @@ export default function App() {
       <nav className="tabbar" aria-label="Main">
         {tabs.map(t => (
           <button key={t.view} className={`tabbar-btn${v === t.view ? ' active' : ''}${phone.more.some(m => m.view === t.view) ? ' in-more' : ''}`} onClick={() => setView(t.view)}>
-            <span className="tb-ic" aria-hidden="true"><NavIcon view={t.view} /></span><span>{t.label}</span>
+            <span className="tb-ic" aria-hidden="true"><NavIcon view={t.view} />{t.view === 'open' && fuCount > 0 && <span className="tb-count">{fuCount}</span>}</span><span>{t.label}</span>
           </button>
         ))}
         {phone.more.length > 0 && (
