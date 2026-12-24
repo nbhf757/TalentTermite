@@ -30,6 +30,7 @@ import { MoistureScreen, NpmaScreen, WdiAgent, WdiSetup } from './screens/WdiFor
 import WdiReportScreen from './screens/WdiReportScreen';
 import FeedbackButton from './components/FeedbackButton';
 import { usePastWork } from './lib/pastWork';
+import { checkFor, homeKey, readPhotos, type CheckState } from './lib/photoInspection';
 import { ensureUploaded } from './lib/repPhotos';
 import ScheduleScreen from './screens/ScheduleScreen';
 import BoardScreen from './screens/BoardScreen';
@@ -273,6 +274,27 @@ export default function App() {
     setWork(next); return next;
   }, []);
 
+  // Photos draft the inspection (Nathan 2026-12-24). Runs here, not on the step, so the rep can keep working while it reads.
+  const home = homeKey(customer.address, customer.city);
+  const homeRef = useRef(home); homeRef.current = home;
+  const [reads, setReads] = useState<{ home: string; state: CheckState }>({ home: '', state: { status: 'idle' } });
+  const readState: CheckState = reads.home === home ? reads.state : { status: 'idle' };
+  const photoCheck = checkFor(work.photoCheck, customer.address, customer.city);
+  const readHomePhotos = useCallback(async () => {
+    const h = homeRef.current, put = (state: CheckState) => setReads(r => (state.status === 'reading' || r.home === h ? { home: h, state } : r));
+    put({ status: 'reading' });
+    try {
+      const c = await readPhotos(customer.address, customer.city);
+      // The rep may have moved on to another customer while this ran.
+      if (homeRef.current === h) setWork(w => ({ ...w, photoCheck: { ...c, ok: checkFor(w.photoCheck, customer.address, customer.city)?.ok } }));
+      put({ status: 'idle' });
+    } catch (e) { put({ status: 'error', note: (e as Error).message }); }
+  }, [customer.address, customer.city]);
+  // Never read for this proposal? Read once from the Work step on, so the check is ready before the proposal is shown or sent.
+  const autoRead = (step === 'Work' || step === 'Proposal') && !wdi.on && !!session && !!customer.address.trim() && !photoCheck && reads.home !== home
+    && !signoff.signedAt && signoff.unsigned?.status !== 'saved' && Object.keys(answers).some(k => k.startsWith('crawl_') && answers[k].value !== 'Not inspected');
+  useEffect(() => { if (autoRead) readHomePhotos(); }, [autoRead, readHomePhotos]);
+
   // Send a signed proposal to the office; retried on sign-in, coming back online, and "Try now".
   const photos = usePastWork(); // past-work photos synced from SharePoint (Nathan 2026-12-10)
   const sending = useRef(false);
@@ -485,14 +507,15 @@ export default function App() {
           onMakeProposal={() => { setWdi({ ...wdi, on: false }); setWork({ ...work, closing: true, down: {} }); setStep('Proposal'); }} />}
         {shownStep === 'Drawing' && <DrawingBoundary><DrawingScreen sections={sections} setSections={setSections} customer={customer} rep={fullName} /></DrawingBoundary>}
         {shownStep === 'Inspection' && (
-          <InspectionScreen answers={answers} onChange={setAnswers} comments={comments} onComments={setComments} />
+          <InspectionScreen answers={answers} onChange={setAnswers} comments={comments} onComments={setComments}
+            photoDraft={wdi.on ? undefined : { check: photoCheck, state: readState, canRead: !!customer.address.trim(), onRead: readHomePhotos }} />
         )}
         {shownStep === 'Work' && (
           <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} photos={photos} extrasFor={wdi.on ? 'pre-listing report' : 'proposal'}
             property={{ address: customer.address, city: customer.city }} />
         )}
         {shownStep === 'Proposal' && (
-          <ProposalScreen photos={photos} plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
+          <ProposalScreen photoCheck={photoCheck} photoState={readState} onReadPhotos={readHomePhotos} onInspection={() => goStep('Inspection')} photos={photos} plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
             comments={comments} signoff={signoff} onSignoff={setSignoff} onRetry={trySend} onSaveUnsigned={saveUnsigned} onWork={setWork} />
         )}
         <div className={si < steps.length - 1 ? 'step-foot pinned' : 'step-foot'}>

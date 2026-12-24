@@ -1,3 +1,4 @@
+import type { PhotoCheck } from '../lib/photoInspection';
 import { useEffect, useMemo, useState } from 'react';
 import type { Totals } from '../lib/footprint';
 import type { BookItem, PriceBook } from '../lib/priceBook';
@@ -23,6 +24,7 @@ export type Work = {
   pastWorkPicks?: Record<string, string[]>; // past-work photos the rep picked, by line key (none by default; Nathan 2026-12-10)
   /** Real estate repairs: real estate prices, due at closing, no down payment (Nathan 2026-12-15). */
   closing?: boolean;
+  photoCheck?: PhotoCheck; // what this home's CompanyCam photos show, for the rep only (Nathan 2026-12-24)
   repPhotos?: RepPhoto[]; // rep's own photos of this home with a note, on the customer's copy (Nathan 2026-12-15)
 };
 export const emptyWork = (): Work => ({ lines: [], discountPct: 0, approver: '', down: {}, packaging: defaultPackaging() });
