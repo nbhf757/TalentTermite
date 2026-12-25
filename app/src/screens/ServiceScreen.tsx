@@ -2,7 +2,7 @@ import { CrewBadge } from '../components/CrewCrest';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { CALLBACK_CAUSES, tagCallback, todayET } from '../lib/board';
 import {
-  asManager, callbackStats, dayGrade, leftGrade, clock, doorRows, fromMins, loadService, materialLogging, materialTotals, ranges, shortCause, todayStatus, weekdays,
+  asManager, callbackStats, dayGrade, leftGrade, clock, doorRows, fromMins, loadService, materialLogging, materialTotals, ranges, repeatIssues, shortCause, todayStatus, weekdays,
   type ServiceCallback, type ServiceData,
 } from '../lib/service';
 import MaterialsView from './MaterialsView';
@@ -224,6 +224,7 @@ function Callbacks({ d, onSaved }: { d: ServiceData; onSaved: () => void }) {
     catch (er) { setErr((er as Error).message); }
     finally { setBusy(false); }
   };
+  const repeats = repeatIssues(d);
   const list = d.callbacks.filter(c => show === 'all' || !c.cause);
   return (
     <>
@@ -233,7 +234,7 @@ function Callbacks({ d, onSaved }: { d: ServiceData; onSaved: () => void }) {
           <Bars rows={s.byCause} tone={k => (k === 'Needs a cause' ? 'warn' : k === 'Workmanship' ? 'bad' : 'ink')} />
           {s.untagged > 0 && <p className="small warn-text">{s.untagged} of {s.total} still need a cause. Tag them below so the crew game and this chart are right.</p>}
           {s.bySuggested.length > 0 && <>
-            <div className="sv-sugg-h">Suggested from the FieldRoutes notes <span className="muted">(not confirmed)</span></div>
+            <div className="sv-sugg-h">Suggested from the notes and photos <span className="muted">(not confirmed)</span></div>
             <Bars rows={s.bySuggested} tone={() => 'sugg'} />
           </>}
         </section>
@@ -243,6 +244,25 @@ function Callbacks({ d, onSaved }: { d: ServiceData; onSaved: () => void }) {
           <p className="small muted">The crew that last worked the house before the callback (truck GPS first, then the schedule). Crews: {s.crew.callbacks} callbacks on {s.crew.jobs} jobs = <b>{s.crew.per100 ?? '–'} per 100</b> (goal under 20).{d.crews_only ? '' : ` Pest: ${s.pest.callbacks} on ${s.pest.jobs} visits.`}</p>
         </section>
       </div>
+      {repeats.length > 0 && (
+        <section className="card">
+          <h3>What keeps coming back</h3>
+          <p className="small muted" style={{ marginTop: 0 }}>The same kind of repair on two or more callbacks, by the crew that did the original job. Counts workmanship, equipment and material causes, including suggestions nobody has confirmed yet.</p>
+          <div className="table-wrap">
+            <table className="sv-mat">
+              <thead><tr><th>Repair</th><th>Callbacks</th><th>Confirmed</th><th>Original crew</th></tr></thead>
+              <tbody>
+                {repeats.map(x => (
+                  <tr key={x.issue}>
+                    <td>{x.issue}</td><td className="sv-num"><b>{x.total}</b></td><td className="sv-num">{x.confirmed}</td>
+                    <td className="small">{x.crews.map(([k, v]) => `${k} ${v}`).join(', ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       <section className="card">
         <div className="row-between">
           <h3>Callback visits</h3>
