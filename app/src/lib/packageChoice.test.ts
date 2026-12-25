@@ -32,6 +32,11 @@ describe('customer leaves whole packages out', () => {
     expect(v.down.pct).toBe(25);
     expect(v.lines.map(l => l.key)).toEqual(['vb', 'dh']);
   });
+  it('leaving a package out does not take the 3D view away (it goes by the whole proposal, after discount)', () => {
+    const v = proposalView({ book, totals, work: work(['moisture'], 5) });
+    expect(v.quote.total).toBeLessThan(4000);
+    expect(v.fullTotal).toBe(5757);
+  });
 
   it('down payment drops off when what is kept is $4,000 or less, unless the rep asked for one', () => {
     const w = { ...work(['moisture']), down: {} };

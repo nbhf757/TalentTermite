@@ -31,7 +31,13 @@ export type MarkKind =
   | 'text';
 /** count/size: joists and beams, e.g. 4 of 2x8x12, or 3 of 6x6x8.
  *  Text on the drawing (Nathan 2026-12-04): note is the words, textFt the letter height in feet, pts[0] where the first line starts. */
-export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string; textFt?: number; scale?: number };
+export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string; textFt?: number; scale?: number;
+  /** Beams and joists: take the old one out, or add new lumber (a joist goes beside the old one). For the 3D view and the crew (Nathan 2026-12-24). */
+  work?: 'replace' | 'add' };
+export const WORK_CHOICES: Record<'beam' | 'joist', { id: 'replace' | 'add'; label: string }[]> = {
+  beam: [{ id: 'replace', label: 'Replace the old beam' }, { id: 'add', label: 'Add a new beam' }],
+  joist: [{ id: 'add', label: 'Add new beside the old one' }, { id: 'replace', label: 'Replace the old one' }],
+};
 /** Icon size (Nathan 2026-12-22, Tyler's feedback): 50% to 300% of normal, in 25% steps. Lines, boxes and text size their own way. */
 export const ICON_SCALE_MIN = 0.5, ICON_SCALE_MAX = 3;
 export const clampScale = (n: number) => Math.min(ICON_SCALE_MAX, Math.max(ICON_SCALE_MIN, Math.round(n * 4) / 4));
@@ -377,7 +383,7 @@ function drawingMap(sections: Section[], isExtra: (s: Section) => boolean, crew:
         note: textLines(m.note ?? '').join('\n'), section: m.section, size: m.textFt ?? TEXT_FT };
       return { n: m.n, kind: m.kind, label: named ? m.size!.trim() : k.label, color: k.color, shape: k.shape, letter: k.letter ?? '',
         pts: m.pts.map(p => ({ x: r(p.x), y: r(p.y) })),
-        note: [sz, (m.note ?? '').trim()].filter(Boolean).join(' - '),
+        note: [sz, isStraightKind(m.kind) && m.work ? (m.work === 'replace' ? 'replace' : 'add new') : '', (m.note ?? '').trim()].filter(Boolean).join(' - '),
         section: m.section, ...(m.scale && m.scale !== 1 && k.shape !== 'line' ? { scale: m.scale } : {}) };
     }),
     counts: productCounts(sections),

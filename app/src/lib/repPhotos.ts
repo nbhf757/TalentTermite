@@ -14,6 +14,7 @@ export type RepPhoto = {
   id: string;     // "<ms>-<n>": also the file name
   note: string;   // what the customer should see here
   path?: string;  // '<user id>/<id>.jpg' in the 'rep-photos' bucket, once uploaded
+  spot?: string;  // id of the mark on the drawing this photo shows, for the 3D view (Nathan 2026-12-24)
   cc?: string;    // CompanyCam photo id, when it was picked from CompanyCam (Nathan 2026-12-21)
 };
 
@@ -98,6 +99,36 @@ export async function ensureUploaded(list: RepPhoto[] | undefined): Promise<RepP
     catch (e) { throw new Error(`A photo for the customer hasn't uploaded yet (${(e as Error).message}). Try again when you have signal.`); }
   }
   return out;
+}
+
+/** A small copy (data URL) for the 3D view on the customer's link, where the private bucket can't be read. Null when it can't be made. */
+export async function photoThumb(p: RepPhoto): Promise<string | null> {
+  try {
+    let b: Blob | undefined = await getLocal(p.id);
+    if (!b && p.path && supabase) b = (await supabase.storage.from(BUCKET).download(p.path)).data ?? undefined;
+    if (!b) return null;
+    const small = await shrinkPhoto(b as File, 720, 0.7);
+    return await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = () => rej(r.error); r.readAsDataURL(small); });
+  } catch { return null; }
+}
+
+/** Pictures for several photos at once, by photo id. */
+export function useRepPhotoUrls(list: RepPhoto[]): Record<string, string> {
+  const [urls, setUrls] = useState<Record<string, string>>({}), key = list.map(p => `${p.id}:${p.path ?? ''}`).join('|');
+  useEffect(() => {
+    let gone = false; const made: string[] = [];
+    (async () => {
+      const out: Record<string, string> = {};
+      for (const p of list) {
+        const b = await getLocal(p.id);
+        if (b) { out[p.id] = URL.createObjectURL(b); made.push(out[p.id]); }
+        else if (p.path && supabase) { const { data } = await supabase.storage.from(BUCKET).createSignedUrl(p.path, 3600); if (data?.signedUrl) out[p.id] = data.signedUrl; }
+      }
+      if (gone) made.forEach(u => URL.revokeObjectURL(u)); else setUrls(out);
+    })().catch(() => undefined);
+    return () => { gone = true; made.forEach(u => URL.revokeObjectURL(u)); };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return urls;
 }
 
 /** Picture to show in the app: the copy on this device, or the uploaded one. */

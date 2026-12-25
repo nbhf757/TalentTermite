@@ -10,6 +10,7 @@ import { noDownNeeded, workIsSellable, type Work } from '../screens/WorkScreen';
 import { encapsulationIncludes, isEncapsulation } from './variants';
 import { FINANCING_QR } from './financingQr';
 import type { CrewMap } from './crewMarks';
+import type { Scene } from './crawl3d';
 import { BRANDS, type Brand, type Customer } from '../screens/CustomerScreen';
 import { LOGOS } from './logos';
 import { pickedForItem, type DocPhoto, type Photo } from './pastWork';
@@ -52,6 +53,7 @@ export type ProposalDoc = {
   customerLines: string[];               // name, address, phone/email
   date: string; blocks: DocBlock[];
   choice?: DocChoice;                    // only when there are 2+ packages
+  crawl3d?: Scene;                       // the 3D crawl space for the customer's link, when the rep included it (Nathan 2026-12-24)
   education?: string[];                  // educational content ids, attached after the last page (Nathan 2026-12-04)
 };
 
@@ -86,6 +88,7 @@ export function proposalView({ book, totals, work, method }: Pick<ProposalInput,
   const lines = allLines.filter(l => keep.has(l.key));
   const noDown = noDownNeeded(work, method);
   let { quote, down, problems } = workIsSellable(work, book, totals, method);
+  const fullTotal = quote.total; // with every package, so leaving one out does not take the 3D view away
   if (declined.length) {
     if (!packages.length) problems = [...problems, 'Keep at least one package.'];
     else {
@@ -97,7 +100,7 @@ export function proposalView({ book, totals, work, method }: Pick<ProposalInput,
   const ongoing = recurringSummary(lines.map(l => l.item), recurringOff);
   const hasAprilaire = lines.some(l => /^(Dehumidifier|Full Encapsulation)/.test(l.item.name));
   const terms = [...TERMS_DRAFT, ...(hasAprilaire ? [DRYING_WOOD_TERM] : [])];
-  return { lines, packaging, allPackages, packages, declined, quote, down, problems, ongoing, hasAprilaire, terms, recurringOff, noDown, closing: !!work.closing };
+  return { lines, packaging, allPackages, packages, declined, quote, fullTotal, down, problems, ongoing, hasAprilaire, terms, recurringOff, noDown, closing: !!work.closing };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;

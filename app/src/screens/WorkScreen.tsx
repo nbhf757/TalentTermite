@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Totals } from '../lib/footprint';
+import type { Section, Totals } from '../lib/footprint';
 import type { BookItem, PriceBook } from '../lib/priceBook';
 import {
   defaultQty, downPayment, lineTotal, MILITARY_PCT, isCustomItem, quote, recurringSummary, withOverride, type PriceOverride,
@@ -9,6 +9,7 @@ import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsula
 import { isPermitItem, needsPermit, permitLocked, PULL_PERMIT, withAutoPermit } from '../lib/permit';
 import ProposalExtras from '../components/ProposalExtras';
 import RepPhotos from '../components/RepPhotos';
+import type { View3d } from '../lib/crawl3d';
 import type { RepPhoto } from '../lib/repPhotos';
 import type { Photo } from '../lib/pastWork';
 import { buildPackages, defaultPackaging, PACKAGE_DEFS, type PackageKey, type Packaging, type PkgKey } from '../lib/packages';
@@ -23,6 +24,7 @@ export type Work = {
   pastWorkPicks?: Record<string, string[]>; // past-work photos the rep picked, by line key (none by default; Nathan 2026-12-10)
   /** Real estate repairs: real estate prices, due at closing, no down payment (Nathan 2026-12-15). */
   closing?: boolean;
+  view3d?: View3d; // 3D crawl space for the customer: on or off, crawl height, joist direction (Nathan 2026-12-24)
   repPhotos?: RepPhoto[]; // rep's own photos of this home with a note, on the customer's copy (Nathan 2026-12-15)
 };
 export const emptyWork = (): Work => ({ lines: [], discountPct: 0, approver: '', down: {}, packaging: defaultPackaging() });
@@ -38,9 +40,10 @@ const INTERVAL: Record<string, string> = { month: '/mo', quarter: '/qtr', year: 
 const EVERY: Record<string, string> = { month: 'Monthly', quarter: 'Quarterly', year: 'Yearly', service: 'Per service' };
 const $ = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
-export default function WorkScreen({ book, totals, suggestions, work, onChange, photos = [], extrasFor = 'proposal', property }: {
+export default function WorkScreen({ book, totals, suggestions, work, onChange, photos = [], extrasFor = 'proposal', property, spotsFrom }: {
   book: PriceBook; totals: Totals; suggestions: Suggestion[]; work: Work; onChange: (w: Work) => void; photos?: Photo[];
   property?: { address: string; city: string }; // customer address, for this home's CompanyCam photos
+  spotsFrom?: Section[]; // the drawing, when it has enough for the 3D view: each photo can be tied to a spot on it
   extrasFor?: string; // 'proposal', or 'pre-listing report' on a WDI (Nathan 2026-12-11)
 }) {
   const byId = useMemo(() => new Map(book.items.map(i => [i.id, i])), [book]);
@@ -335,7 +338,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
       <ProposalExtras items={lines.map(l => ({ key: l.key, name: l.item.name }))} photos={photos}
         education={work.education} onEducation={ids => set({ education: ids })}
         picks={work.pastWorkPicks} onPicks={p => set({ pastWorkPicks: p })} what={extrasFor} />
-      <RepPhotos list={work.repPhotos ?? []} onChange={l => set({ repPhotos: l })} what={extrasFor} property={property} />
+      <RepPhotos list={work.repPhotos ?? []} onChange={l => set({ repPhotos: l })} what={extrasFor} property={property} spotsFrom={spotsFrom} />
     </div>
   );
 }

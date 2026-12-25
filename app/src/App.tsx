@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DrawingScreen, { newSection, sectionIsExtra } from './screens/DrawingScreen';
+import { offer3d } from './lib/crawl3d';
 import DrawingBoundary from './components/DrawingBoundary';
 import { crewDrawing, drawingProblems, proposalPlan, woodCounts } from './lib/crewMarks';
 import { drawingForProposal, drawingTitle } from './lib/drawingImage';
 import InspectionScreen from './screens/InspectionScreen';
-import WorkScreen, { emptyWork, type Work } from './screens/WorkScreen';
+import WorkScreen, { emptyWork, workIsSellable, type Work } from './screens/WorkScreen';
 import CustomerScreen, { emptyCustomer, type Brand, type Customer } from './screens/CustomerScreen';
 import ProposalScreen, { emptySignoff, type Signoff } from './screens/ProposalScreen';
 import { totals, type Section } from './lib/footprint';
@@ -16,7 +17,7 @@ import { copyName, copyState, missingItems, type CopyOf } from './lib/duplicateP
 import { canSaveDraft, deleteProposalDraft, draftChanged, saveProposalDraft, type DraftRow } from './lib/proposalDrafts';
 import { supabase } from './lib/supabase';
 import SignIn, { ALLOWED_DOMAIN, isAllowedEmail, useSession } from './components/SignIn';
-import { buildSubmission, submitProposal } from './lib/submit';
+import { buildSubmission, customerScene, submitProposal } from './lib/submit';
 import PriceEditor from './screens/PriceEditor';
 import OutsideProposals from './components/OutsideProposals';
 import OpenProposals from './screens/OpenProposals';
@@ -286,6 +287,7 @@ export default function App() {
       const payload = buildSubmission({
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
         clientRef: so.clientRef, sections, answers, customerSig: so.customerSig, repSig: so.repSig, signedAt: so.signedAt, customerPrintName: so.customerPrintName, photos,
+        crawl3d: await customerScene({ brand, customer, book, totals: sum, work, suggestions, comments, method: so.method, sections, answers }),
       });
       const r = await submitProposal({ ...payload, drawing_image: await drawingForProposal(crewDrawing(sections, sectionIsExtra), drawingTitle(customer, fullName)) });
       setSignoff({ ...so, save: { status: 'saved', number: r.number, emailed: r.emailed, emailNote: r.email_note, frNote: r.fr?.note, frTasks: r.fr?.task_ids?.length, frDoc: !!r.fr?.document_id } });
@@ -303,6 +305,7 @@ export default function App() {
       const r = await submitProposal({ ...buildSubmission({
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
         clientRef: so.clientRef, sections, answers, customerSig: null, repSig: null, signedAt: null, photos,
+        crawl3d: await customerScene({ brand, customer, book, totals: sum, work, suggestions, comments, method: so.method, sections, answers }),
       }), email_to_sign: emailToSign, drawing_image: await drawingForProposal(crewDrawing(sections, sectionIsExtra), drawingTitle(customer, fullName)) });
       setSignoff({ ...so, unsigned: { status: 'saved', number: r.number, at: new Date().toISOString(), frNote: r.fr?.note, frDoc: !!r.fr?.document_id,
         emailedTo: r.sign_emailed ? customer.email : undefined, emailNote: emailToSign ? r.sign_note : undefined } });
@@ -489,10 +492,10 @@ export default function App() {
         )}
         {shownStep === 'Work' && (
           <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} photos={photos} extrasFor={wdi.on ? 'pre-listing report' : 'proposal'}
-            property={{ address: customer.address, city: customer.city }} />
+            property={{ address: customer.address, city: customer.city }} spotsFrom={!wdi.on && offer3d(sections, workIsSellable(work, book, sum).quote.total) ? sections : undefined} />
         )}
         {shownStep === 'Proposal' && (
-          <ProposalScreen photos={photos} plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
+          <ProposalScreen sections={sections} photos={photos} plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
             comments={comments} signoff={signoff} onSignoff={setSignoff} onRetry={trySend} onSaveUnsigned={saveUnsigned} onWork={setWork} />
         )}
         <div className={si < steps.length - 1 ? 'step-foot pinned' : 'step-foot'}>

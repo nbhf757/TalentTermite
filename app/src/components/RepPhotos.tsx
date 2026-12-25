@@ -3,10 +3,13 @@
 // Not a replacement for CompanyCam. Photos stay on the device until they upload, so no signal never loses one.
 import { useRef, useState } from 'react';
 import CompanyCamPicker from './CompanyCamPicker';
+import SpotPicker, { spotName, spotsOn } from './SpotPicker';
+import type { Section } from '../lib/footprint';
 import { MAX_REP_PHOTOS, NOTE_MAX, dropLocal, keepPhoto, pendingCount, uploadOne, useRepPhotoUrl, type RepPhoto } from '../lib/repPhotos';
 
-export default function RepPhotos({ list, onChange, what = 'proposal', property }: {
+export default function RepPhotos({ list, onChange, what = 'proposal', property, spotsFrom }: {
   list: RepPhoto[]; onChange: (l: RepPhoto[]) => void; what?: string;
+  spotsFrom?: Section[]; // drawing to tie photos to, for the 3D view (Nathan 2026-12-24)
   property?: { address: string; city: string }; // customer address: finds this home's CompanyCam photos (Nathan 2026-12-21)
 }) {
   // Uploads finish after the rep may have typed notes: always build on the newest list and callback.
@@ -38,6 +41,7 @@ export default function RepPhotos({ list, onChange, what = 'proposal', property 
     finally { setBusy(false); }
   };
   const note = (id: string, text: string) => change.current(latest.current.map(q => (q.id === id ? { ...q, note: text.slice(0, NOTE_MAX) } : q)));
+  const spot = (id: string, s: string | undefined) => change.current(latest.current.map(q => (q.id === id ? { ...q, spot: s } : q)));
   const remove = (id: string) => { change.current(latest.current.filter(q => q.id !== id)); dropLocal(id); };
   const move = (i: number, d: -1 | 1) => {
     const l = [...latest.current], j = i + d;
@@ -52,7 +56,7 @@ export default function RepPhotos({ list, onChange, what = 'proposal', property 
       <p className="small muted" style={{ marginTop: 0 }}>
         Show the customer what you saw: take a photo or pick ones already in CompanyCam, and add a short note. They go on the {what} under "What we saw". Optional. Keep taking your CompanyCam photos as usual.
       </p>
-      {list.map((p, i) => <RepPhotoRow key={p.id} p={p} first={i === 0} last={i === list.length - 1}
+      {list.map((p, i) => <RepPhotoRow key={p.id} p={p} first={i === 0} last={i === list.length - 1} spotsFrom={spotsFrom} onSpot={s => spot(p.id, s)}
         onNote={t => note(p.id, t)} onRemove={() => remove(p.id)} onMove={d => move(i, d)} />)}
       {list.length < MAX_REP_PHOTOS && property && (cc
         ? <CompanyCamPicker address={property.address} city={property.city} room={MAX_REP_PHOTOS - list.length} what={what}
@@ -77,10 +81,13 @@ export default function RepPhotos({ list, onChange, what = 'proposal', property 
   );
 }
 
-function RepPhotoRow({ p, first, last, onNote, onRemove, onMove }: {
+function RepPhotoRow({ p, first, last, spotsFrom, onSpot, onNote, onRemove, onMove }: {
+  spotsFrom?: Section[]; onSpot: (id: string | undefined) => void;
   p: RepPhoto; first: boolean; last: boolean; onNote: (t: string) => void; onRemove: () => void; onMove: (d: -1 | 1) => void;
 }) {
   const url = useRepPhotoUrl(p);
+  const [picking, setPicking] = useState(false);
+  const at = spotsFrom && spotsOn(spotsFrom).find(m => m.id === p.spot);
   return (
     <div className="rep-row">
       <div className="rep-thumb">{url ? <img src={url} alt="" /> : <span className="muted small">…</span>}
@@ -97,6 +104,12 @@ function RepPhotoRow({ p, first, last, onNote, onRemove, onMove }: {
             <button className="link" onClick={onRemove}>Remove</button>
           </span>
         </div>
+        {spotsFrom && (
+          <button className="spot-btn small" aria-expanded={picking} onClick={() => setPicking(!picking)}>
+            {picking ? 'Done' : at ? `📍 ${spotName(at)} (change)` : '📍 Pick the spot on the drawing, for the 3D view'}
+          </button>
+        )}
+        {spotsFrom && picking && <SpotPicker sections={spotsFrom} value={at?.id} onPick={onSpot} />}
       </div>
     </div>
   );
