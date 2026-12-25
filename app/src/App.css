@@ -1188,3 +1188,22 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
   .c3d aside { border-top: 0; border-left: 1px solid #d5dad6; }
   .c3d-hint { display: none; }
 }
+/* Photos draft the inspection (Nathan 2026-12-24) */
+.pc-bar { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 10px 0 16px; }
+.pc-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.pc-row button { flex: none; min-height: 44px; }
+.pc-line { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding: 8px 0; margin-top: 8px; font-size: 14px; }
+.pc-shots { display: flex; gap: 6px; flex-wrap: wrap; flex: none; max-width: 100%; }
+.pc-line .pc-shots { max-width: 50%; justify-content: flex-end; }
+.pc-shots button { padding: 0; border: 0; background: none; min-height: 0; line-height: 0; }
+.pc-shots img { width: 52px; height: 52px; object-fit: cover; border-radius: 8px; }
+.pc-draft { flex-basis: 100%; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: rgba(127, 127, 127, .1); }
+.pc-draft > span:first-child { flex: 1 1 200px; }
+.pc-draft.differs { outline: 1px solid #b45309; }
+.pc-big { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(0, 0, 0, .85); border: 0; border-radius: 0; padding: 16px; }
+.pc-big img { max-width: 100%; max-height: 90vh; min-width: min(100%, 600px); object-fit: contain; }
+.pc-warn { border: 2px solid #b45309; }
+.pc-warn h3 { margin-top: 0; }
+.pc-conflict { display: grid; gap: 8px; border-top: 1px solid var(--line); padding: 12px 0; }
+.pc-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.pc-acts button { min-height: 44px; }

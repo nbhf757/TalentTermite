@@ -15,7 +15,9 @@ import { discountLabel } from '../lib/pricing';
 import { defaultPackaging, type Package, type PkgKey } from '../lib/packages';
 import { BRANDS, customerReady, type Brand, type Customer } from './CustomerScreen';
 import type { Work } from './WorkScreen';
-import { commentsMissing, type Answers } from '../lib/inspection';
+import { ALL_POINTS, commentsMissing, type Answers } from '../lib/inspection';
+import { conflicts, openConflicts, type CheckState, type PhotoCheck } from '../lib/photoInspection';
+import { PhotoConflicts } from '../components/PhotoCheck';
 import { encapsulationIncludes, isEncapsulation } from '../lib/variants';
 import { FINANCING_QR } from '../lib/financingQr';
 import { LOGOS } from '../lib/logos';
@@ -39,10 +41,11 @@ export const emptySignoff = (): Signoff => ({ method: '', customerSig: null, rep
 
 const METHODS = Object.entries(METHOD_LABEL) as [Exclude<PaymentMethod, ''>, string][];
 
-export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned, onWork, plan, drawingIssues = [], photos = [], sections = [] }: {
+export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned, onWork, plan, drawingIssues = [], photos = [], sections = [], photoCheck, photoState, onReadPhotos, onInspection }: {
   brand: Brand; customer: Customer; book: PriceBook; totals: Totals; work: Work; suggestions: Suggestion[]; answers: Answers;
   comments: string; signoff: Signoff; onSignoff: (s: Signoff) => void; onRetry: () => void; onSaveUnsigned: (emailToSign?: boolean) => void;
   onWork: (w: Work) => void; plan?: CrewMap | null; drawingIssues?: string[]; photos?: Photo[]; sections?: Section[];
+  photoCheck?: PhotoCheck; photoState?: CheckState; onReadPhotos?: () => void; onInspection?: () => void; // what this home's photos show (Nathan 2026-12-24)
 }) {
   const { packaging, allPackages, declined, quote: q, fullTotal, down, problems, ongoing, hasAprilaire, terms, recurringOff, closing } = proposalView({ book, totals, work, method: signoff.method });
   // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
@@ -59,6 +62,8 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
   const blockers = [...drawingIssues, ...problems];
   if (!customerReady(customer)) blockers.unshift('Finish the customer details.');
   if (commentsMissing(answers)) blockers.push('Add a note under each inspection finding marked in orange.');
+  const toCheck = openConflicts(photoCheck, conflicts(photoCheck, answers, k => ALL_POINTS.find(p => p.key === k)?.label ?? k));
+  if (toCheck.length) blockers.push(`Check the ${toCheck.length === 1 ? 'item' : `${toCheck.length} items`} at the top of this page.`);
   if (!signoff.method) blockers.push('Choose a payment method.');
   const set = (p: Partial<Signoff>) => onSignoff({ ...signoff, ...p });
   const canSign = blockers.length === 0;
@@ -69,6 +74,10 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
 
   return (
     <div className="screen proposal">
+      {!signed && !photoCheck && photoState?.status === 'error' && <p className="small muted">Photos not checked: {photoState.note} <button className="link" onClick={onReadPhotos}>Try again</button></p>}
+      {!signed && photoState?.status === 'reading' && <p className="small muted" role="status">Checking this home's photos against the inspection. This can take a minute or two.</p>}
+      {!signed && photoCheck && <PhotoConflicts list={toCheck} onFix={() => onInspection?.()}
+        onOk={id => onWork({ ...work, photoCheck: { ...photoCheck, ok: [...(photoCheck.ok ?? []), id] } })} />}
       <header className="prop-head card">
         <div>
           <img className="prop-logo" src={`data:image/png;base64,${LOGOS[brand]}`} alt={BRANDS[brand]} />
