@@ -4,6 +4,7 @@
 // person on site are never answered here; possible termite signs come back as something to look at.
 import type { Photo } from './match.ts';
 
+export const TESTERS = ['johntessier@talenttermite.com', 'tyler@talenttermite.com']; // same list as the app's lib/photoInspection.ts
 export const MODEL = 'claude-opus-5-6';
 export const MAX_PHOTOS = 60; // newest first; most inspections have 10 to 45
 

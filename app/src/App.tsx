@@ -30,7 +30,7 @@ import { MoistureScreen, NpmaScreen, WdiAgent, WdiSetup } from './screens/WdiFor
 import WdiReportScreen from './screens/WdiReportScreen';
 import FeedbackButton from './components/FeedbackButton';
 import { usePastWork } from './lib/pastWork';
-import { checkFor, homeKey, readPhotos, type CheckState } from './lib/photoInspection';
+import { checkFor, homeKey, isTester, readPhotos, type CheckState } from './lib/photoInspection';
 import { ensureUploaded } from './lib/repPhotos';
 import ScheduleScreen from './screens/ScheduleScreen';
 import BoardScreen from './screens/BoardScreen';
@@ -279,7 +279,8 @@ export default function App() {
   const homeRef = useRef(home); homeRef.current = home;
   const [reads, setReads] = useState<{ home: string; state: CheckState }>({ home: '', state: { status: 'idle' } });
   const readState: CheckState = reads.home === home ? reads.state : { status: 'idle' };
-  const photoCheck = checkFor(work.photoCheck, customer.address, customer.city);
+  const photoTester = isTester(session?.user.email); // a draft they made can be opened by someone else, who sees no check
+  const photoCheck = photoTester ? checkFor(work.photoCheck, customer.address, customer.city) : undefined;
   const readHomePhotos = useCallback(async () => {
     const h = homeRef.current, put = (state: CheckState) => setReads(r => (state.status === 'reading' || r.home === h ? { home: h, state } : r));
     put({ status: 'reading' });
@@ -291,7 +292,7 @@ export default function App() {
     } catch (e) { put({ status: 'error', note: (e as Error).message }); }
   }, [customer.address, customer.city]);
   // Never read for this proposal? Read once from the Work step on, so the check is ready before the proposal is shown or sent.
-  const autoRead = (step === 'Work' || step === 'Proposal') && !wdi.on && !!session && !!customer.address.trim() && !photoCheck && reads.home !== home
+  const autoRead = photoTester && (step === 'Work' || step === 'Proposal') && !wdi.on && !!session && !!customer.address.trim() && !photoCheck && reads.home !== home
     && !signoff.signedAt && signoff.unsigned?.status !== 'saved' && Object.keys(answers).some(k => k.startsWith('crawl_') && answers[k].value !== 'Not inspected');
   useEffect(() => { if (autoRead) readHomePhotos(); }, [autoRead, readHomePhotos]);
 
@@ -508,7 +509,7 @@ export default function App() {
         {shownStep === 'Drawing' && <DrawingBoundary><DrawingScreen sections={sections} setSections={setSections} customer={customer} rep={fullName} /></DrawingBoundary>}
         {shownStep === 'Inspection' && (
           <InspectionScreen answers={answers} onChange={setAnswers} comments={comments} onComments={setComments}
-            photoDraft={wdi.on ? undefined : { check: photoCheck, state: readState, canRead: !!customer.address.trim(), onRead: readHomePhotos }} />
+            photoDraft={wdi.on || !photoTester ? undefined : { check: photoCheck, state: readState, canRead: !!customer.address.trim(), onRead: readHomePhotos }} />
         )}
         {shownStep === 'Work' && (
           <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} photos={photos} extrasFor={wdi.on ? 'pre-listing report' : 'proposal'}

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { clean, latestVisit, POINTS, PROMPT, readUrls } from '../../../supabase/functions/photo-inspection/read';
+import { clean, latestVisit, POINTS, PROMPT, readUrls, TESTERS as SERVER_TESTERS } from '../../../supabase/functions/photo-inspection/read';
 import { ALL_POINTS, optionsFor, type Answers } from './inspection';
-import { checkFor, conflicts, homeKey, openConflicts, takeAnswer, type PhotoCheck } from './photoInspection';
+import { checkFor, conflicts, homeKey, isTester, openConflicts, takeAnswer, TESTERS, type PhotoCheck } from './photoInspection';
 
 const shot = (id: string) => ({ id, thumb: `t${id}`, web: `w${id}` });
 const check = (p: Partial<PhotoCheck>): PhotoCheck => ({ address: homeKey('8 Oak St', 'Norfolk'), at: '', project: { id: '1', name: '8 Oak St', url: null }, day: '2026-12-18', taken: 3, read: 3, answers: [], meters: [], look: [], ...p });
@@ -50,6 +50,14 @@ describe('what photos may answer', () => {
   it('matches addresses exactly like the CompanyCam picker', () => {
     const f = (d: string) => readFileSync(new URL(`../../../supabase/functions/${d}/match.ts`, import.meta.url), 'utf8');
     expect(f('photo-inspection')).toBe(f('cc-property-photos'));
+  });
+});
+
+describe('who has it while it is tested', () => {
+  it('is John Tessier and Tyler Jackson only, the same on the server', () => {
+    expect(SERVER_TESTERS).toEqual(TESTERS);
+    expect(['Tyler@TalentTermite.com', 'johntessier@talenttermite.com'].every(isTester)).toBe(true);
+    expect(['nathan@talenttermite.com', 'ricky@talenttermite.com', '', undefined].some(isTester)).toBe(false);
   });
 });
 

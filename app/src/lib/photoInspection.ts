@@ -5,6 +5,11 @@
 import { isNegative, maxMoisture, WOOD_MOISTURE_PCT, type Answers } from './inspection';
 import { supabase } from './supabase';
 
+// John Tessier and Tyler Jackson only while they test it (Nathan 2026-12-25). The server has the same list in read.ts. To open
+// it to everyone, drop both lists, and add the Help topic and What's new entry back (commit 236864f has them).
+export const TESTERS = ['johntessier@talenttermite.com', 'tyler@talenttermite.com'];
+export const isTester = (email: string | null | undefined) => TESTERS.includes((email ?? '').toLowerCase());
+
 export type Shot = { id: string; thumb: string; web: string };
 export type DraftAnswer = { key: string; value: string; sure: boolean; why: string; photos: Shot[] };
 export type Look = { kind: string; what: string; photos: Shot[] };

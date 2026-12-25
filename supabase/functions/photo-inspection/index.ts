@@ -2,14 +2,14 @@
 // drafts the answers photos can settle. The rep confirms each one in the app; nothing is filled in or saved here.
 // Read-only on CompanyCam (COMPANYCAM_TOKEN). The Anthropic key is a Supabase secret (ANTHROPIC_API_KEY), never in the app.
 //
-// Request (signed-in Talent user): { address, city? } or { project_id }
+// Request (John or Tyler while they test it): { address, city? } or { project_id }
 // Response: { none: true } when CompanyCam has no job there, { empty: true, project } when the job has no photos, or
 //   { project, day, taken, read, answers, meters, look }   (see Draft in read.ts)
 import Anthropic from 'npm:@anthropic-ai/sdk@1.6.0';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { findProject, pickUri, type Photo, type Project } from './match.ts';
-import { clean, latestVisit, MODEL, PROMPT, readUrls, SCHEMA, type Shot } from './read.ts';
+import { clean, latestVisit, MODEL, PROMPT, readUrls, SCHEMA, TESTERS, type Shot } from './read.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -51,6 +51,7 @@ Deno.serve(async req => {
     if (!u?.user) return json({ error: 'Sign in again.' }, 401);
     const { data: me } = await admin.from('profiles').select('active').eq('id', u.user.id).maybeSingle();
     if (!me?.active) return json({ error: 'Your login is not set up as a Talent user yet. Ask Nathan or John.' }, 403);
+    if (!TESTERS.includes((u.user.email ?? '').toLowerCase())) return json({ error: 'Photo reading is only on for John and Tyler while they test it.' }, 403);
     const token = Deno.env.get('COMPANYCAM_TOKEN'), apiKey = Deno.env.get('ANTHROPIC_API_KEY');
     if (!token) return json({ error: 'CompanyCam is not connected.' }, 503);
     if (!apiKey) return json({ error: 'Photo reading is not turned on yet (the office needs to add the AI key).' }, 503);
