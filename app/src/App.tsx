@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DrawingScreen, { newSection, sectionIsExtra } from './screens/DrawingScreen';
-import { worth3d } from './lib/crawl3d';
+import { offer3d } from './lib/crawl3d';
 import DrawingBoundary from './components/DrawingBoundary';
 import { crewDrawing, drawingProblems, proposalPlan, woodCounts } from './lib/crewMarks';
 import { drawingForProposal, drawingTitle } from './lib/drawingImage';
 import InspectionScreen from './screens/InspectionScreen';
-import WorkScreen, { emptyWork, type Work } from './screens/WorkScreen';
+import WorkScreen, { emptyWork, workIsSellable, type Work } from './screens/WorkScreen';
 import CustomerScreen, { emptyCustomer, type Brand, type Customer } from './screens/CustomerScreen';
 import ProposalScreen, { emptySignoff, type Signoff } from './screens/ProposalScreen';
 import { totals, type Section } from './lib/footprint';
@@ -492,7 +492,7 @@ export default function App() {
         )}
         {shownStep === 'Work' && (
           <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} photos={photos} extrasFor={wdi.on ? 'pre-listing report' : 'proposal'}
-            property={{ address: customer.address, city: customer.city }} spotsFrom={!wdi.on && worth3d(sections) ? sections : undefined} />
+            property={{ address: customer.address, city: customer.city }} spotsFrom={!wdi.on && offer3d(sections, workIsSellable(work, book, sum).quote.total) ? sections : undefined} />
         )}
         {shownStep === 'Proposal' && (
           <ProposalScreen sections={sections} photos={photos} plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}

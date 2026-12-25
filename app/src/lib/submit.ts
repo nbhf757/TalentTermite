@@ -26,7 +26,8 @@ export type SubmitInput = ProposalInput & {
 /** The 3D crawl space for the customer's link, with small copies of the photos tied to a spot. Never holds up a send. */
 export async function customerScene(i: ProposalInput & { sections: Section[]; answers: Answers }): Promise<Scene | null> {
   try {
-    const s = proposalScene({ sections: i.sections, isExtra: sectionIsExtra, packages: proposalView(i).packages, view: i.work.view3d, answers: i.answers });
+    const { packages, fullTotal } = proposalView(i);
+    const s = proposalScene({ sections: i.sections, isExtra: sectionIsExtra, packages, total: fullTotal, view: i.work.view3d, answers: i.answers });
     if (!s) return null;
     const ids = new Set([...s.today, ...s.plan].flatMap(x => x.marks)), photos: NonNullable<Scene['photos']> = [];
     for (const p of i.work.repPhotos ?? []) if (p.spot && ids.has(p.spot)) { const src = await photoThumb(p); if (src) photos.push({ spot: p.spot, note: p.note.trim(), src }); }

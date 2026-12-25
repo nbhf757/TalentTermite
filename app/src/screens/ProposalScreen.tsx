@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import type { Section, Totals } from '../lib/footprint';
 import Crawl3DCard, { preload3d } from '../components/Crawl3D';
-import { DEFAULT_HEIGHT_IN, HEIGHT_MAX_IN, HEIGHT_MIN_IN, proposalScene, worth3d, type View3d } from '../lib/crawl3d';
+import { DEFAULT_HEIGHT_IN, HEIGHT_MAX_IN, HEIGHT_MIN_IN, offer3d, proposalScene, type View3d } from '../lib/crawl3d';
 import { sectionIsExtra } from './DrawingScreen';
 import PlanPreview from '../components/PlanPreview';
 import type { CrewMap } from '../lib/crewMarks';
@@ -44,7 +44,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
   comments: string; signoff: Signoff; onSignoff: (s: Signoff) => void; onRetry: () => void; onSaveUnsigned: (emailToSign?: boolean) => void;
   onWork: (w: Work) => void; plan?: CrewMap | null; drawingIssues?: string[]; photos?: Photo[]; sections?: Section[];
 }) {
-  const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff, closing } = proposalView({ book, totals, work, method: signoff.method });
+  const { packaging, allPackages, declined, quote: q, fullTotal, down, problems, ongoing, hasAprilaire, terms, recurringOff, closing } = proposalView({ book, totals, work, method: signoff.method });
   // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
   const canChoose = allPackages.length > 1;
   const isOut = (k: PkgKey) => declined.some(p => p.key === k);
@@ -149,8 +149,8 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
         </section>
       )}
 
-      {allPackages.length > 0 && worth3d(sections) && (
-        <Crawl3DSection sections={sections} packages={allPackages} off={declined.map(p => p.key)} answers={answers} work={work} logo={LOGOS[brand]} locked={signed}
+      {allPackages.length > 0 && offer3d(sections, fullTotal) && (
+        <Crawl3DSection sections={sections} packages={allPackages} total={fullTotal} off={declined.map(p => p.key)} answers={answers} work={work} logo={LOGOS[brand]} locked={signed}
           onView={view3d => onWork({ ...work, view3d })} />
       )}
 
@@ -280,11 +280,11 @@ function SeenPhoto({ p }: { p: RepPhoto }) {
 }
 
 /** The crawl space in 3D (Nathan 2026-12-24): the rep turns it on for each proposal, then flips Today / The plan with the customer. */
-function Crawl3DSection({ sections, packages, off, answers, work, logo, locked, onView }: {
-  sections: Section[]; packages: Package[]; off: string[]; answers: Answers; work: Work; logo: string; locked: boolean; onView: (v: View3d) => void;
+function Crawl3DSection({ sections, packages, total, off, answers, work, logo, locked, onView }: {
+  sections: Section[]; packages: Package[]; total: number; off: string[]; answers: Answers; work: Work; logo: string; locked: boolean; onView: (v: View3d) => void;
 }) {
   const v = work.view3d ?? {}, photos = work.repPhotos ?? [], urls = useRepPhotoUrls(v.on ? photos : []);
-  const scene = useMemo(() => proposalScene({ sections, isExtra: sectionIsExtra, packages, view: v, answers }), [sections, packages, answers, v.on, v.heightIn, v.run]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scene = useMemo(() => proposalScene({ sections, isExtra: sectionIsExtra, packages, total, view: v, answers }), [sections, packages, total, answers, v.on, v.heightIn, v.run]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { preload3d(); }, []); // while there is signal, so it opens in a house with none
   if (locked && !scene) return null;
   return (

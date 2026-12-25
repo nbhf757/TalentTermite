@@ -174,12 +174,14 @@ export function nearestSpot(marks: Pick<Mark, 'id' | 'pts'>[], p: Point, within:
   }
   return best;
 }
-export const MIN_MARKS = 3, MIN_SF = 100;
+export const MIN_MARKS = 3, MIN_SF = 100, MIN_TOTAL = 4000;
 const allMarks = (sections: Section[]) => sections.flatMap(s => s.marks ?? []).filter(isComplete);
 export function worth3d(sections: Section[]): boolean {
   const sf = sections.filter(isCrawl).reduce((t, s) => t + computeSection(s).areaSf, 0);
   return sf >= MIN_SF && allMarks(sections).filter(m => SHOWS.has(m.kind)).length >= MIN_MARKS;
 }
+/** Offered only on proposals of $4,000 or more (Nathan 2026-12-25): the whole proposal after discount, before the customer leaves packages out. */
+export const offer3d = (sections: Section[], total: number) => total >= MIN_TOTAL && worth3d(sections);
 
 export function buildScene({ sections, isExtra, lines, view = {}, barrierWorn = false }: {
   sections: Section[]; isExtra: (s: Section) => boolean; lines: LineIn[]; view?: View3d;
@@ -534,10 +536,10 @@ export function framing(s: Scene): { joists: { at: number; from: number; to: num
 export const photosFor = <P extends Pick<RepPhoto, 'spot'>>(i: Item, photos: P[]) => photos.filter(p => p.spot && i.marks.includes(p.spot));
 
 /** The scene for a proposal: only the packages kept on it. Null when the rep left 3D off or there is too little to show. */
-export function proposalScene({ sections, isExtra, packages, view, answers }: {
-  sections: Section[]; isExtra: (s: Section) => boolean; packages: Package[]; view?: View3d; answers?: Answers;
+export function proposalScene({ sections, isExtra, packages, total, view, answers }: {
+  sections: Section[]; total: number; isExtra: (s: Section) => boolean; packages: Package[]; view?: View3d; answers?: Answers;
 }): Scene | null {
-  if (!view?.on || !worth3d(sections)) return null;
+  if (!view?.on || !offer3d(sections, total)) return null;
   const lines = packages.flatMap(p => p.lines.map((l, i): LineIn => ({ name: l.item.name, scope: p.scope[i], note: l.note, qty: l.qty, pkg: p.key })));
   return buildScene({ sections, isExtra, lines, view, barrierWorn: answers?.crawl_vapor_barrier?.value === 'Needs Attention' });
 }

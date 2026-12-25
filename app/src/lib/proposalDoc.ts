@@ -88,6 +88,7 @@ export function proposalView({ book, totals, work, method }: Pick<ProposalInput,
   const lines = allLines.filter(l => keep.has(l.key));
   const noDown = noDownNeeded(work, method);
   let { quote, down, problems } = workIsSellable(work, book, totals, method);
+  const fullTotal = quote.total; // with every package, so leaving one out does not take the 3D view away
   if (declined.length) {
     if (!packages.length) problems = [...problems, 'Keep at least one package.'];
     else {
@@ -99,7 +100,7 @@ export function proposalView({ book, totals, work, method }: Pick<ProposalInput,
   const ongoing = recurringSummary(lines.map(l => l.item), recurringOff);
   const hasAprilaire = lines.some(l => /^(Dehumidifier|Full Encapsulation)/.test(l.item.name));
   const terms = [...TERMS_DRAFT, ...(hasAprilaire ? [DRYING_WOOD_TERM] : [])];
-  return { lines, packaging, allPackages, packages, declined, quote, down, problems, ongoing, hasAprilaire, terms, recurringOff, noDown, closing: !!work.closing };
+  return { lines, packaging, allPackages, packages, declined, quote, fullTotal, down, problems, ongoing, hasAprilaire, terms, recurringOff, noDown, closing: !!work.closing };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;

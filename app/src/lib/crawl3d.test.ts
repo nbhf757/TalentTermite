@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildScene, framing, itemsFor, leftOver, lumber, nearestSpot, partShows, photosFor, worth3d, type Scene } from './crawl3d';
+import { buildScene, framing, itemsFor, leftOver, lumber, nearestSpot, offer3d, partShows, photosFor, proposalScene, worth3d, type Scene } from './crawl3d';
 import { DOOR_ONLY, FOUR_SECTIONS, HOUSE_AND_ADDITION, NEW_FRAMING, WET_CRAWL } from './crawl3d.fixtures';
 import { totals, type Section } from './footprint';
 import { sectionIsExtra as isExtra } from '../screens/DrawingScreen';
@@ -87,6 +87,14 @@ describe('3D crawl space: when it is offered', () => {
     expect(worth3d(DOOR_ONLY.sections)).toBe(false);
     expect(worth3d(HOUSE_AND_ADDITION.sections)).toBe(true);
     expect(worth3d([])).toBe(false);
+  });
+  it('is offered only at $4,000 or more, and still needs the marks', () => {
+    expect(offer3d(HOUSE_AND_ADDITION.sections, 3999.99)).toBe(false);
+    expect(offer3d(HOUSE_AND_ADDITION.sections, 4000)).toBe(true);
+    expect(offer3d(DOOR_ONLY.sections, 20000)).toBe(false);
+    const scene = (total: number) => proposalScene({ sections: HOUSE_AND_ADDITION.sections, isExtra: () => false, packages: [], total, view: { on: true } });
+    expect(scene(3999.99)).toBeNull(); // ticked earlier, then the price dropped: nothing goes on the customer's link
+    expect(scene(4000)).not.toBeNull();
   });
   it('matches photos to the spot the rep picked', () => {
     const s = scene(HOUSE_AND_ADDITION), rot = s.today.find(i => i.key === 'rot')!;
