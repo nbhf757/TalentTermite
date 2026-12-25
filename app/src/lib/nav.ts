@@ -16,8 +16,6 @@ const ALL: (Tab & { roles: string[] })[] = [
   // Pest techs (Nathan 2026-12-15): full scoreboard, tech leads, any tech's day. Pest techs themselves get one page (App.tsx).
   { view: 'pest', label: 'Pest', icon: '🪲', roles: ['admin', 'manager', 'office'] },
   { view: 'wdis', label: 'WDIs', icon: '🐜', roles: ['admin', 'manager', 'office'] },
-  // Process map (Nathan 2026-12-24, after Heartwood's VSM): where leads and jobs wait, by step.
-  { view: 'map', label: 'Process', icon: '🗺️', roles: ['admin', 'manager'] },
   { view: 'margin', label: 'Margin', icon: '💰', roles: ['admin'] },
   { view: 'prices', label: 'Prices', icon: '💲', roles: ['admin'] },
 ];
@@ -34,11 +32,14 @@ const HOME: Tab = { view: 'home', label: 'Home', icon: '⛽' };
 // My agents (Nathan 2026-12-18): a rep who also works real estate agents (public.agent_reps, e.g. Jared) keeps his agent list
 // as a tab beside the rep tabs. An 'agent' login still gets the agent page alone (App.tsx).
 const AGENTS: Tab = { view: 'agents', label: 'My agents', icon: '🤝' };
+// Process map (Nathan 2026-12-24, after Heartwood's VSM): where leads and jobs wait, by step. Not tied to a role (Nathan 2026-12-25):
+// only logins listed in public.process_map_viewers (John, Lindsey, Nathan, Hunter, Jonathan) get it, after WDIs.
+const MAP: Tab = { view: 'map', label: 'Process', icon: '🗺️' };
 
 /** Who this login is beyond its role: a crew lead (crew_leads table, e.g. Kyle, who is also a rep) and/or an owner (public.owners). */
 // serviceFirst (service_managers.start_here): Service is the first tab and start view (Ian). Off = Service after Crews,
 // like admins (Lindsey, Nathan 2026-12-16). Defaults to on.
-export type Extra = { crewLead?: boolean; owner?: boolean; priceEditor?: boolean; serviceManager?: boolean; serviceFirst?: boolean; home?: boolean; agentRep?: boolean };
+export type Extra = { crewLead?: boolean; owner?: boolean; priceEditor?: boolean; serviceManager?: boolean; serviceFirst?: boolean; home?: boolean; agentRep?: boolean; processMap?: boolean };
 
 /** The tabs this role can use, in order. An unknown role gets the rep's tabs.
  *  A crew lead gets "My crew" first (crew game, Nathan 2026-12-14); an owner gets Owners last. */
@@ -56,6 +57,10 @@ export function tabsFor(role: string, extra: Extra = {}): Tab[] {
     tabs = [...tabs.slice(0, i + 1), SERVICE, ...tabs.slice(i + 1)];
   } else if (serviceManager) tabs = [SERVICE, ...tabs];
   if (extra.agentRep && r === 'rep') tabs = [...tabs, AGENTS];
+  if (extra.processMap) {
+    const i = tabs.findIndex(t => t.view === 'wdis');
+    tabs = i < 0 ? [...tabs, MAP] : [...tabs.slice(0, i + 1), MAP, ...tabs.slice(i + 1)];
+  }
   if (extra.home) tabs = [HOME, ...tabs];
   return owner ? [...tabs, OWNERS] : tabs;
 }

@@ -8,7 +8,16 @@ describe('nav', () => {
     expect(tabsFor('office', { agentRep: true }).some(t => t.view === 'agents')).toBe(false);
   });
   it('gives admins every tab, Prices last', () => {
-    expect(tabsFor('admin').map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'service', 'sales', 'pest', 'wdis', 'map', 'margin', 'prices']);
+    expect(tabsFor('admin').map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'service', 'sales', 'pest', 'wdis', 'margin', 'prices']);
+  });
+  it('gives the process map only to listed logins, after WDIs (Nathan 2026-12-25)', () => {
+    for (const r of ['admin', 'manager', 'office', 'rep']) expect(tabsFor(r).some(t => t.view === 'map')).toBe(false);
+    for (const r of ['admin', 'manager', 'office']) {
+      const v = tabsFor(r, { processMap: true }).map(t => t.view);
+      expect(v[v.indexOf('wdis') + 1]).toBe('map');
+    }
+    expect(startView('admin', 'map')).toBe('proposal');
+    expect(startView('office', 'map', { processMap: true })).toBe('map');
   });
   it('shows the office the Sales tab (Nathan, for Lindsey)', () => {
     expect(tabsFor('office').some(t => t.view === 'sales')).toBe(true);
@@ -28,7 +37,7 @@ describe('nav', () => {
   });
   it('keeps Prices out of the tab bar (it has its own top-right button)', () => {
     expect(barTabs(tabsFor('admin')).some(t => t.view === 'prices')).toBe(false);
-    expect(barTabs(tabsFor('admin')).map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'service', 'sales', 'pest', 'wdis', 'map', 'margin']);
+    expect(barTabs(tabsFor('admin')).map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'service', 'sales', 'pest', 'wdis', 'margin']);
   });
   it('treats an unknown role as a rep', () => {
     expect(tabsFor('')).toEqual(tabsFor('rep'));
@@ -36,7 +45,7 @@ describe('nav', () => {
   it('puts tabs past five under More', () => {
     const s = splitForPhone(tabsFor('admin'));
     expect(s.bar.map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew']);
-    expect(s.more.map(t => t.view)).toEqual(['service', 'sales', 'pest', 'wdis', 'map', 'margin', 'prices']);
+    expect(s.more.map(t => t.view)).toEqual(['service', 'sales', 'pest', 'wdis', 'margin', 'prices']);
     expect(splitForPhone(tabsFor('rep')).more).toEqual([]);
   });
   it('gives the home screen first and opens on it only for home users (Nathan 2026-12-16)', () => {

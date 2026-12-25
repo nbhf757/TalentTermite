@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import ProcessMap from '../components/ProcessMap';
 import { loadProcessMap, type MapData } from '../lib/processMap';
 
-/** Process tab (Nathan 2026-12-24): the live process map. Admins and managers only; the database checks too. */
+/** Process tab (Nathan 2026-12-24): the live process map. Only logins in public.process_map_viewers; the database checks too. */
 export default function ProcessMapScreen() {
   const [d, setD] = useState<MapData | null | undefined>(undefined);
   const [err, setErr] = useState('');

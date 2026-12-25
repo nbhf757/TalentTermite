@@ -103,6 +103,7 @@ export default function App() {
   const [serviceManager, setServiceManager] = useState(false); // Service tab (public.service_managers, e.g. Ian)
   const [homeUser, setHomeUser] = useState(false); // Nathan's home screen (public.home_users)
   const [agentRep, setAgentRep] = useState(false); // rep who also has an agent list (public.agent_reps, e.g. Jared)
+  const [processMap, setProcessMap] = useState(false); // process map viewers (public.process_map_viewers)
   const [pestLead, setPestLead] = useState(false); // pest lead (Mike Lemley) sees every tech (public.pest_techs.is_lead)
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
   const [view, setViewRaw] = useState<View | null>(null);
@@ -111,7 +112,7 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const setView = (v: View) => { setViewRaw(v); setSub(null); setMoreOpen(false); sessionStorage.setItem('talent_view', v); window.scrollTo(0, 0); };
   useEffect(() => {
-    if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); setServiceManager(false); return; }
+    if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); setServiceManager(false); setProcessMap(false); return; }
     Promise.all([
       supabase.from('profiles').select('role, full_name').eq('id', session.user.id).maybeSingle(),
       supabase.rpc('is_owner'),
@@ -122,7 +123,8 @@ export default function App() {
       supabase.rpc('service_access'),
       supabase.rpc('is_home_user'),
       supabase.rpc('my_agent_rep'),
-    ]).then(([{ data }, own, lead, pe, pt, sm, sa, hu, ar]) => {
+      supabase.rpc('is_process_map_viewer'),
+    ]).then(([{ data }, own, lead, pe, pt, sm, sa, hu, ar, pm]) => {
       setPestLead(!!pt?.lead);
       const r = data?.role ?? '';
       const o = own.data === true;
@@ -132,8 +134,9 @@ export default function App() {
       setServiceManager(svc); setServiceFirst(svcFirst);
       const home = hu.data === true; setHomeUser(home);
       const agentR = typeof ar.data === 'string' && ar.data !== ''; setAgentRep(agentR);
+      const map = pm.data === true; setProcessMap(map);
       setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o); setCrewLead(lead); setPriceEditor(p);
-      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc, serviceFirst: svcFirst, home, agentRep: agentR }));
+      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc, serviceFirst: svcFirst, home, agentRep: agentR, processMap: map }));
     });
   }, [session]);
   // Search: Ctrl+K or Cmd+K, or / when not typing in a box.
@@ -402,7 +405,7 @@ export default function App() {
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager, serviceFirst, home: homeUser, agentRep });
+  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager, serviceFirst, home: homeUser, agentRep, processMap });
   const tabs = barTabs(allTabs);
   const phone = splitForPhone(tabs);
   const canPrices = allTabs.some(t => t.view === 'prices');
@@ -456,7 +459,7 @@ export default function App() {
           leads={['admin', 'manager'].includes(role) ? <LeadsBySource canEditSpend={role === 'admin'} /> : undefined} /></main>
       : v === 'pest' ? <main><PestOffice onClose={back} /></main>
       : v === 'service' && allTabs.some(t => t.view === 'service') ? <main><ServiceScreen /></main>
-      : v === 'map' ? <main className="pm-main"><ProcessMapScreen /></main>
+      : v === 'map' && processMap ? <main className="pm-main"><ProcessMapScreen /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
       : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onDuplicateDraft={duplicateDraft} onClose={back} /></main>
