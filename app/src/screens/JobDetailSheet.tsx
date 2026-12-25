@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { loadJobDetail, type JobDetail } from '../lib/jobDetail';
 import { loadJobMaterials, type JobMats } from '../lib/boardMaterials';
 import JobMaterialsBlock from '../components/JobMaterialsBlock';
+import PrepSteps from '../components/PrepSteps';
 
 const $ = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
 
-/** Read-only job detail (Nathan 2026-12-14): opened from a calendar block or a pipeline row. */
-export default function JobDetailSheet({ appointmentId, subscriptionId, onClose, initial }: {
-  appointmentId?: string; subscriptionId?: string; onClose: () => void; initial?: JobDetail;
+/** Job detail (Nathan 2026-12-14): opened from a calendar block or a pipeline row. Read-only, except the prep steps (2026-12-24). */
+export default function JobDetailSheet({ appointmentId, subscriptionId, name, onClose, initial }: {
+  appointmentId?: string; subscriptionId?: string; name?: string | null; onClose: () => void; initial?: JobDetail;
 }) {
   const [d, setD] = useState<JobDetail | null>(initial ?? null);
   const [err, setErr] = useState('');
@@ -21,17 +22,20 @@ export default function JobDetailSheet({ appointmentId, subscriptionId, onClose,
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, [onClose]);
 
+  // Prep steps show even when the job has no visit to load yet, which is when most of them get done.
+  const sub = subscriptionId ?? d?.job?.subscription_id;
+  const prep = sub ? <PrepSteps key={sub} subscriptionId={sub} /> : null;
   return (
     <div className="overlay" onClick={onClose}>
       <div className="sheet job-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="Job details">
-        {err ? <p className="warn small">{err}</p> : !d ? <p className="muted">Loading…</p> : <Body d={d} />}
+        {err ? <>{name && <h3 className="js-title">{name}</h3>}<p className="warn small">{err}</p>{prep}</> : !d ? <p className="muted">Loading…</p> : <Body d={d} prep={prep} />}
         <div className="sheet-actions"><button onClick={onClose}>Close</button></div>
       </div>
     </div>
   );
 }
 
-function Body({ d }: { d: JobDetail }) {
+function Body({ d, prep }: { d: JobDetail; prep: ReactNode }) {
   const c = d.customer;
   // Materials for this job (Nathan 2026-12-14), same numbers as Board > Materials.
   const [mats, setMats] = useState<JobMats | null | undefined>(undefined);
@@ -58,6 +62,8 @@ function Body({ d }: { d: JobDetail }) {
         <div className="small">{day(d.day)}{d.time_window ? ` · ${d.time_window}` : ''} · {d.crew !== 'Other' ? d.crew : ''}{d.tech_name ? ` (${d.tech_name})` : ''}</div>
         {d.est_value > 0 && <div className="small">This visit: <strong>{$(d.est_value)}</strong>{d.job_days > 1 ? ` (1 of ${d.job_days} crew-days on this job)` : ''}</div>}
       </div>
+
+      {prep}
 
       {d.notes.map(n => (
         <div key={n.label} className="js-sec"><div className="js-label">{n.label}</div><div className="js-notes">{n.text}</div></div>
@@ -94,7 +100,7 @@ function Body({ d }: { d: JobDetail }) {
           ))}
         </div>
       )}
-      <p className="small muted">Read-only copy of FieldRoutes, refreshed every 30 minutes on weekdays. Change the job in FieldRoutes.</p>
+      <p className="small muted">Job details are a copy of FieldRoutes, refreshed every 30 minutes on weekdays. Change the job in FieldRoutes. Prep steps are saved only in this app.</p>
     </>
   );
 }

@@ -1207,3 +1207,22 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 .pc-conflict { display: grid; gap: 8px; border-top: 1px solid var(--line); padding: 12px 0; }
 .pc-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .pc-acts button { min-height: 44px; }
+/* Prep steps on Board > Pipeline (2026-12-24) */
+.job > .prep-line, .job > .job-note { grid-column: 1 / -1; order: 4; }
+.prep-line { color: #166534; } .prep-line.open { color: #8a5a00; } .prep-line.soon { color: #b91c1c; }
+.job-note { color: #5b6470; border-left: 3px solid #d97706; padding-left: 8px; }
+.prep-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.prep-bar .chip.on { background: var(--green); border-color: var(--green); color: #fff; }
+.prep-owners { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
+.prep-owners summary { cursor: pointer; font-weight: 600; }
+.prep-owners label { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 0; max-width: 420px; }
+.prep-owners select { width: 210px; }
+.prep-row { display: grid; grid-template-columns: minmax(170px, auto) 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #eef0f2; }
+.prep-main { display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: 8px; margin: 0; min-height: 32px; cursor: pointer; }
+.prep-main input[type="checkbox"] { width: 20px; height: 20px; margin: 0; flex: none; }
+.prep-main input[type="date"] { width: 150px; }
+.prep-name { font-weight: 600; } .prep-row.done .prep-name { color: #166534; }
+.prep-note { grid-column: 2; grid-row: 1; min-width: 0; width: 100%; } .prep-na { grid-column: 3; grid-row: 1; font-size: 12px; padding: 6px 8px; }
+.prep-by { grid-column: 1 / -1; }
+.prep-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+@media (max-width: 640px) { .prep-row { grid-template-columns: 1fr auto; } .prep-note { grid-column: 1 / -1; grid-row: 2; } .prep-na { grid-column: 2; } }

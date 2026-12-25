@@ -8,7 +8,7 @@ export type Stage = typeof STAGES[number];
 export const STAGE_INFO: Record<Stage | 'callback', { label: string; color: string; hint: string }> = {
   unscheduled: { label: 'Sold, needs a date', color: '#dc2626', hint: 'Sold in FieldRoutes with no visit on the calendar' },
   scheduled: { label: 'Scheduled', color: '#2563eb', hint: 'First visit is booked' },
-  in_progress: { label: 'In progress', color: '#d97706', hint: 'On the schedule today, or a multi-day job partway done' },
+  in_progress: { label: 'In progress', color: '#d97706', hint: 'On the schedule today, a multi-day job partway done, or a visit not marked done yet' },
   unpaid: { label: 'Done, not paid', color: '#9333ea', hint: 'Work complete, invoice has a balance. TMR (real estate) jobs are usually paid at closing.' },
   paid: { label: 'Paid (last 45 days)', color: '#16a34a', hint: 'Complete and paid in full' },
   callback: { label: 'Callbacks', color: '#db2777', hint: 'Return visits booked or done in the last 14 days ($0, crew time)' },
@@ -20,6 +20,10 @@ export type Job = {
   service_type: string | null; sold_date: string | null; value: number; fr_status: string | null; next_day: string | null;
   next_crew: string | null; next_tech: string | null; done_visits: number; pending_visits: number; last_done: string | null;
   invoice_total: number | null; balance: number | null; stage: Stage; steps_done: number;
+  /** First and last day crews were there, counting days FieldRoutes books as standalone visits. */
+  worked_from?: string | null; worked_to?: string | null;
+  /** Something the office should straighten out in FieldRoutes; see jobNote. */
+  flag?: 'worked_not_closed' | 'visit_not_closed' | null; not_closed_day?: string | null;
 };
 export type Appt = {
   appointment_id: string; day: string; status: number; status_text: string; crew: string; crew_kind: string;
@@ -34,9 +38,9 @@ const DAY = 86_400_000;
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / DAY);
 
 /** Which steps are done, in order, for the chips on a row. */
-export function stepState(j: Pick<Job, 'stage' | 'next_day' | 'fr_status' | 'invoice_total' | 'balance' | 'done_visits'>): ('done' | 'doing' | 'todo')[] {
-  const complete = j.fr_status === 'Completed' && (j.stage === 'unpaid' || j.stage === 'paid');
-  const scheduled = complete || !!j.next_day;
+export function stepState(j: Pick<Job, 'stage' | 'next_day' | 'invoice_total' | 'balance'>): ('done' | 'doing' | 'todo')[] {
+  const complete = j.stage === 'unpaid' || j.stage === 'paid';
+  const scheduled = complete || j.stage === 'in_progress' || !!j.next_day;
   const invoiced = j.invoice_total != null;
   const paid = j.balance != null && j.balance <= 0.5 && invoiced;
   return [
@@ -52,6 +56,19 @@ export function stepState(j: Pick<Job, 'stage' | 'next_day' | 'fr_status' | 'inv
 export function waiting(j: Pick<Job, 'stage' | 'sold_date' | 'last_done'>, today: string): number | null {
   if (j.stage === 'unscheduled' && j.sold_date) return daysBetween(j.sold_date, today);
   if (j.stage === 'unpaid' && j.last_done) return daysBetween(j.last_done, today);
+  return null;
+}
+
+const mdy = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/** A plain line on jobs whose FieldRoutes record needs a fix, or null. */
+export function jobNote(j: Pick<Job, 'stage' | 'fr_status' | 'invoice_total' | 'flag' | 'worked_from' | 'worked_to' | 'not_closed_day'>): string | null {
+  if (j.flag === 'worked_not_closed' && j.worked_from && j.worked_to) {
+    const days = j.worked_from === j.worked_to ? `on ${mdy(j.worked_from)}` : `${mdy(j.worked_from)} to ${mdy(j.worked_to)}`;
+    return `Crews worked ${days}, but the job's own visit was cancelled${j.invoice_total == null ? ' and no invoice shows in FieldRoutes' : ''}.`;
+  }
+  if (j.flag === 'visit_not_closed' && j.not_closed_day) return `The ${mdy(j.not_closed_day)} visit is not marked done in FieldRoutes.`;
+  if (j.stage === 'unscheduled' && j.fr_status === 'Cancelled') return 'Its visit was cancelled. Book a new date, or close the job in FieldRoutes if it is off.';
+  if (j.stage === 'unscheduled' && j.fr_status === 'No Show') return 'Its visit was a no-show. Book a new date, or close the job in FieldRoutes if it is off.';
   return null;
 }
 
