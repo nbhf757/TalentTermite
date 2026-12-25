@@ -10,6 +10,15 @@ describe('nav', () => {
   it('gives admins every tab, Prices last', () => {
     expect(tabsFor('admin').map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'service', 'sales', 'pest', 'wdis', 'margin', 'prices']);
   });
+  it('gives the process map only to listed logins, after WDIs (Nathan 2026-12-25)', () => {
+    for (const r of ['admin', 'manager', 'office', 'rep']) expect(tabsFor(r).some(t => t.view === 'map')).toBe(false);
+    for (const r of ['admin', 'manager', 'office']) {
+      const v = tabsFor(r, { processMap: true }).map(t => t.view);
+      expect(v[v.indexOf('wdis') + 1]).toBe('map');
+    }
+    expect(startView('admin', 'map')).toBe('proposal');
+    expect(startView('office', 'map', { processMap: true })).toBe('map');
+  });
   it('shows the office the Sales tab (Nathan, for Lindsey)', () => {
     expect(tabsFor('office').some(t => t.view === 'sales')).toBe(true);
   });
