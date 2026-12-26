@@ -2,7 +2,7 @@
 // database: Podium calls + texts, the office@ mailbox (who and when only, never the words), FieldRoutes notes. Sends nothing.
 // Called by pg_cron with x-sync-key = app_secrets.gps_sync; deployed with verify_jwt = false. Each source reads on from its last good
 // read, with 3 hours of overlap for a lead entered after the call. Body: { days?: 1-60 } reads further back (the nightly catch-up),
-// { only?: source } reads one source, { max_pages? } for a long first load.
+// { only?: source } reads one source, { max_pages? } for a long first load of calls.
 // A source that fails is reported and logged; the others still run, and the app shows which one is behind.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { digits, emailKey, fromCall, fromMail, fromMessage, fromNote, type TouchRow } from './logic.ts';
@@ -30,7 +30,7 @@ async function podiumApi(): Promise<Api> {
   if (t.refresh_token && t.refresh_token !== refresh) await db.from('app_secrets').upsert({ key: 'podium_refresh', value: t.refresh_token }); // refresh tokens rotate
   return async path => {
     const r = await fetch(`https://api.podium.com/v4${path}`, { headers: { Authorization: `Bearer ${t.access_token}` } });
-    if (!r.ok) throw new Error(`Podium ${path.split('?')[0].replace(/[0-9a-f-]{36}/g, ':id')} ${r.status}`);
+    if (!r.ok) throw new Error(`Podium ${path.split('?')[0].replace(/[0-9a-f-]{36}|%2B1\d+/g, ':id')} ${r.status}`);
     return await r.json();
   };
 }
@@ -61,9 +61,19 @@ async function podiumCalls(leads: Lead[], since: string, x: Ctx): Promise<TouchR
   return rows.filter((r): r is TouchRow => !!r);
 }
 
+async function leadConversations(api: Api, leads: Lead[]): Promise<Raw[]> {
+  const phones = [...new Set(leads.map(l => digits(l.phone)).filter(Boolean))], found = new Map<string, Raw>();
+  for (let i = 0; i < phones.length; i += 5) await Promise.all(phones.slice(i, i + 5).map(async p => {
+    const c = await api(`/contacts/${encodeURIComponent(`+1${p}`)}`).catch(e => { if (/ 404$/.test((e as Error).message)) return null; throw e; }); // 404: never in Podium
+    for (const v of (c?.data ?? c)?.conversations ?? []) found.set(v.uid, { uid: v.uid, channel: { type: 'phone', identifier: p } });
+  }));
+  return [...found.values()];
+}
 async function podiumTexts(leads: Lead[], since: string, x: Ctx): Promise<TouchRow[]> {
   const api = await x.podium(), users = await podiumUsers(api), idsFor = matcher(leads), rows: (TouchRow | null)[] = [];
-  const convs = await pages(api, '/conversations', since, x.max, c => idsFor(c.channel?.identifier).length > 0);
+  // A long look back asks for each lead's own conversations; Podium's full list is far too long to page through.
+  const convs = Date.now() - Date.parse(since) > 4 * 864e5 ? await leadConversations(api, leads)
+    : await pages(api, '/conversations', since, x.max, c => idsFor(c.channel?.identifier).length > 0);
   for (let i = 0; i < convs.length; i += 5) await Promise.all(convs.slice(i, i + 5).map(async c => {
     for (const m of await messages(c.uid)) for (const id of idsFor(c.channel.identifier)) rows.push(fromMessage(id, m, users, c.channel.type));
   }));

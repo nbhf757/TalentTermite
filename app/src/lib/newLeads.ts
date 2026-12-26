@@ -75,17 +75,18 @@ export function standing(l: NewLead, now: number): Standing {
 
   // They got in touch and nobody answered. The AI answering a text counts as answered; a missed call needs a person.
   const answered = (t: Touch) => ts.some(o => ms(o.at) > ms(t.at) && (byPerson(o) || (t.kind === 'text' && o.who === 'Talent AI')));
-  const open = ts.find(t => t.direction === 'in' && !byPerson(t) && !t.auto && t.flag !== 'stop' && !answered(t));
+  const open = ts.find(t => t.direction === 'in' && !byPerson(t) && !t.auto && t.flag !== 'stop' && !(t.kind === 'text' && t.detail === 'thanks') && !answered(t));
   if (open) return { ...base, bucket: 'replied', since: open.at, why: open.kind === 'call' ? (open.flag === 'voicemail' ? 'Left us a voicemail' : 'Called us, nobody picked up') : open.kind === 'text' ? 'Texted back' : 'Emailed back' };
   const today = dayET(now);
   if (!last) {
     if (l.next_at && dayET(l.next_at) > today) return { ...base, bucket: 'later', nextOn: dayET(l.next_at), why: 'Next call set' };
-    return { ...base, bucket: 'new', why: ai ? 'Only the AI has texted' : 'No one has reached out yet' };
+    return { ...base, bucket: 'new', why: ai ? 'Only the AI has texted' : l.added_by ? `Typed in by ${l.added_by}, no call or message found` : 'No call or message from a person found' };
   }
   const setNext = l.next_at && ms(l.next_at) > ms(last.at) ? dayET(l.next_at) : null;
   if (!setNext && tries.length > CADENCE.length && ms(last.at) > reopened) return done(`Tried ${tries.length} times, no booking`);
-  const nextOn = setNext ?? (ms(last.at) <= reopened ? today : null) ?? addDays(dayET(last.at), spoke(last) ? 3 : CADENCE[Math.min(tries.length, CADENCE.length) - 1]);
-  return { ...base, bucket: nextOn <= today ? 'due' : 'later', since: last.at, nextOn, why: spoke(last) ? 'Talked, not booked' : `Tried ${tries.length === 1 ? 'once' : `${tries.length} times`}` };
+  const talked = people.some(t => spoke(t) && dayET(t.at) === dayET(last.at)); // a quick call back the same day does not undo a talk
+  const nextOn = setNext ?? (ms(last.at) <= reopened ? today : null) ?? addDays(dayET(last.at), talked ? 3 : CADENCE[Math.min(tries.length, CADENCE.length) - 1]);
+  return { ...base, bucket: nextOn <= today ? 'due' : 'later', since: last.at, nextOn, why: talked ? 'Talked, not booked' : `Tried ${tries.length === 1 ? 'once' : `${tries.length} times`}` };
 }
 
 export type Placed = { lead: NewLead; s: Standing };
@@ -103,20 +104,20 @@ export function place(leads: NewLead[], now: number): Record<Bucket, Placed[]> {
 
 export type SourceStat = { channel: string; leads: number; reached: number; medianMin: number | null; booked: number; bookedPct: number; untouched: number };
 /** Speed and booking by source. The speed is only for leads that came in on their own: when the office types one in, they are
- *  usually on the phone already. "Untouched" = not booked and no follow-up by a person found. */
+ *  usually on the phone already. A visit in FieldRoutes counts as contact, from when it was booked (no booking time in FieldRoutes = not timed). "Untouched" = neither found. */
 export function bySource(leads: NewLead[]): { rows: SourceStat[]; total: SourceStat } {
   const stat = (channel: string, ls: NewLead[]): SourceStat => {
     const waits: number[] = [];
     let reached = 0, untouched = 0;
     for (const l of ls) {
-      const first = l.touches.filter(byPerson).sort((a, b) => ms(a.at) - ms(b.at))[0];
-      if (first) reached++; else if (!l.booked) untouched++;
-      if (first && !l.added_by) waits.push(Math.max(0, (ms(first.at) - ms(l.added_at)) / 60_000));
+      const at = [...l.touches.filter(byPerson).map(t => t.at), ...(l.booked && l.booked_at ? [l.booked_at] : [])].map(ms).sort((a, b) => a - b)[0];
+      if (at != null || l.booked) reached++; else untouched++;
+      if (at != null && !l.added_by && !(l.booked && !l.booked_at)) waits.push(Math.max(0, (at - ms(l.added_at)) / 60_000));
     }
     waits.sort((a, b) => a - b);
     const k = Math.floor(waits.length / 2), booked = ls.filter(l => l.booked).length;
     return { channel, leads: ls.length, reached, untouched, booked, bookedPct: ls.length ? Math.round((booked / ls.length) * 100) : 0,
-      medianMin: waits.length ? Math.round(waits.length % 2 ? waits[k] : (waits[k - 1] + waits[k]) / 2) : null };
+      medianMin: waits.length >= 3 ? Math.round(waits.length % 2 ? waits[k] : (waits[k - 1] + waits[k]) / 2) : null };
   };
   const rows = [...new Set(leads.map(l => l.channel))].map(c => stat(c, leads.filter(l => l.channel === c)));
   rows.sort((a, b) => b.leads - a.leads || a.channel.localeCompare(b.channel));
@@ -142,7 +143,7 @@ export function behind(sync: SyncInfo, now: number): string[] {
 export function touchText(t: Touch): string {
   const who = t.who ?? 'Someone';
   if (t.flag === 'stop') return 'They texted STOP';
-  if (t.direction === 'in' && !byPerson(t)) return t.kind === 'call' ? (t.auto ? 'They called, the AI answered' : t.flag === 'voicemail' ? 'They called and left a voicemail' : 'They called, nobody picked up') : t.kind === 'text' ? 'They texted' : 'They emailed';
+  if (t.direction === 'in' && !byPerson(t)) return t.kind === 'call' ? (t.auto ? 'They called, the AI answered' : t.flag === 'voicemail' ? 'They called and left a voicemail' : 'They called, nobody picked up') : t.kind === 'text' ? (t.detail === 'thanks' ? 'They texted thanks or OK' : 'They texted') : 'They emailed';
   if (t.kind === 'note') return `${who} noted: ${t.detail ?? ''}`;
   if (t.kind === 'call') {
     const long = t.seconds ? `, ${t.seconds < 60 ? `${t.seconds} sec` : `${Math.round(t.seconds / 60)} min`}` : '';

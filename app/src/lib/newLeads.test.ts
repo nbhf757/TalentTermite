@@ -62,10 +62,13 @@ describe('where a lead stands', () => {
 describe('numbers', () => {
   it('times only leads that came in on their own, and counts booked ones with no contact found separately', () => {
     const { total } = bySource([
-      lead({ touches: [touch('2026-12-21T15:30:00Z')] }), lead({ touches: [touch('2026-12-21T17:00:00Z')], booked: true }),
-      lead({ added_by: 'Jenna Myers', touches: [touch('2026-12-21T14:50:00Z')] }), lead({ booked: true }), lead(),
+      lead({ touches: [touch('2026-12-21T15:30:00Z')] }), lead({ touches: [touch('2026-12-21T17:00:00Z')], booked: true, booked_at: '2026-12-21T17:05:00Z' }),
+      lead({ added_by: 'Jenna Myers', touches: [touch('2026-12-21T14:50:00Z')] }), lead({ booked: true, booked_at: '2026-12-21T15:15:00Z' }), lead(),
     ]);
-    expect(total).toMatchObject({ leads: 5, reached: 3, medianMin: 75, booked: 2, bookedPct: 40, untouched: 1 });
+    expect(total).toMatchObject({ leads: 5, reached: 4, medianMin: 30, booked: 2, bookedPct: 40, untouched: 1 });
+  });
+  it('gives no speed for a source with only a couple of leads', () => {
+    expect(bySource([lead({ touches: [touch('2026-12-21T15:30:00Z')] })]).total.medianMin).toBeNull();
   });
   it('says which source is behind', () => {
     const ok = { ok_at: '2026-12-22T14:50:00Z', error: null };
@@ -84,6 +87,8 @@ describe('reading each source', () => {
     const inbound = [{ sourceType: 'inbound', deliveryStatus: 'received' }];
     expect(msg({ items: inbound, body: 'Stop.' })).toMatchObject({ direction: 'in', flag: 'stop', auto: false });
     expect(msg({ items: inbound, body: 'please stop by Friday' })).toMatchObject({ flag: null, detail: null });
+    for (const body of ['Ok thank you!', '👍', 'Sounds good, thanks', 'Liked “See you Friday”', 'Thanks 🙏🏽']) expect(msg({ items: inbound, body })?.detail, body).toBe('thanks');
+    for (const body of ['Ok when can you come?', 'Yes', 'thanks but not interested', '?', '', '757', 'Ok 3pm']) expect(msg({ items: inbound, body })?.detail, body).toBeNull();
   });
   it('Podium calls: missed, answered, AI', () => {
     const c = (x: object) => fromCall('1', { uid: 'c', startedAt: '2026-12-13T13:36:49Z', direction: 'inbound', ...x }, users);

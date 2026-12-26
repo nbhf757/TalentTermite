@@ -30,6 +30,12 @@ const sender = (users: PodiumUser[], uid: unknown) => {
 };
 
 const STOP = /^\s*(stop|stopall|unsubscribe|end|quit|cancel|opt ?out|revoke)[\s.!]*$/i;
+/** "Ok thanks", a thumbs up, or an iPhone reaction needs no answer. Only that it was one is kept, never the words. */
+export const isThanks = (body: unknown) => {
+  const s = String(body ?? '').trim();
+  return /^(liked|loved|emphasized|laughed at|👍|❤️?) ?(“|"|an image|to “)/i.test(s) ||
+    (/[a-z\p{Extended_Pictographic}]/iu.test(s) && s.replace(/\b(ok(ay)?|k|thanks?|thank you|thx|ty|so much|very much|again|great|perfect|awesome|sounds good|got it|will do|you too|have a (good|great|nice) (day|night|one|evening|weekend)|you|and)\b/gi, '').replace(/[\s.,!\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]/gu, '') === '');
+};
 
 // deno-lint-ignore no-explicit-any
 type Raw = Record<string, any>;
@@ -42,7 +48,7 @@ export function fromMessage(customer_id: string, m: Raw, users: PodiumUser[], ch
   const s = sender(users, m.senderUid);
   return { id: `pm:${m.uid}`, customer_id, at: new Date(m.createdAt).toISOString(), kind: channel === 'email' ? 'email' : 'text', direction: inbound ? 'in' : 'out',
     who: inbound ? null : m.senderUid ? s.who : 'Automatic', auto: !inbound && (!m.senderUid || s.auto), seconds: null,
-    flag: inbound && STOP.test(m.body ?? '') ? 'stop' : null, detail: null, source: 'podium' };
+    flag: inbound && STOP.test(m.body ?? '') ? 'stop' : null, detail: inbound && isThanks(m.body) ? 'thanks' : null, source: 'podium' };
 }
 
 export function fromCall(customer_id: string, c: Raw, users: PodiumUser[]): TouchRow | null {

@@ -36,15 +36,16 @@ export default function NewLeads({ canSeeNumbers, preview, now: fixedNow }: { ca
   const act = async (id: string, action: LeadAction, value?: string | null) => { await leadAct(id, action, value); await load(); };
   const mine = (p: Placed) => !owner || (owner === '-' ? !p.s.owner : p.s.owner === owner);
   const replied = placed.replied.filter(mine), fresh = placed.new.filter(mine), due = placed.due.filter(mine), later = placed.later.filter(mine), done = placed.done.filter(mine);
+  const today = (p: Placed) => now - Date.parse(p.lead.added_at) < 24 * 3_600_000; // a brand-new lead goes ahead of the old ones
   const late = behind(data.sync, now);
   const people = [...new Set([...data.owners, ...Object.values(placed).flat().map(p => p.s.owner).filter((o): o is string => !!o)])];
   const card = (p: Placed) => <LeadCard key={p.lead.customer_id} p={p} now={now} owners={people} act={act} />;
   return (
     <>
       {err && <p className="warn-text small">{err}</p>}
-      <div className="pest-tiles">
+      <div className="pest-tiles nl-tiles">
         <div className={`pest-tile ${replied.length ? 'nl-hot' : ''}`}><div className="small muted">Waiting on us</div><div className="pest-val">{replied.length}</div></div>
-        <div className="pest-tile"><div className="small muted">Not contacted</div><div className="pest-val">{fresh.length}</div></div>
+        <div className="pest-tile"><div className="small muted">No contact found</div><div className="pest-val">{fresh.length}</div></div>
         <div className="pest-tile"><div className="small muted">Follow up now</div><div className="pest-val">{due.length}</div></div>
       </div>
       <div className="row-between nl-bar">
@@ -65,7 +66,8 @@ export default function NewLeads({ canSeeNumbers, preview, now: fixedNow }: { ca
       {tab === 'work' && <>
         <p className="small muted">Calls and texts in Podium, email from office@ and FieldRoutes notes fill in on their own, about every 10 minutes. Tap a button only when you used your own phone. A lead leaves the list once FieldRoutes has a visit.</p>
         <Group title="They are waiting on us" list={replied} render={card} />
-        <Group title="No one has contacted them" list={fresh} render={card} />
+        <Group title="Came in today" list={fresh.filter(today)} render={card} />
+        <Group title="No contact found" list={fresh.filter(p => !today(p))} render={card} />
         <Group title="Time to follow up" list={due} render={card} />
         {replied.length + fresh.length + due.length === 0 && <p className="muted">All caught up.</p>}
       </>}
@@ -158,22 +160,23 @@ function LeadCard({ p: { lead: l, s }, now, owners, act }: { p: Placed; now: num
 function Numbers({ data }: { data: NewLeadsData }) {
   const n = useMemo(() => bySource(data.leads), [data]);
   const row = (r: (typeof n)['total'], total = false) => (
-    <tr key={r.channel} className={total ? 'total' : ''}>
-      <td>{r.channel}</td><td>{r.leads}</td><td>{r.reached}</td><td>{r.medianMin == null ? '–' : span(r.medianMin)}</td><td>{r.booked}</td><td>{r.bookedPct}%</td>
-      <td className={r.untouched ? 'warn-text' : ''}>{r.untouched}</td>
+    <tr key={r.channel} className={total ? 'total-row' : ''}>
+      <td>{r.channel}</td><td>{r.leads}</td><td>{r.medianMin == null ? 'Too few' : span(r.medianMin)}</td><td>{r.bookedPct}%</td>
+      <td className={r.untouched ? 'warn-text' : ''}>{r.untouched}</td><td>{r.booked}</td><td>{r.reached}</td>
     </tr>
   );
   return (
     <>
-      <p className="small muted">Homeowner leads from the last 45 days, one per person. Agents, property managers and staff are left out. Automatic emails and AI texts do not count as contact.</p>
+      <p className="small muted">Homeowner leads from the last 45 days, one per person. Agents, property managers and staff are left out. Automatic emails and AI texts do not count as contact; a booked visit does.</p>
       <div className="table-wrap">
-        <table className="score">
-          <thead><tr><th>Source</th><th>Leads</th><th>Contacted</th><th title="Half were faster than this, half slower">Typical first contact</th><th>Booked</th><th>Booked %</th><th>No contact found</th></tr></thead>
+        <table className="score nl-table">
+          <thead><tr><th>Source</th><th>Leads</th><th title="Half were faster than this, half slower">First contact</th><th>Booked %</th><th>No contact</th><th>Booked</th><th>Contacted</th></tr></thead>
           <tbody>{n.rows.map(r => row(r))}{row(n.total, true)}</tbody>
         </table>
       </div>
       <ul className="small muted" style={{ paddingLeft: 18 }}>
-        <li>First contact is timed only on leads that came in on their own. When the office types a lead in, they are usually already on the phone.</li>
+        <li>First contact is the middle lead: half were faster, half slower. It is timed only on leads that came in on their own. When the office types a lead in, they are usually already on the phone.</li>
+        <li>"Too few" means fewer than 3 leads came in on their own.</li>
         <li>Nights and weekends count in the wait.</li>
         <li>Calls and texts from a personal cell, and email from someone's own mailbox, are not seen unless they tap a button here or copy office@.</li>
       </ul>

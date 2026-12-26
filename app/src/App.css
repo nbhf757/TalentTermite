@@ -1228,21 +1228,23 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 @media (max-width: 640px) { .prep-row { grid-template-columns: 1fr auto; } .prep-note { grid-column: 1 / -1; grid-row: 2; } .prep-na { grid-column: 2; } }
 
 /* New leads (Nathan 2026-12-26) */
+.nl-tiles { grid-template-columns: repeat(3, 1fr); }
+.nl-table th:first-child, .nl-table td:first-child { white-space: normal; min-width: 110px; }
 .nl-hot { border-color: #b91c1c; background: #fff5f5; }
 .nl-bar { gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .nl-bar select { width: auto; max-width: 100%; }
 .nl-group { margin: 16px 0 8px; font-size: 16px; }
-.nl-card { padding: 12px 14px; border-left: 4px solid var(--line); }
-.nl-replied { border-left-color: #b91c1c; }
-.nl-new { border-left-color: #d97706; }
-.nl-due { border-left-color: var(--green); }
+.card.nl-card { padding: 12px 14px; border-left: 4px solid var(--line); }
+.card.nl-replied { border-left-color: #b91c1c; }
+.card.nl-new { border-left-color: #d97706; }
+.card.nl-due { border-left-color: var(--green); }
 .nl-badge { font-size: 13px; font-weight: 700; border-radius: 999px; padding: 3px 10px; background: #eef0f2; white-space: nowrap; }
 .nl-b-replied { background: #fde8e8; color: #991b1b; }
 .nl-b-new { background: #fdf0d9; color: #8a4b06; }
 .nl-b-due { background: var(--green-soft); color: var(--green-ink); }
 .nl-note { margin-top: 4px; padding: 4px 8px; background: #f3f4f6; border-radius: 6px; }
 .nl-act { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 8px; }
-.nl-act .button { min-height: 44px; display: inline-flex; align-items: center; }
+.nl-act .button { box-sizing: border-box; min-height: 44px; padding: 8px 14px; display: inline-flex; align-items: center; }
 .nl-log button { min-height: 40px; }
 .nl-ask { display: flex; gap: 8px; margin: 8px 0; }
 .nl-ask input { flex: 1; min-width: 0; }
