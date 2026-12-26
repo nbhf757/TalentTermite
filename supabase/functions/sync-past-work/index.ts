@@ -9,7 +9,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 
 const DRIVE = Deno.env.get('PAST_WORK_DRIVE') ?? 'b!JO3GVT63nUWvl-hG-LjdtpSqbGtI8kVBghtN9fv9NbO9QjYfM4FJQp135XMR3CzN';
 const ROOT = Deno.env.get('PAST_WORK_FOLDER') ?? '016BDB6G5WYKAYKQXFVZBYIJSXF46BKVWQ'; // Proposal Photos for Sales App
-const FOLDER_KEYS: Record<number, string> = { 1: 'encap', 2: 'beam_before', 3: 'beam_after', 4: 'piers', 5: 'dehu', 6: 'drainage', 7: 'fungus', 8: 'videos', 9: 'dehu_stats' };
+const FOLDER_KEYS: Record<number, string> = { 1: 'encap', 2: 'beam_before', 3: 'beam_after', 4: 'piers', 5: 'dehu', 6: 'drainage', 7: 'fungus', 8: 'videos', 9: 'dehu_stats',
+  10: 'vapor_taped', 11: 'vapor_heavy', 12: 'vapor_staked' };
 const MAX_COPIES = 20;              // per run; the rest go on the next run
 const MAX_VIDEO = 45 * 1024 * 1024; // bytes
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });

@@ -65,6 +65,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-26-barrier-photos', date: 'Dec 26, 2026', title: 'Finished photos match the vapor barrier', roles: STAFF,
+    text: 'Photos from past jobs now go with the exact vapor barrier you are selling. A 10 mil taped job no longer offers the encapsulation photo with wrapped piers. To add photos, put them in Teams under 03. Operations > Proposal Photos for Sales App, in the folder for that product. The file name becomes the caption, and new photos reach the app in about 15 minutes.' },
   { id: '2026-12-24-three-d', date: 'Dec 24, 2026', title: 'Show the crawl space in 3D', roles: STAFF,
     text: 'The Proposal step can now show the customer their crawl space in 3D, built from your drawing: what you found today, and the plan with the work on this proposal done. Tick Include the 3D view under the drawing. It also goes on the link when you email the proposal to sign. It is offered when a drawing has a crawl space and at least three things marked, and the proposal totals $4,000 or more. On the Drawing step, tap a beam or joist to say replace or add new. On Work, tie each photo to its spot. Also fixed: when a house and an addition are drawn as one outline, the square feet now count both, and the exterior perimeter leaves out the wall they share.' },
   { id: '2026-12-24-prep', date: 'Dec 24, 2026', title: 'Prep steps on the Board', roles: OFFICE,

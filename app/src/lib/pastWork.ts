@@ -8,11 +8,16 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './supabase';
 
-export type FolderKey = 'encap' | 'beam_before' | 'beam_after' | 'piers' | 'dehu' | 'drainage' | 'fungus' | 'videos' | 'dehu_stats';
+export type FolderKey = 'encap' | 'vapor_taped' | 'vapor_heavy' | 'vapor_staked' | 'beam_before' | 'beam_after' | 'piers' | 'dehu' | 'drainage' | 'fungus' | 'videos' | 'dehu_stats';
 export type Folder = { key: FolderKey; n: number; label: string; match: RegExp | null; group: string };
 
 export const FOLDERS: Folder[] = [
-  { key: 'encap', n: 1, label: 'Encapsulation', match: /encapsulation|vapor barrier/i, group: 'encap' },
+  { key: 'encap', n: 1, label: 'Encapsulation', match: /encapsulation/i, group: 'encap' },
+  // Each vapor barrier has its own folder, so a 10 mil job never shows a finished encapsulation with wrapped piers
+  // (Tyler 2026-12-26). An empty folder offers no photos; it never falls back to another product's.
+  { key: 'vapor_taped', n: 10, label: 'Vapor barrier: 10 mil, taped seams', match: /vapor barrier \(10 mil\).*taped/i, group: 'vapor_taped' },
+  { key: 'vapor_heavy', n: 11, label: 'Vapor barrier: 45 mil, taped seams', match: /vapor barrier \(45 mil\)/i, group: 'vapor_heavy' },
+  { key: 'vapor_staked', n: 12, label: 'Vapor barrier: 10 mil, staked', match: /vapor barrier \(10 mil\)(?!.*taped)/i, group: 'vapor_staked' },
   { key: 'beam_before', n: 2, label: 'Beams: before', match: /\bbeam\b|sill plate|rim joist|floor joist/i, group: 'beam' },
   { key: 'beam_after', n: 3, label: 'Beams: after', match: /\bbeam\b|sill plate|rim joist|floor joist/i, group: 'beam' },
   { key: 'piers', n: 4, label: 'Strong posts and piers', match: /pier|strong post/i, group: 'piers' },
@@ -26,7 +31,8 @@ export const folderByKey = (k: string) => FOLDERS.find(f => f.key === k);
 
 /** Groups shown on the proposal page, in order: beam before and after go together as one group. */
 export const GROUP_LABEL: Record<string, string> = {
-  encap: 'Encapsulation', beam: 'Beam replacement: before and after', piers: 'Strong posts and piers', dehu: 'Dehumidifier installs',
+  encap: 'Encapsulation', vapor_taped: 'Vapor barrier, 10 mil with taped seams', vapor_heavy: 'Vapor barrier, 45 mil with taped seams',
+  vapor_staked: 'Vapor barrier, 10 mil staked', beam: 'Beam replacement: before and after', piers: 'Strong posts and piers', dehu: 'Dehumidifier installs',
   drainage: 'Drainage and sump pumps', fungus: 'Fungus on wood: before and after cleaning', dehu_stats: 'Why a dehumidifier',
 };
 
