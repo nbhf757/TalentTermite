@@ -35,6 +35,7 @@ import { checkFor, homeKey, isTester, readPhotos, type CheckState } from './lib/
 import { ensureUploaded } from './lib/repPhotos';
 import ScheduleScreen from './screens/ScheduleScreen';
 import BoardScreen from './screens/BoardScreen';
+import NewLeads from './screens/NewLeads';
 import SalesScreen from './screens/SalesScreen';
 import LeadsBySource from './screens/LeadsBySource';
 import PestHome from './screens/PestHome';
@@ -482,6 +483,7 @@ export default function App() {
       : v === 'sales' ? <main><SalesScreen onClose={back}
           openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onDuplicateDraft={duplicateDraft} /><OutsideProposals /></>}
           techLeads={<PestLeads />}
+          newLeads={<NewLeads canSeeNumbers={['admin', 'manager'].includes(role)} />}
           leads={['admin', 'manager'].includes(role) ? <LeadsBySource canEditSpend={role === 'admin'} /> : undefined} /></main>
       : v === 'pest' ? <main><PestOffice onClose={back} /></main>
       : v === 'service' && allTabs.some(t => t.view === 'service') ? <main><ServiceScreen /></main>

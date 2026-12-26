@@ -1,0 +1,158 @@
+// New Leads list: finds every call, text, email and note on recent leads (Nathan 2026-12-26). READ-ONLY everywhere outside our own
+// database: Podium calls + texts, the office@ mailbox (who and when only, never the words), FieldRoutes notes. Sends nothing.
+// Called by pg_cron with x-sync-key = app_secrets.gps_sync; deployed with verify_jwt = false. Each source reads on from its last good
+// read, with 3 hours of overlap for a lead entered after the call. Body: { days?: 1-60 } reads further back (the nightly catch-up),
+// { only?: source } reads one source, { max_pages? } for a long first load.
+// A source that fails is reported and logged; the others still run, and the app shows which one is behind.
+import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
+import { digits, emailKey, fromCall, fromMail, fromMessage, fromNote, type TouchRow } from './logic.ts';
+
+const env = (k: string) => Deno.env.get(k) ?? '';
+const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
+const secret = async (k: string) => (await db.from('app_secrets').select('value').eq('key', k).maybeSingle()).data?.value as string | undefined;
+type Raw = Record<string, any>;
+type Ctx = { podium: () => Promise<Api>; max: number };
+type Lead = { customer_id: string; phone: string | null; email: string | null };
+
+function index(leads: Lead[], of: (l: Lead) => string | null) {
+  const m = new Map<string, string[]>();
+  for (const l of leads) { const k = of(l); if (k) m.set(k, [...(m.get(k) ?? []), l.customer_id]); }
+  return m;
+}
+
+type Api = (path: string) => Promise<Raw>;
+async function podiumApi(): Promise<Api> {
+  const refresh = await secret('podium_refresh');
+  const tr = await fetch('https://api.podium.com/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_id: env('PODIUM_CLIENT_ID'), client_secret: env('PODIUM_CLIENT_SECRET'), grant_type: 'refresh_token', refresh_token: refresh }) });
+  const t = await tr.json().catch(() => null);
+  if (!tr.ok || !t?.access_token) throw new Error(`Podium sign-in ${tr.status}`);
+  if (t.refresh_token && t.refresh_token !== refresh) await db.from('app_secrets').upsert({ key: 'podium_refresh', value: t.refresh_token }); // refresh tokens rotate
+  return async path => {
+    const r = await fetch(`https://api.podium.com/v4${path}`, { headers: { Authorization: `Bearer ${t.access_token}` } });
+    if (!r.ok) throw new Error(`Podium ${path.split('?')[0].replace(/[0-9a-f-]{36}/g, ':id')} ${r.status}`);
+    return await r.json();
+  };
+}
+async function pages(api: Api, path: string, since: string, max: number, keep: (x: Raw) => boolean) {
+  const out: Raw[] = [];
+  let cursor: string | null = null, n = 0;
+  do {
+    const j: Raw = await api(cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : `${path}?since=${encodeURIComponent(since)}&limit=100&order=asc`);
+    out.push(...(j.data ?? []).filter(keep));
+    cursor = j.metadata?.nextCursor ?? j.nextCursor ?? null;
+    if (++n >= max && cursor) throw new Error(`Podium ${path} has more than ${max} pages`);
+  } while (cursor);
+  return out;
+}
+const podiumUsers = async (api: Api) => ((await api('/users?limit=100')).data ?? []).map((u: Raw) => ({ uid: u.uid, name: [u.firstName, u.lastName].filter(Boolean).join(' ') || u.name || '' }));
+function matcher(leads: Lead[]) {
+  const byPhone = index(leads, l => digits(l.phone)), byEmail = index(leads, l => emailKey(l.email));
+  return (v: unknown) => byPhone.get(digits(v) ?? '') ?? byEmail.get(emailKey(v) ?? '') ?? [];
+}
+
+async function podiumCalls(leads: Lead[], since: string, x: Ctx): Promise<TouchRow[]> {
+  const api = await x.podium(), users = await podiumUsers(api), idsFor = matcher(leads), rows: (TouchRow | null)[] = [];
+  const calls = await pages(api, '/calls', since, x.max, c => idsFor(c.customerPhoneNumber).length > 0);
+  for (let i = 0; i < calls.length; i += 5) await Promise.all(calls.slice(i, i + 5).map(async c => {
+    const g = await api(`/calls/${c.uid}`), d = { ...c, ...(g.data ?? g) }; // the list leaves out the start time
+    for (const id of idsFor(c.customerPhoneNumber)) rows.push(fromCall(id, d, users));
+  }));
+  return rows.filter((r): r is TouchRow => !!r);
+}
+
+async function podiumTexts(leads: Lead[], since: string, x: Ctx): Promise<TouchRow[]> {
+  const api = await x.podium(), users = await podiumUsers(api), idsFor = matcher(leads), rows: (TouchRow | null)[] = [];
+  const convs = await pages(api, '/conversations', since, x.max, c => idsFor(c.channel?.identifier).length > 0);
+  for (let i = 0; i < convs.length; i += 5) await Promise.all(convs.slice(i, i + 5).map(async c => {
+    for (const m of await messages(c.uid)) for (const id of idsFor(c.channel.identifier)) rows.push(fromMessage(id, m, users, c.channel.type));
+  }));
+  async function messages(uid: string) {
+    const out: Raw[] = []; let cursor: string | null = null, n = 0;
+    do {
+      const j = await api(`/conversations/${uid}/messages?${cursor ? `cursor=${encodeURIComponent(cursor)}` : `since=${encodeURIComponent(since)}&order=asc`}`);
+      out.push(...(j.data ?? [])); cursor = j.metadata?.nextCursor ?? null;
+    } while (cursor && ++n < 20);
+    return out;
+  }
+  return rows.filter((r): r is TouchRow => !!r);
+}
+
+async function officeMail(leads: Lead[], since: string): Promise<TouchRow[]> {
+  const byEmail = index(leads, l => emailKey(l.email));
+  const r0 = await fetch(`https://login.microsoftonline.com/${env('MS_TENANT_ID')}/oauth2/v2.0/token`, { method: 'POST',
+    body: new URLSearchParams({ client_id: env('MS_CLIENT_ID'), client_secret: env('MS_CLIENT_SECRET'), scope: 'https://graph.microsoft.com/.default', grant_type: 'client_credentials' }) });
+  if (!r0.ok) throw new Error(`Outlook sign-in ${r0.status}`);
+  const auth = { Authorization: `Bearer ${(await r0.json()).access_token}` };
+  const rows: TouchRow[] = [];
+  // All folders at once (the office files mail into subfolders); drafts are skipped.
+  const box = encodeURIComponent(env('MAIL_FROM')), office = env('MAIL_FROM').toLowerCase(), domain = office.slice(office.indexOf('@'));
+  let url: string | null = `https://graph.microsoft.com/v1.0/users/${box}/messages?$filter=${encodeURIComponent(`receivedDateTime ge ${since}`)}&$select=id,internetMessageId,from,toRecipients,ccRecipients,receivedDateTime,isDraft&$top=500`;
+  let n = 0;
+  while (url) {
+    const r: Response = await fetch(url, { headers: auth });
+    if (!r.ok) throw new Error(`Outlook ${r.status}`);
+    const j = await r.json();
+    for (const m of j.value as Raw[]) {
+      if (m.isDraft) continue;
+      const from = emailKey(m.from?.emailAddress?.address), staff = !!from?.endsWith(domain), inbound = !staff; // a rep who copies office@ counts too
+      const who = inbound ? [from] : [...(m.toRecipients ?? []), ...(m.ccRecipients ?? [])].map((x: Raw) => emailKey(x.emailAddress?.address));
+      for (const id of new Set(who.flatMap(w => byEmail.get(w ?? '') ?? []))) rows.push(fromMail(id, { id: m.internetMessageId ?? m.id, at: m.receivedDateTime, inbound, who: from === office ? 'Office' : m.from?.emailAddress?.name ?? 'Office' }));
+    }
+    url = j['@odata.nextLink'] ?? null;
+    if (++n >= 60 && url) throw new Error('Outlook has more mail than expected');
+  }
+  return rows;
+}
+
+async function notes(leads: Lead[], since: string): Promise<TouchRow[]> {
+  const call = async (path: string, q: Record<string, string>) => {
+    const r = await fetch(`https://${env('FR_SUBDOMAIN')}.fieldroutes.com/api/${path}`, { method: 'POST',
+      body: new URLSearchParams({ ...q, authenticationKey: env('FR_AUTH_KEY'), authenticationToken: env('FR_AUTH_TOKEN') }) });
+    const d = await r.json().catch(() => null);
+    if (d) delete d.params; // FieldRoutes echoes the key
+    if (!r.ok || !d || d.success === false) throw new Error(`FieldRoutes ${path} ${r.status}`);
+    return d;
+  };
+  const from = new Date(Date.parse(since) - 864e5).toISOString().slice(0, 10), out: TouchRow[] = [];
+  for (let i = 0; i < leads.length; i += 100) {
+    const d = await call('note/search', { customerIDs: JSON.stringify(leads.slice(i, i + 100).map(l => Number(l.customer_id))), includeData: '1',
+      dateAdded: JSON.stringify({ operator: '>=', value: from }) });
+    const all: Raw[] = d.notes ?? [], rest: unknown[] = d.noteIDsNoDataExported ?? [];
+    for (let k = 0; k < rest.length; k += 1000) all.push(...((await call('note/get', { noteIDs: JSON.stringify(rest.slice(k, k + 1000)) })).notes ?? []));
+    out.push(...all.map(fromNote).filter((x): x is TouchRow => !!x && x.at >= since));
+  }
+  return out;
+}
+
+Deno.serve(async req => {
+  const key = await secret('gps_sync');
+  if (!key || req.headers.get('x-sync-key') !== key) return new Response('forbidden', { status: 403 });
+  const b = await req.json().catch(() => ({}));
+  const days = b.days ? Math.min(60, Math.max(1, Number(b.days) || 3)) : null;
+  const { data: marks } = await db.from('lead_touch_sync').select('source, ok_at');
+  const sinceFor = (name: string) => {
+    if (days) return new Date(Date.now() - days * 864e5).toISOString();
+    const ok = marks?.find(m => m.source === name)?.ok_at;
+    return new Date(ok ? Math.max(Date.parse(ok) - 3 * 36e5, Date.now() - 14 * 864e5) : Date.now() - 3 * 864e5).toISOString();
+  };
+  let token: Promise<Api> | null = null;
+  const ctx: Ctx = { podium: () => (token ??= podiumApi()), max: Math.min(1500, Number(b.max_pages) || 150) };
+  const { data: leads, error } = await db.rpc('new_lead_contacts');
+  if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
+  const out: Record<string, unknown> = { leads: leads.length, days };
+  let ok = true;
+  await Promise.all(([['podium_calls', podiumCalls], ['podium_texts', podiumTexts], ['office_email', officeMail], ['fieldroutes', notes]] as const)
+    .filter(([name]) => !b.only || b.only === name).map(async ([name, read]) => {
+    const began = new Date().toISOString();
+    let err: string | null = null, n = 0;
+    try {
+      const rows = [...new Map((await read(leads as Lead[], sinceFor(name), ctx)).map(r => [`${r.id}|${r.customer_id}`, r])).values()];
+      for (let i = 0; i < rows.length; i += 500) { const { error: e } = await db.from('lead_touches').upsert(rows.slice(i, i + 500)); if (e) throw new Error(e.message); }
+      n = rows.length;
+    } catch (e) { err = (e as Error).message.slice(0, 200); ok = false; }
+    await db.from('lead_touch_sync').upsert({ source: name, tried_at: new Date().toISOString(), error: err, ...(err ? {} : { ok_at: began }) });
+    out[name] = err ?? n;
+  }));
+  return Response.json({ ok, ...out });
+});

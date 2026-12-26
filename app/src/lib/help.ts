@@ -65,6 +65,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-26-new-leads', date: 'Dec 26, 2026', title: 'New leads list', roles: OFFICE,
+    text: 'Sales > New leads shows homeowner leads with no visit booked: people waiting on an answer first, then the ones nobody has contacted, longest wait on top. Podium calls and texts, email from office@ and FieldRoutes notes fill in on their own, so there is nothing extra to log. If you used your own phone, tap No answer, Talked or Texted and the next call date sets itself. A lead leaves the list when FieldRoutes has a visit. Managers and admins also get how fast each source is contacted and how many book.' },
   { id: '2026-12-24-three-d', date: 'Dec 24, 2026', title: 'Show the crawl space in 3D', roles: STAFF,
     text: 'The Proposal step can now show the customer their crawl space in 3D, built from your drawing: what you found today, and the plan with the work on this proposal done. Tick Include the 3D view under the drawing. It also goes on the link when you email the proposal to sign. It is offered when a drawing has a crawl space and at least three things marked, and the proposal totals $4,000 or more. On the Drawing step, tap a beam or joist to say replace or add new. On Work, tie each photo to its spot. Also fixed: when a house and an addition are drawn as one outline, the square feet now count both, and the exterior perimeter leaves out the wall they share.' },
   { id: '2026-12-24-prep', date: 'Dec 24, 2026', title: 'Prep steps on the Board', roles: OFFICE,
