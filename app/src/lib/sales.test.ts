@@ -58,6 +58,11 @@ describe('sales scorecard', () => {
     const [r] = scoreReps([rep('a')], [], [], [], {}, '2026-12-13', [q('1', 'a', 1000, true), q('2', 'a', 500, false), q('3', 'b', 9, true)], [q('1', 'a', 1000, true), q('4', 'a', 250, true)]);
     expect(r).toMatchObject({ quotedCount: 2, quotedValue: 1500, openValue: 1250 });
   });
+  it('counts several options for one home as one quote, and still adds up every option', () => {
+    const q = (id: string, home?: string) => ({ quote_id: id, source: 'app', employee_id: 'a', day: '2026-12-10', amount: 100, is_open: true, home });
+    const [r] = scoreReps([rep('a')], [], [], [], {}, '2026-12-13', [q('1', 'h1'), q('2', 'h1'), q('3', 'h2'), q('4')]);
+    expect(r).toMatchObject({ quotedCount: 3, quotedValue: 400 });
+  });
   it('team row recomputes close rate from visits', () => {
     const ins = [insp('1', 'a', '2026-08-01', { on: '2026-08-02', v: 1 }), insp('2', 'b', '2026-08-01'), insp('3', 'b', '2026-08-01')];
     const rows = scoreReps([rep('a'), rep('b')], ins, [], [], {}, '2026-12-13');

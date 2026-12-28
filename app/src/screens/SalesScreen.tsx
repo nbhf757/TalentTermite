@@ -119,7 +119,7 @@ function Scorecard() {
         <table className="score">
           <thead>
             <tr>
-              <th>Rep</th><th title="Appointments run on the rep's route: inspections, annual inspections, sit-downs and WDIs">Appts</th><th title="Proposals sent in the period (app, SmarterLaunch, ArcSite)">Quoted</th><th>Quoted $</th><th title="Proposals still open today, any date">Open $</th><th title="Completed inspection visits on the rep's route (repeat visit within 90 days counts once)">Inspections</th>
+              <th>Rep</th><th title="Appointments run on the rep's route: inspections, annual inspections, sit-downs and WDIs">Appts</th><th title="Homes sent a proposal in the period (app, SmarterLaunch, ArcSite). Several options for one home count once.">Quoted</th><th title="Adds up every option sent, so a home with three options counts all three">Quoted $</th><th title="Proposals still open today, any date">Open $</th><th title="Completed inspection visits on the rep's route (repeat visit within 90 days counts once)">Inspections</th>
               <th title="Proposal sit-down visits">Sit-downs</th><th title="Completed WDI (TMR) inspections on the rep's route">WDIs</th>
               <th title="Completed annual inspections, Sentricon annuals included. They count in Appts, not in Won or Close rate.">Annuals</th>
               <th title="Inspected customers who signed anything within 90 days">Won</th>
@@ -142,7 +142,7 @@ function Scorecard() {
         </table>
       </div>
       {open && rows.some(r => r.rep.employee_id === open) && <RepDetail r={rows.find(r => r.rep.employee_id === open)!} data={data} today={today} onClose={() => setOpen(null)} />}
-      <p className="small muted">Appts adds up inspections, sit-downs, WDIs and annual inspections. Close rate uses the Inspections column only. Won and close rate follow the customer, whoever entered the sale; Sold follows FieldRoutes' Sold by. Most sales sign within a week of the inspection, so the current month's close rate still rises. Nothing here changes FieldRoutes.</p>
+      <p className="small muted">Quoted counts each home once; Quoted $ adds up every option sent. Appts adds up inspections, sit-downs, WDIs and annual inspections. Close rate uses the Inspections column only. Won and close rate follow the customer, whoever entered the sale; Sold follows FieldRoutes' Sold by. Most sales sign within a week of the inspection, so the current month's close rate still rises. Nothing here changes FieldRoutes.</p>
       <p className="small muted"><strong>Not full data:</strong> WDIs count by whose route the visit sat on in FieldRoutes; January to July most WDIs sat on William Silva's and Andrew Ames' routes, so the WDI team's counts are low for those months. Calls, texts and talk time aren't connected.</p>
     </>
   );

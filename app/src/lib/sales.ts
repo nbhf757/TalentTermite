@@ -7,7 +7,7 @@
 //  - annuals = completed Annual Inspection / Annual Inspection- Sentricon visits on the rep's route, once per home per day. They count
 //    as sales appointments (Nathan 2026-12-28) but, like WDIs and sit-downs, not in inspections, won or close rate;
 //  - sold $ = subscriptions where FieldRoutes "Sold by" is the rep, by the date they were added (contract value).
-//  - quoted = proposals sent in the period: app proposals plus SmarterLaunch/ArcSite ones (sales_quotes), loaded back to
+//  - quoted = homes sent a proposal in the period (several options for one home count once, Nathan 2026-12-28); quoted $ adds up every option: app proposals plus SmarterLaunch/ArcSite ones (sales_quotes), loaded back to
 //    Nov 2025 and refreshed nightly; outside proposals are matched to a rep by name.
 // Calls, texts and emails are not reachable, so they are listed as not connected.
 import { supabase } from './supabase';
@@ -18,7 +18,8 @@ export type Inspection = { appointment_id: string; day: string; employee_id: str
 export type Sold = { subscription_id: string; employee_id: string; sold_on: string; service_type: string | null; value: number;
   initial_status: string | null; last_completed: string | null; customer_name: string | null; city: string | null; customer_id?: string; frequency?: number };
 /** A proposal a rep sent: in the app, or in SmarterLaunch/ArcSite (copied daily from the office PC). */
-export type Quote = { quote_id: string; source: string; employee_id: string; day: string; amount: number | null; is_open: boolean };
+export type Quote = { quote_id: string; source: string; employee_id: string; day: string; amount: number | null; is_open: boolean;
+  /** Same value for every option sent to one home. */ home?: string };
 /** A completed visit other than an inspection: sit-down, WDI or annual inspection. */
 export type SitDown = { employee_id: string; day: string; type_id?: string; customer_id?: string };
 /** WDI (TMR) inspection types: every TMR type except 14 TMR Services, which is a follow-up treatment. */
@@ -86,7 +87,7 @@ export function scoreReps(reps: Rep[], ins: Inspection[], sold: Sold[], sits: Si
     const annuals = new Set(sits.filter(x => x.employee_id === rep.employee_id && ANNUAL_TYPES.includes(x.type_id ?? '')).map(x => `${x.customer_id}|${x.day}`)).size;
     return {
       // Appointments run (John Tessier 2026-12-21): inspections + sit-downs + WDIs on the rep's route, plus annual inspections (Nathan 2026-12-28).
-      rep, appts: mine.length + sitDowns + wdis + annuals, quotedCount: q.length, quotedValue: q.reduce((t, x) => t + Number(x.amount || 0), 0), openValue: oq.reduce((t, x) => t + Number(x.amount || 0), 0),
+      rep, appts: mine.length + sitDowns + wdis + annuals, quotedCount: new Set(q.map(x => x.home ?? x.quote_id)).size, quotedValue: q.reduce((t, x) => t + Number(x.amount || 0), 0), openValue: oq.reduce((t, x) => t + Number(x.amount || 0), 0),
       inspections: mine.length, foundation: mine.filter(i => i.type_id === '75').length,
       sitDowns, wdis, annuals,
       won: won.length, open, closeRate: mine.length ? Math.round((100 * won.length) / mine.length) : null,
