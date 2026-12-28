@@ -22,6 +22,19 @@ describe('past work photos', () => {
       .toEqual(['encap/3.jpg', 'encap/1.jpg']); // shown order, gone photos dropped
   });
 
+  it('shows each vapor barrier only its own finished photos, never an encapsulation', () => {
+    const encap = [ph('encap', 1)];
+    const taped = 'Vapor Barrier (10 mil), taped seams', heavy = 'Vapor Barrier (45 mil), taped seams', staked = 'Vapor Barrier (10 mil), staked';
+    for (const n of [taped, heavy, staked, 'Vapor Barrier Install Only', 'Vapor Barrier Removal Only']) expect(itemOptions(encap, n)).toBeNull();
+    expect(pickedForItem(encap, taped, ['encap/1.jpg'])).toEqual([]); // picked before this change: drops off
+    const all = [...encap, ph('vapor_taped', 2), ph('vapor_heavy', 3), ph('vapor_staked', 4)];
+    const paths = (n: string) => itemOptions(all, n)?.photos.map(p => p.path);
+    expect(paths(taped)).toEqual(['vapor_taped/2.jpg']);
+    expect(paths(heavy)).toEqual(['vapor_heavy/3.jpg']);
+    expect(paths(staked)).toEqual(['vapor_staked/4.jpg']);
+    expect(paths('Full Encapsulation (no foam board insulation)')).toEqual(['encap/1.jpg']);
+  });
+
   it('captions from file names and shows a before/after set from one job', () => {
     expect(captionOf('Job 1 before - fungus on joist.jpg')).toBe('Before - fungus on joist');
     expect(captionOf('New pressure-treated beam.JPG')).toBe('New pressure-treated beam');
