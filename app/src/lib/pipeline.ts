@@ -184,3 +184,10 @@ export async function loadWeek(monday: string) {
   for (const r of [appts, weather]) if (r.error) throw new Error(r.error.message);
   return { appts: (appts.data ?? []).map(a => ({ ...a, est_value: n(a.est_value) })) as Appt[], weather: weather.data ?? [] };
 }
+
+/** Reps' week (John Tessier 2026-12-28): crew visits with names only, from crew_calendar_names (no $; est_value is 1/0, not money). */
+export async function loadWeekNames(monday: string) {
+  const r = await db().rpc('crew_calendar_names', { d_from: monday, d_to: addDays(monday, 4) });
+  if (r.error) throw new Error(r.error.message);
+  return { appts: ((r.data ?? []) as Appt[]).map(a => ({ ...a, est_value: n(a.est_value) })), weather: [] };
+}

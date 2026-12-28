@@ -10,7 +10,8 @@ const ALL: (Tab & { roles: string[] })[] = [
   { view: 'proposal', label: 'Proposal', icon: '📝', roles: ['admin', 'manager', 'office', 'rep'] },
   // Office, managers and admins find open proposals under Sales (Nathan 2026-12-14); reps keep their own Open tab.
   { view: 'open', label: 'Open', icon: '📂', roles: ['rep'] },
-  { view: 'board', label: 'Board', icon: '📊', roles: ['admin', 'manager', 'office'] },
+  // Reps get the crew calendar with names only, no $ (John Tessier feedback 2026-12-28).
+  { view: 'board', label: 'Board', icon: '📊', roles: ['admin', 'manager', 'office', 'rep'] },
   { view: 'crew', label: 'Crews', icon: '🎯', roles: ['admin', 'manager', 'office', 'crew'] },
   { view: 'sales', label: 'Sales', icon: '🏆', roles: ['admin', 'manager', 'office'] },
   // Pest techs (Nathan 2026-12-15): full scoreboard, tech leads, any tech's day. Pest techs themselves get one page (App.tsx).

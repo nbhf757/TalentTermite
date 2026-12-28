@@ -16,6 +16,16 @@ export default function BoardScreen({ role, onClose }: { role: string; onClose: 
   type Tab = 'calendar' | 'pipeline' | 'materials' | 'days' | 'callbacks';
   const [tab, setTabRaw] = useState<Tab>(() => (sessionStorage.getItem('talent_board_tab') as Tab | null) ?? 'calendar');
   const setTab = (t: Tab) => { setTabRaw(t); sessionStorage.setItem('talent_board_tab', t); };
+  // Sales reps (John Tessier 2026-12-28): the crew calendar only, names and no dollars.
+  if (role === 'rep') return (
+    <div className="screen">
+      <div className="row-between">
+        <h2>Crew schedule</h2>
+        <button onClick={onClose}>Back</button>
+      </div>
+      <CalendarView namesOnly />
+    </div>
+  );
   return (
     <div className="screen">
       <div className="row-between">

@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { barTabs, splitForPhone, startView, tabsFor } from './nav';
 
 describe('nav', () => {
-  it('gives reps Schedule, Proposal and Open only', () => {
-    expect(tabsFor('rep').map(t => t.view)).toEqual(['schedule', 'proposal', 'open']);
-    expect(tabsFor('rep', { agentRep: true }).map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'agents']);
+  it('gives reps Schedule, Proposal, Open and the crew Board', () => {
+    expect(tabsFor('rep').map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'board']);
+    expect(tabsFor('rep', { agentRep: true }).map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'board', 'agents']);
     expect(tabsFor('office', { agentRep: true }).some(t => t.view === 'agents')).toBe(false);
   });
   it('gives admins every tab, Prices last', () => {
@@ -64,7 +64,7 @@ describe('nav', () => {
     expect(startView('rep', 'prices')).toBe('schedule');
   });
   it('gives crew leads My crew (first for a rep who also leads a crew) and crew logins My crew + Close out', () => {
-    expect(tabsFor('rep', { crewLead: true }).map(t => `${t.view}:${t.label}`)).toEqual(['crew:My crew', 'schedule:Schedule', 'proposal:Proposal', 'open:Open']);
+    expect(tabsFor('rep', { crewLead: true }).map(t => `${t.view}:${t.label}`)).toEqual(['crew:My crew', 'schedule:Schedule', 'proposal:Proposal', 'open:Open', 'board:Board']);
     expect(tabsFor('crew').map(t => `${t.view}:${t.label}`)).toEqual(['crew:My crew']);
     expect(tabsFor('admin').find(t => t.view === 'crew')?.label).toBe('Crews');
     expect(startView('crew', null)).toBe('crew');
