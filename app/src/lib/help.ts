@@ -65,6 +65,8 @@ export const HELP: HelpSection[] = [
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-28-annual-appts', date: 'Dec 28, 2026', title: 'Annual inspections count as appointments', roles: OFFICE,
+    text: 'On the Sales scorecard, Appts and Booked ahead now include annual inspections, Sentricon annuals too, because reps sell at them. A new Annuals column shows how many. Close rate has not changed: it is still based on service, foundation and second opinion inspections.' },
   { id: '2026-12-26-new-leads', date: 'Dec 26, 2026', title: 'New leads list', roles: OFFICE,
     text: 'Sales > New leads shows homeowner leads with no visit booked: people waiting on an answer first, then the ones nobody has contacted, longest wait on top. Podium calls and texts, email from office@ and FieldRoutes notes fill in on their own, so there is nothing extra to log. If you used your own phone, tap No answer, Talked or Texted and the next call date sets itself. A lead leaves the list when FieldRoutes has a visit. Managers and admins also get how fast each source is contacted and how many book.' },
   { id: '2026-12-26-barrier-photos', date: 'Dec 26, 2026', title: 'Finished photos match the vapor barrier', roles: STAFF,

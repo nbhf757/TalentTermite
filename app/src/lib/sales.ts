@@ -4,6 +4,8 @@
 //    (a repeat visit to the same customer within 90 days counts once);
 //  - won = that customer signed anything with a value within 90 days of the visit (FieldRoutes subscription added); close rate = won / inspections;
 //  - WDIs = completed WDI (TMR) inspections on the rep's route;
+//  - annuals = completed Annual Inspection / Annual Inspection- Sentricon visits on the rep's route, once per home per day. They count
+//    as sales appointments (Nathan 2026-12-28) but, like WDIs and sit-downs, not in inspections, won or close rate;
 //  - sold $ = subscriptions where FieldRoutes "Sold by" is the rep, by the date they were added (contract value).
 //  - quoted = proposals sent in the period: app proposals plus SmarterLaunch/ArcSite ones (sales_quotes), loaded back to
 //    Nov 2025 and refreshed nightly; outside proposals are matched to a rep by name.
@@ -17,11 +19,15 @@ export type Sold = { subscription_id: string; employee_id: string; sold_on: stri
   initial_status: string | null; last_completed: string | null; customer_name: string | null; city: string | null; customer_id?: string; frequency?: number };
 /** A proposal a rep sent: in the app, or in SmarterLaunch/ArcSite (copied daily from the office PC). */
 export type Quote = { quote_id: string; source: string; employee_id: string; day: string; amount: number | null; is_open: boolean };
-export type SitDown = { employee_id: string; day: string; type_id?: string };
+/** A completed visit other than an inspection: sit-down, WDI or annual inspection. */
+export type SitDown = { employee_id: string; day: string; type_id?: string; customer_id?: string };
 /** WDI (TMR) inspection types: every TMR type except 14 TMR Services, which is a follow-up treatment. */
-export const WDI_TYPES = ['4', '5', '21', '34', '35', '49', '62', '1496', '1498'];
+export const WDI_TYPES = ['4', '5', '21', '34', '35', '49', '62', '1496', '1498', '1499'];
+/** Annual Inspection and Annual Inspection- Sentricon. */
+export const ANNUAL_TYPES = ['1012', '1497'];
+const VISIT_TYPES = ['1481', ...ANNUAL_TYPES, ...WDI_TYPES];
 export type RepScore = {
-  rep: Rep; appts: number; quotedCount: number; quotedValue: number; openValue: number; inspections: number; foundation: number; sitDowns: number; wdis: number; won: number; open: number; closeRate: number | null;
+  rep: Rep; appts: number; quotedCount: number; quotedValue: number; openValue: number; inspections: number; foundation: number; sitDowns: number; wdis: number; annuals: number; won: number; open: number; closeRate: number | null;
   medianDays: number | null; soldCount: number; soldValue: number; avgSale: number | null; cancelledCount: number; cancelledValue: number; upcoming: number;
 };
 
@@ -77,11 +83,12 @@ export function scoreReps(reps: Rep[], ins: Inspection[], sold: Sold[], sits: Si
     const soldCount = deals(s);
     const sitDowns = sits.filter(x => x.employee_id === rep.employee_id && (x.type_id ?? '1481') === '1481').length;
     const wdis = sits.filter(x => x.employee_id === rep.employee_id && WDI_TYPES.includes(x.type_id ?? '')).length;
+    const annuals = new Set(sits.filter(x => x.employee_id === rep.employee_id && ANNUAL_TYPES.includes(x.type_id ?? '')).map(x => `${x.customer_id}|${x.day}`)).size;
     return {
-      // Appointments run (John Tessier 2026-12-21): inspections + sit-downs + WDIs on the rep's route.
-      rep, appts: mine.length + sitDowns + wdis, quotedCount: q.length, quotedValue: q.reduce((t, x) => t + Number(x.amount || 0), 0), openValue: oq.reduce((t, x) => t + Number(x.amount || 0), 0),
+      // Appointments run (John Tessier 2026-12-21): inspections + sit-downs + WDIs on the rep's route, plus annual inspections (Nathan 2026-12-28).
+      rep, appts: mine.length + sitDowns + wdis + annuals, quotedCount: q.length, quotedValue: q.reduce((t, x) => t + Number(x.amount || 0), 0), openValue: oq.reduce((t, x) => t + Number(x.amount || 0), 0),
       inspections: mine.length, foundation: mine.filter(i => i.type_id === '75').length,
-      sitDowns, wdis,
+      sitDowns, wdis, annuals,
       won: won.length, open, closeRate: mine.length ? Math.round((100 * won.length) / mine.length) : null,
       medianDays: median(won.map(i => Number(i.days_to_win ?? 0))),
       soldCount, soldValue, avgSale: soldCount ? Math.round(soldValue / soldCount) : null,
@@ -100,7 +107,7 @@ export function teamRow(rows: RepScore[], ins: Inspection[], today: string): Omi
   const soldCount = sum('soldCount'); const soldValue = sum('soldValue');
   return {
     appts: sum('appts'), quotedCount: sum('quotedCount'), quotedValue: sum('quotedValue'), openValue: sum('openValue'),
-    inspections: sum('inspections'), foundation: sum('foundation'), sitDowns: sum('sitDowns'), wdis: sum('wdis'), won: won.length, open,
+    inspections: sum('inspections'), foundation: sum('foundation'), sitDowns: sum('sitDowns'), wdis: sum('wdis'), annuals: sum('annuals'), won: won.length, open,
     closeRate: mine.length ? Math.round((100 * won.length) / mine.length) : null,
     medianDays: median(won.map(i => Number(i.days_to_win ?? 0))), soldCount, soldValue,
     avgSale: soldCount ? Math.round(soldValue / soldCount) : null, cancelledCount: sum('cancelledCount'), cancelledValue: sum('cancelledValue'), upcoming: sum('upcoming'),
@@ -146,8 +153,8 @@ export async function loadScorecard(from: string, to: string, today: string) {
   const [ins, sold, sits, up, synced, quotes, openQuotes] = await Promise.all([
     all<Inspection>((a, b) => sb.from('sales_inspection_list').select('*').in('employee_id', ids).gte('day', from).lte('day', to).order('day', { ascending: false }).range(a, b)),
     all<Sold>((a, b) => sb.from('sales_rep_sold').select('*').in('employee_id', ids).gte('sold_on', from).lte('sold_on', to).order('sold_on', { ascending: false }).range(a, b)),
-    all<SitDown>((a, b) => sb.from('sales_appts').select('employee_id,day,type_id').in('employee_id', ids).eq('status', 1).in('type_id', ['1481', ...WDI_TYPES]).gte('day', from).lte('day', to).range(a, b)),
-    all<{ employee_id: string }>((a, b) => sb.from('sales_appts').select('employee_id').in('employee_id', ids).eq('status', 0).gte('day', today).in('type_id', ['31', '75', '57', '1481', ...WDI_TYPES]).range(a, b)),
+    all<SitDown>((a, b) => sb.from('sales_appts').select('employee_id,day,type_id,customer_id').in('employee_id', ids).eq('status', 1).in('type_id', VISIT_TYPES).gte('day', from).lte('day', to).range(a, b)),
+    all<{ employee_id: string }>((a, b) => sb.from('sales_appts').select('employee_id').in('employee_id', ids).eq('status', 0).gte('day', today).in('type_id', ['31', '75', '57', ...VISIT_TYPES]).range(a, b)),
     sb.from('sales_appts').select('synced_at').order('synced_at', { ascending: false }).limit(1),
     all<Quote>((a, b) => sb.from('sales_quotes').select('*').in('employee_id', ids).gte('day', from).lte('day', to).range(a, b)),
     all<Quote>((a, b) => sb.from('sales_quotes').select('*').in('employee_id', ids).eq('is_open', true).range(a, b)),

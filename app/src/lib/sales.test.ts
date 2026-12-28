@@ -41,6 +41,13 @@ describe('sales scorecard', () => {
     expect(r).toMatchObject({ appts: 7, inspections: 4, foundation: 1, sitDowns: 1, wdis: 2, won: 2, open: 1, closeRate: 50, medianDays: 6,
       soldCount: 2, soldValue: 7000, avgSale: 3500, cancelledCount: 1, cancelledValue: 2000, upcoming: 2 });
   });
+  it('counts annual inspections as appointments, once per home per day, and leaves close rate alone', () => {
+    const v = (customer_id: string, type_id: string, employee_id = 'a') => ({ employee_id, day: '2026-12-03', type_id, customer_id });
+    const ins = [insp('1', 'a', '2026-12-01', { on: '2026-12-02', v: 100 }), insp('2', 'a', '2026-12-01')];
+    const rows = scoreReps([rep('a'), rep('b')], ins, [], [v('x', '1012'), v('x', '1497'), v('y', '1497'), v('z', '1499'), v('w', '1012', 'b')], {}, '2026-12-13');
+    expect(rows[0]).toMatchObject({ appts: 5, annuals: 2, wdis: 1, inspections: 2, won: 1, closeRate: 50 });
+    expect(teamRow(rows, ins, '2026-12-13')).toMatchObject({ appts: 6, annuals: 3, closeRate: 50 });
+  });
   it('counts a job and a plan signed together as one sale', () => {
     const a = { ...sale('1', 'a', '2026-08-11', 5000), customer_id: 'c1' }; const b = { ...sale('2', 'a', '2026-08-11', 300), customer_id: 'c1' };
     const [r] = scoreReps([rep('a')], [], [a, b], [], {}, '2026-12-13');

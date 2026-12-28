@@ -119,20 +119,21 @@ function Scorecard() {
         <table className="score">
           <thead>
             <tr>
-              <th>Rep</th><th title="Appointments run on the rep's route: inspections, sit-downs and WDIs">Appts</th><th title="Proposals sent in the period (app, SmarterLaunch, ArcSite)">Quoted</th><th>Quoted $</th><th title="Proposals still open today, any date">Open $</th><th title="Completed inspection visits on the rep's route (repeat visit within 90 days counts once)">Inspections</th>
+              <th>Rep</th><th title="Appointments run on the rep's route: inspections, annual inspections, sit-downs and WDIs">Appts</th><th title="Proposals sent in the period (app, SmarterLaunch, ArcSite)">Quoted</th><th>Quoted $</th><th title="Proposals still open today, any date">Open $</th><th title="Completed inspection visits on the rep's route (repeat visit within 90 days counts once)">Inspections</th>
               <th title="Proposal sit-down visits">Sit-downs</th><th title="Completed WDI (TMR) inspections on the rep's route">WDIs</th>
+              <th title="Completed annual inspections, Sentricon annuals included. They count in Appts, not in Won or Close rate.">Annuals</th>
               <th title="Inspected customers who signed anything within 90 days">Won</th>
               <th title="Won ÷ inspections. Recent inspections can still close, so the current month rises over time.">Close rate</th>
               <th title="Median days from inspection to signed">Days to win</th>
               <th title="FieldRoutes 'Sold by' this rep, by date added">Sold</th><th>Sold $</th><th>Avg sale</th>
-              <th title="Sold, then cancelled before any work">Cancelled</th><th title="Inspections, sit-downs and WDIs booked from today on">Booked ahead</th>
+              <th title="Sold, then cancelled before any work">Cancelled</th><th title="Inspections, annual inspections, sit-downs and WDIs booked from today on">Booked ahead</th>
             </tr>
           </thead>
           {groups.map(g => {
             const t = teamRow(g.rows, data.ins, today);
             return (
               <tbody key={g.team}>
-                <tr className="group-row"><td colSpan={16}>{TEAM[g.team] ?? g.team}</td></tr>
+                <tr className="group-row"><td colSpan={17}>{TEAM[g.team] ?? g.team}</td></tr>
                 {g.rows.map(r => <Row key={r.rep.employee_id} r={r} onClick={() => setOpen(open === r.rep.employee_id ? null : r.rep.employee_id)} active={open === r.rep.employee_id} />)}
                 {g.rows.length > 1 && <Row r={{ ...t, rep: { employee_id: g.team, name: 'Total', team: g.team, sort: 0 } }} total />}
               </tbody>
@@ -141,7 +142,7 @@ function Scorecard() {
         </table>
       </div>
       {open && rows.some(r => r.rep.employee_id === open) && <RepDetail r={rows.find(r => r.rep.employee_id === open)!} data={data} today={today} onClose={() => setOpen(null)} />}
-      <p className="small muted">Won and close rate follow the customer, whoever entered the sale; Sold follows FieldRoutes' Sold by. Most sales sign within a week of the inspection, so the current month's close rate still rises. Nothing here changes FieldRoutes.</p>
+      <p className="small muted">Appts adds up inspections, sit-downs, WDIs and annual inspections. Close rate uses the Inspections column only. Won and close rate follow the customer, whoever entered the sale; Sold follows FieldRoutes' Sold by. Most sales sign within a week of the inspection, so the current month's close rate still rises. Nothing here changes FieldRoutes.</p>
       <p className="small muted"><strong>Not full data:</strong> WDIs count by whose route the visit sat on in FieldRoutes; January to July most WDIs sat on William Silva's and Andrew Ames' routes, so the WDI team's counts are low for those months. Calls, texts and talk time aren't connected.</p>
     </>
   );
@@ -150,7 +151,7 @@ function Scorecard() {
 function Row({ r, onClick, active, total }: { r: RepScore; onClick?: () => void; active?: boolean; total?: boolean }) {
   return (
     <tr className={`${total ? 'total-row' : ''}${active ? ' active' : ''}`} onClick={onClick} style={onClick ? { cursor: 'pointer' } : undefined}>
-      <td>{r.rep.name}{onClick && <span className="muted small"> {active ? '▾' : '▸'}</span>}</td><td>{r.appts}</td><td>{r.quotedCount}</td><td>{$(r.quotedValue)}</td><td>{$(r.openValue)}</td><td>{r.inspections}{r.foundation > 0 && <span className="muted small"> ({r.foundation} fdn)</span>}</td><td>{r.sitDowns}</td><td>{r.wdis}</td>
+      <td>{r.rep.name}{onClick && <span className="muted small"> {active ? '▾' : '▸'}</span>}</td><td>{r.appts}</td><td>{r.quotedCount}</td><td>{$(r.quotedValue)}</td><td>{$(r.openValue)}</td><td>{r.inspections}{r.foundation > 0 && <span className="muted small"> ({r.foundation} fdn)</span>}</td><td>{r.sitDowns}</td><td>{r.wdis}</td><td>{r.annuals}</td>
       <td>{r.won}</td><td>{pct(r.closeRate)}</td><td>{days(r.medianDays)}</td>
       <td>{r.soldCount}</td><td>{$(r.soldValue)}</td><td>{$(r.avgSale)}</td>
       <td className={r.cancelledCount ? 'warn-text' : ''}>{r.cancelledCount ? `${r.cancelledCount} (${$(r.cancelledValue)})` : '0'}</td><td>{r.upcoming}</td>

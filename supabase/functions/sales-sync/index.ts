@@ -1,6 +1,6 @@
 // Sales rep scorecard sync (Nathan 2026-12-13). READ-ONLY against FieldRoutes: only search/get calls, nothing is written to FieldRoutes.
 // Called only by pg_cron / sales_call() with header x-sync-key = app_secrets.sales_sync. Deployed with verify_jwt = false.
-// POST {mode:'range', from, to}  sales appointments (31/75/57/1481 + WDI types) in the range + subscriptions added in the range + employee names + customer names.
+// POST {mode:'range', from, to}  sales appointments (31/75/57/1481 + annual inspections + WDI types) in the range + subscriptions added in the range + employee names + customer names.
 // POST {mode:'flags', limit?}  agent tags (customer flags) of WDI customers for the WDIs tab's real estate growth (Nathan 2026-12-14).
 // POST {mode:'leads', from, to}  customers ADDED in the range with their FR customer source + all their subscriptions, for Leads by source (Nathan 2026-12-15).
 // FieldRoutes echoes the API key in every reply's `params`; it is deleted on receipt and never stored or logged.
@@ -12,7 +12,9 @@ const ts = (v: unknown) => { const x = s(v); return !x || x.startsWith('0000') ?
 // (every TMR type except 14 TMR Services, which is a follow-up treatment) so WDI inspectors' rows count their inspections.
 // 1499 TMR- Jared Special added Dec 17 2026.
 const WDI_TYPES = ['4', '5', '21', '34', '35', '49', '62', '1496', '1498', '1499'];
-const SALES_TYPES = new Set(['31', '75', '57', '1481', ...WDI_TYPES]);
+// Annual Inspection (1012) and Annual Inspection- Sentricon (1497): reps sell at these, so they count as sales appointments (Nathan 2026-12-28).
+const ANNUAL_TYPES = ['1012', '1497'];
+const SALES_TYPES = new Set(['31', '75', '57', '1481', ...ANNUAL_TYPES, ...WDI_TYPES]);
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
 function frCall() {
