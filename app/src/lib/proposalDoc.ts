@@ -4,7 +4,8 @@ import { measuredText, type Totals } from './footprint';
 import type { PriceBook } from './priceBook';
 import { DEPOSIT_PCT, DEPOSIT_THRESHOLD, MILITARY_PCT, defaultQty, discountLabel, downPayment, lineTotal, recurringAfter, recurringSummary, withOverride } from './pricing';
 import type { Suggestion } from './suggestions';
-import { COMPANY, DRYING_WOOD_TERM, FINANCING, INTRO, TERMS_DRAFT, WARRANTY, notices } from './terms';
+import { COMPANY, DRYING_WOOD_TERM, FINANCING, INTRO, TERMS, WARRANTY, notices } from './terms';
+import { CONTRACT_VERSION, cleanTimeline, scheduleTerm, type Contract } from './contract';
 import { buildPackages, defaultPackaging } from './packages';
 import { noDownNeeded, workIsSellable, type Work } from '../screens/WorkScreen';
 import { encapsulationIncludes, isEncapsulation } from './variants';
@@ -36,7 +37,7 @@ export type DocBlock = (
   | { kind: 'seen'; text: string; photos: DocPhoto[] }  // rep's own photos of this home, note under each (Nathan 2026-12-15)
 ) & {
   pkg?: string;                          // belongs to this package (customer can leave whole packages out)
-  tag?: 'total' | 'declined';            // price summary rows / the "not included" note, rebuilt when packages are left out
+  tag?: 'total' | 'declined' | 'schedule'; // price summary rows / the "not included" note, rebuilt when packages are left out; start and completion dates, set again at signing
 };
 
 /** What the customer may leave out when signing from the email link: whole packages only, never single lines. */
@@ -53,6 +54,7 @@ export type ProposalDoc = {
   customerLines: string[];               // name, address, phone/email
   date: string; blocks: DocBlock[];
   choice?: DocChoice;                    // only when there are 2+ packages
+  contract?: Contract;                   // Virginia contract terms: timeline and what the customer acknowledged (Nathan 2026-12-29)
   crawl3d?: Scene;                       // the 3D crawl space for the customer's link, when the rep included it (Nathan 2026-12-24)
   education?: string[];                  // educational content ids, attached after the last page (Nathan 2026-12-04)
 };
@@ -67,6 +69,8 @@ export type ProposalInput = {
   plan?: CrewMap | null;
   /** Past-work photos synced from SharePoint (Nathan 2026-12-10): the ones the rep picked go under their item. */
   photos?: Photo[];
+  /** Signed: the start and completion dates are final. */
+  signed?: boolean;
 };
 
 /** Everything the screen and the PDF both need. */
@@ -99,7 +103,7 @@ export function proposalView({ book, totals, work, method }: Pick<ProposalInput,
   }
   const ongoing = recurringSummary(lines.map(l => l.item), recurringOff);
   const hasAprilaire = lines.some(l => /^(Dehumidifier|Full Encapsulation)/.test(l.item.name));
-  const terms = [...TERMS_DRAFT, ...(hasAprilaire ? [DRYING_WOOD_TERM] : [])];
+  const terms = [...TERMS, ...(hasAprilaire ? [DRYING_WOOD_TERM] : [])];
   return { lines, packaging, allPackages, packages, declined, quote, fullTotal, down, problems, ongoing, hasAprilaire, terms, recurringOff, noDown, closing: !!work.closing };
 }
 
@@ -128,10 +132,10 @@ export function totalBlocks(t: { subtotal: number; discountPct: number; discount
   }
   b.push({ kind: 'row', text: totalLabel(t.ongoing), right: money(t.total), bold: true });
   for (const [k, amt] of Object.entries(t.ongoing)) b.push({ kind: 'row', text: ONGOING_LABEL, right: `${money(amt)} ${INTERVAL[k]}` });
-  if (t.closing) b.push({ kind: 'row', text: 'Due at closing', right: money(t.down.balance) });
-  else if (t.down.amount > 0) {
-    b.push({ kind: 'row', text: `Down payment (${t.down.pct}%)`, right: money(t.down.amount) });
-    b.push({ kind: 'row', text: 'Balance at completion', right: money(t.down.balance) });
+  // Virginia wants a specific statement of the down payment, even when there is none (Nathan 2026-12-29).
+  if (t.total > 0) {
+    b.push({ kind: 'row', text: t.down.amount > 0 ? `Down payment (${t.down.pct}%)` : 'Down payment', right: money(t.down.amount) });
+    b.push({ kind: 'row', text: t.closing ? 'Due at closing' : 'Balance at completion', right: money(t.down.balance) });
   }
   return b.map(x => ({ ...x, tag: 'total' as const }));
 }
@@ -230,6 +234,8 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
   b.push({ kind: 'small', text: '*Subject to credit approval.' });
 
   b.push({ kind: 'h', text: 'Terms and Conditions' });
+  const timeline = cleanTimeline(input.work.timeline), sched = scheduleTerm(now, timeline, !!input.signed);
+  b.push({ kind: 'small', text: `${sched.title}. ${sched.text}`, tag: sched.tag });
   for (const t of v.terms) b.push({ kind: 'small', text: `${t.title}. ${t.text}` });
 
   const contact = [c.phone, c.email].filter(Boolean).join(' | ');
@@ -242,6 +248,7 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
     ],
     date: now.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
     blocks: b,
+    contract: { v: CONTRACT_VERSION, ...timeline },
     ...(input.work.education?.length ? { education: input.work.education.slice(0, 20) } : {}),
     ...(v.packages.length > 1 ? { choice: {
       packages: v.packages.map(p => ({ key: p.key, name: p.name, price: p.price, recurring: p.recurring })),
