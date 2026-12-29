@@ -25,4 +25,10 @@ describe('suggestions', () => {
     expect(all.length).toBe(19); // prior treatment no longer suggests a warranty (Nathan 2026-12-04)
     for (const s of all) for (const n of s.itemNames) expect(names.has(n), n).toBe(true);
   });
+
+  it('words crawl termites as foundation and suggests the slab treatment on a slab home (Ricky 2026-12-28)', () => {
+    const a = { crawl_termites: { value: 'Yes' } };
+    expect(suggest(a)[0]).toMatchObject({ reason: 'Evidence of termites (crawlspace)', itemNames: ['Termidor HE Termite Treatment'] });
+    expect(suggest(a, { slab: true })[0]).toMatchObject({ reason: 'Evidence of termites (foundation)', itemNames: ['Termidor HE Termite Treatment (slab)'] });
+  });
 });

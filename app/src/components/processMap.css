@@ -1,0 +1,81 @@
+/* Process map. The map itself sits on a charcoal canvas, like Heartwood's VSM; the rest follows the page it is on. */
+.pm { --pm-line: #454c53; --pm-txt: #f0f2f3; --pm-mut: #b3bbc2; --pm-ok: #a9d65f; --pm-miss: #f0b45a; --pm-bad: #ff8f8f; }
+.pm h3 { margin: 0; font-size: 20px; }
+.pm button { font: inherit; cursor: pointer; }
+.pm-bar { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: end; }
+.pm-pick > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.pm-pick > div { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card, #fff); }
+.pm-pick button { border: 0; border-radius: 0; background: none; color: var(--ink); padding: 0 13px; min-height: 42px; font-size: 14.5px; font-weight: 600; }
+.pm-pick button[aria-pressed=true] { background: var(--shield); color: #1a1d21; }
+.pm-zoom { display: flex; gap: 6px; margin-left: auto; }
+.pm-zoom button { min-width: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--card, #fff); color: var(--ink); font-weight: 700; }
+.pm :is(button, .pm-canvas, .pm-step):focus-visible { outline: 3px solid var(--shield); outline-offset: 2px; }
+.pm-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 14px 0 10px; font-size: 14px; }
+.pm-key span { display: inline-flex; align-items: center; gap: 6px; }
+.pm-key i { width: 13px; height: 13px; border-radius: 4px; }
+.pm-key i.ring { border: 2px dashed #e0494f; }
+.pm-canvas { background: #1d2023; border-radius: 12px; overflow: auto; max-height: 82vh; cursor: grab; overscroll-behavior-x: contain; }
+.pm-canvas:active { cursor: grabbing; }
+.pm-canvas svg { display: block; margin: 0 auto; user-select: none; }
+.pm-canvas text { font-family: inherit; fill: var(--pm-txt); font-size: 13px; }
+.pm-info { fill: #23272b; stroke: var(--pm-line); stroke-dasharray: 7 5; }
+.pm-canvas .pm-cap { font-size: 13.5px; font-weight: 700; fill: var(--pm-mut); }
+.pm-wire { stroke: #7d8790; stroke-width: 1; opacity: .28; fill: none; stroke-dasharray: 4 4; }
+.pm-wire.on { stroke: var(--shield); opacity: 1; stroke-width: 2; stroke-dasharray: none; }
+.pm-sw rect { fill: #2d3237; stroke: #59626a; }
+.pm-sw.ours rect { stroke: var(--shield); fill: #2c3720; }
+.pm-sw.on rect { stroke: #fff; }
+.pm-canvas .pm-sw .n { fill: var(--pm-mut); }
+.pm-factory { fill: #2b2f33; stroke: var(--shield); stroke-width: 2; }
+.pm-canvas .pm-src { font-size: 15px; font-weight: 700; }
+.pm-canvas .pm-srcs { fill: var(--pm-mut); font-size: 13px; }
+.pm-flow { stroke: #c3c9ce; stroke-width: 2.5; fill: none; }
+.pm-canvas .pm-phase { font-weight: 700; font-size: 13.5px; fill: #fff; }
+.pm-step { cursor: pointer; outline: none; }
+.pm-step .body { stroke: transparent; stroke-width: 3; }
+.pm-step:is(:hover, .sel, :focus-visible) .body { stroke: #fff; }
+.pm-canvas .pm-step :is(.num, .name) { font-weight: 700; fill: #fff; font-size: 15px; }
+.pm-ring { fill: none; stroke: #ff5a60; stroke-width: 2.5; stroke-dasharray: 7 5; }
+.pm-who circle { stroke: #fff; stroke-width: 1.5; }
+.pm-canvas .pm-who text { fill: #fff; font-size: 13px; }
+.pm-data { fill: #24282c; }
+.pm-canvas .now { font-weight: 600; font-size: 13px; }
+.pm-canvas .lab { fill: var(--pm-mut); font-size: 12.5px; }
+.pm-canvas .val { font-weight: 600; font-size: 12.5px; }
+.pm-canvas .val.none { fill: #8f989f; font-weight: 500; }
+.pm-canvas .ok { fill: var(--pm-ok); } .pm-canvas .miss { fill: var(--pm-miss); } .pm-canvas .bad { fill: var(--pm-bad); }
+.pm-data ~ g .rule { stroke: var(--pm-line); }
+.pm-pile path { fill: #f3cf4b; }
+.pm-canvas .pm-pile text { fill: #1d2023; font-weight: 800; font-size: 15px; }
+.pm-canvas .pm-pile .w { fill: var(--pm-mut); font-weight: 500; font-size: 12.5px; }
+.pm-ladder { fill: none; stroke: #dfe3e6; stroke-width: 2; }
+.pm-canvas .pm-lad { font-weight: 700; fill: var(--pm-mut); }
+.pm-canvas .pm-lad.ok { fill: var(--pm-ok); }
+.pm-canvas .pm-total { font-size: 17px; font-weight: 800; }
+.pm-dot circle { fill: #8b959e; } .pm-dot.ours circle { fill: var(--shield); } .pm-dot.on circle { stroke: #fff; stroke-width: 2; }
+.pm-canvas .pm-dot text { fill: var(--pm-mut); }
+.pm-canvas .ph { font-weight: 800; font-size: 14px; }
+.pm-canvas .nm { font-weight: 700; font-size: 14.5px; }
+.pm-canvas .sb { fill: var(--pm-mut); font-size: 13px; } .pm-canvas .sb.miss { fill: var(--pm-miss); }
+.pm-hint { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+.pm-detail { margin-top: 12px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card, #fff); }
+.pm-detail header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.pm-detail header button { min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 9px; background: none; color: var(--ink); }
+.pm-detail p { margin: 6px 0 12px; }
+.pm-detail dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px 24px; }
+.pm-detail .wide { grid-column: 1 / -1; max-width: 80ch; }
+.pm-detail dt { font-size: 13px; color: var(--muted); } .pm-detail dd { margin: 0; font-weight: 600; }
+.pm-detail .wide dd { font-weight: 400; }
+.pm-detail .miss dt { color: var(--pm-warn, #9a5b00); }
+.pm-stuck, .pm-tools { margin-top: 32px; }
+.pm-stuck > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; margin-top: 12px; }
+.pm-stuck button { text-align: left; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card, #fff); color: var(--ink); display: flex; flex-direction: column; gap: 6px; font-weight: 400; white-space: normal; }
+.pm-stuck button:hover { border-color: var(--green); }
+.pm-stuck strong { font-size: 34px; line-height: 1; letter-spacing: -.02em; }
+.pm-stuck em { font-style: normal; font-weight: 700; font-size: 14px; color: var(--green-ink); margin-top: auto; }
+.pm-tools p { max-width: 70ch; margin: 6px 0 12px; }
+.pm-tool { display: grid; grid-template-columns: 120px minmax(0, 1fr) 48px; align-items: center; gap: 10px; padding: 4px 0; }
+.pm-tool b { height: 22px; border-radius: 4px; background: #8b959e; } .pm-tool.ours b { background: var(--shield); }
+.pm-tool strong { text-align: right; }
+/* In the app the map gets the full width of the screen. */
+.app:has(> .tabbar) > main.pm-main { max-width: 1700px; }

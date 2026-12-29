@@ -1,4 +1,8 @@
-import type { Totals } from '../lib/footprint';
+import { useEffect, useMemo } from 'react';
+import { measuredText, type Section, type Totals } from '../lib/footprint';
+import Crawl3DCard, { preload3d } from '../components/Crawl3D';
+import { DEFAULT_HEIGHT_IN, HEIGHT_MAX_IN, HEIGHT_MIN_IN, offer3d, proposalScene, type View3d } from '../lib/crawl3d';
+import { sectionIsExtra } from './DrawingScreen';
 import PlanPreview from '../components/PlanPreview';
 import type { CrewMap } from '../lib/crewMarks';
 import type { PriceBook } from '../lib/priceBook';
@@ -8,17 +12,19 @@ import SignaturePad from '../components/SignaturePad';
 import PortalSteps from '../components/PortalSteps';
 import { INTERVAL, METHOD_LABEL, ONGOING_LABEL, money as $, declinedText, packagePriceText, proposalView, recurringNote, totalLabel, type PaymentMethod } from '../lib/proposalDoc';
 import { discountLabel } from '../lib/pricing';
-import { defaultPackaging, type PkgKey } from '../lib/packages';
+import { defaultPackaging, type Package, type PkgKey } from '../lib/packages';
 import { BRANDS, customerReady, type Brand, type Customer } from './CustomerScreen';
 import type { Work } from './WorkScreen';
-import { commentsMissing, type Answers } from '../lib/inspection';
+import { ALL_POINTS, commentsMissing, type Answers } from '../lib/inspection';
+import { conflicts, openConflicts, type CheckState, type PhotoCheck } from '../lib/photoInspection';
+import { PhotoConflicts } from '../components/PhotoCheck';
 import { encapsulationIncludes, isEncapsulation } from '../lib/variants';
 import { FINANCING_QR } from '../lib/financingQr';
 import { LOGOS } from '../lib/logos';
 import { usePortalUrl } from '../lib/portal';
 import { itemOptions, type Photo } from '../lib/pastWork';
 import { ItemPhotoPick, PastWorkPick } from '../components/PastWork';
-import { HEADING, useRepPhotoUrl, type RepPhoto } from '../lib/repPhotos';
+import { HEADING, useRepPhotoUrl, useRepPhotoUrls, type RepPhoto } from '../lib/repPhotos';
 
 export type { PaymentMethod };
 export type SaveState =
@@ -35,12 +41,13 @@ export const emptySignoff = (): Signoff => ({ method: '', customerSig: null, rep
 
 const METHODS = Object.entries(METHOD_LABEL) as [Exclude<PaymentMethod, ''>, string][];
 
-export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned, onWork, plan, drawingIssues = [], photos = [] }: {
+export default function ProposalScreen({ brand, customer, book, totals, work, suggestions, answers, comments, signoff, onSignoff, onRetry, onSaveUnsigned, onWork, plan, drawingIssues = [], photos = [], sections = [], photoCheck, photoState, onReadPhotos, onInspection }: {
   brand: Brand; customer: Customer; book: PriceBook; totals: Totals; work: Work; suggestions: Suggestion[]; answers: Answers;
   comments: string; signoff: Signoff; onSignoff: (s: Signoff) => void; onRetry: () => void; onSaveUnsigned: (emailToSign?: boolean) => void;
-  onWork: (w: Work) => void; plan?: CrewMap | null; drawingIssues?: string[]; photos?: Photo[];
+  onWork: (w: Work) => void; plan?: CrewMap | null; drawingIssues?: string[]; photos?: Photo[]; sections?: Section[];
+  photoCheck?: PhotoCheck; photoState?: CheckState; onReadPhotos?: () => void; onInspection?: () => void; // what this home's photos show (Nathan 2026-12-24)
 }) {
-  const { packaging, allPackages, declined, quote: q, down, problems, ongoing, hasAprilaire, terms, recurringOff, closing } = proposalView({ book, totals, work, method: signoff.method });
+  const { packaging, allPackages, declined, quote: q, fullTotal, down, problems, ongoing, hasAprilaire, terms, recurringOff, closing } = proposalView({ book, totals, work, method: signoff.method });
   // Customer can leave whole packages out (Nathan 2026-12-03), never single lines.
   const canChoose = allPackages.length > 1;
   const isOut = (k: PkgKey) => declined.some(p => p.key === k);
@@ -55,6 +62,8 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
   const blockers = [...drawingIssues, ...problems];
   if (!customerReady(customer)) blockers.unshift('Finish the customer details.');
   if (commentsMissing(answers)) blockers.push('Add a note under each inspection finding marked in orange.');
+  const toCheck = openConflicts(photoCheck, conflicts(photoCheck, answers, k => ALL_POINTS.find(p => p.key === k)?.label ?? k));
+  if (toCheck.length) blockers.push(`Check the ${toCheck.length === 1 ? 'item' : `${toCheck.length} items`} at the top of this page.`);
   if (!signoff.method) blockers.push('Choose a payment method.');
   const set = (p: Partial<Signoff>) => onSignoff({ ...signoff, ...p });
   const canSign = blockers.length === 0;
@@ -65,6 +74,10 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
 
   return (
     <div className="screen proposal">
+      {!signed && !photoCheck && photoState?.status === 'error' && <p className="small muted">Photos not checked: {photoState.note} <button className="link" onClick={onReadPhotos}>Try again</button></p>}
+      {!signed && photoState?.status === 'reading' && <p className="small muted" role="status">Checking this home's photos against the inspection. This can take a minute or two.</p>}
+      {!signed && photoCheck && <PhotoConflicts list={toCheck} onFix={() => onInspection?.()}
+        onOk={id => onWork({ ...work, photoCheck: { ...photoCheck, ok: [...(photoCheck.ok ?? []), id] } })} />}
       <header className="prop-head card">
         <div>
           <img className="prop-logo" src={`data:image/png;base64,${LOGOS[brand]}`} alt={BRANDS[brand]} />
@@ -91,7 +104,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
           <h3>{HEADING.proposal}</h3>
           <div className="seen-grid">{(work.repPhotos ?? []).map(p => <SeenPhoto key={p.id} p={p} />)}</div>
         </>)}
-        {totals.perimeterLf > 0 && <p className="muted small">Measured: {totals.exteriorLf} lf exterior perimeter, {totals.perimeterLf} lf foundation wall, {totals.interiorSf} sq ft crawlspace{totals.atticSf ? `, ${totals.atticSf} sq ft attic` : ''}.</p>}
+        {totals.perimeterLf > 0 && <p className="muted small">{measuredText(totals)}</p>}
       </section>
 
       <section className="card prop-sec">
@@ -143,6 +156,11 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
           {plan.marks.length > 0 && <p className="small muted">Numbers show what we found and where.</p>}
           <PlanPreview map={plan} />
         </section>
+      )}
+
+      {allPackages.length > 0 && offer3d(sections, fullTotal) && (
+        <Crawl3DSection sections={sections} packages={allPackages} total={fullTotal} off={declined.map(p => p.key)} answers={answers} work={work} logo={LOGOS[brand]} locked={signed}
+          onView={view3d => onWork({ ...work, view3d })} />
       )}
 
       <section className="card prop-sec">
@@ -268,4 +286,38 @@ function UnsignedSave({ state, disabled, onSave, emailBlock, email }: { state: S
 function SeenPhoto({ p }: { p: RepPhoto }) {
   const url = useRepPhotoUrl(p);
   return <figure>{url ? <img src={url} alt={p.note} /> : <div className="seen-ph" />}{p.note.trim() && <figcaption>{p.note.trim()}</figcaption>}</figure>;
+}
+
+/** The crawl space in 3D (Nathan 2026-12-24): the rep turns it on for each proposal, then flips Today / The plan with the customer. */
+function Crawl3DSection({ sections, packages, total, off, answers, work, logo, locked, onView }: {
+  sections: Section[]; packages: Package[]; total: number; off: string[]; answers: Answers; work: Work; logo: string; locked: boolean; onView: (v: View3d) => void;
+}) {
+  const v = work.view3d ?? {}, photos = work.repPhotos ?? [], urls = useRepPhotoUrls(v.on ? photos : []);
+  const scene = useMemo(() => proposalScene({ sections, isExtra: sectionIsExtra, packages, total, view: v, answers }), [sections, packages, total, answers, v.on, v.heightIn, v.run]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { preload3d(); }, []); // while there is signal, so it opens in a house with none
+  if (locked && !scene) return null;
+  return (
+    <section className="card prop-sec">
+      <h3>Your Crawl Space in 3D</h3>
+      {!locked && <label className="check" style={{ gap: 8 }}><input type="checkbox" checked={!!v.on} onChange={e => onView({ ...v, on: e.target.checked })} />Include the 3D view on this proposal and the customer's link</label>}
+      {scene && <Crawl3DCard scene={scene} off={off} logo={logo} photos={photos.filter(p => urls[p.id]).map(p => ({ spot: p.spot, note: p.note.trim(), url: urls[p.id] }))} />}
+      {scene && !locked && (
+        <details className="small">
+          <summary>3D settings</summary>
+          <div className="row" style={{ marginTop: 8 }}>
+            <label>Crawl space height (inches)
+              <input inputMode="numeric" style={{ width: 90 }} placeholder={String(DEFAULT_HEIGHT_IN)} defaultValue={v.heightIn ?? ''}
+                onBlur={e => { const n = Math.round(Number(e.target.value)); onView({ ...v, heightIn: n > 0 ? Math.min(HEIGHT_MAX_IN, Math.max(HEIGHT_MIN_IN, n)) : null }); }} />
+            </label>
+            <label>Floor joists run
+              <select value={v.run ?? ''} onChange={e => onView({ ...v, run: (e.target.value || null) as View3d['run'] })}>
+                <option value="">Same as the marked joists</option><option value="x">Left to right on the drawing</option><option value="y">Up and down on the drawing</option>
+              </select>
+            </label>
+          </div>
+          <p className="muted">Everything else comes from the drawing. To change what shows, change the marks on the Drawing step or the items on Work. Tie photos to a spot under Photos for the customer on Work.</p>
+        </details>
+      )}
+    </section>
+  );
 }

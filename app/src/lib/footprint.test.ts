@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  measuredText,
   areaSf, closureGapFt, touchingLf, computeSection, detachedSpot, exteriorLf, needsOverrideReview, perimeterLf,
   snap90, totals, turn, type Section, type Wall,
 } from './footprint';
@@ -89,7 +90,7 @@ describe('footprint math', () => {
       { id: 'porch', areaType: 'porch', includeInTotals: false, walls: rect(10, 8) },
       { id: 'attic', areaType: 'attic', includeInTotals: true, walls: rect(40, 30), overrideAreaSf: 1405 },
     ]);
-    expect(t).toEqual({ perimeterLf: 140, interiorSf: 1200, atticSf: 1405, exteriorLf: 140 });
+    expect(t).toEqual({ perimeterLf: 140, interiorSf: 1200, atticSf: 1405, exteriorLf: 140, interiorByType: { crawlspace: 1200 } });
   });
 
   it('adds an attached garage or stoop to the exterior perimeter only', () => {
@@ -100,7 +101,13 @@ describe('footprint math', () => {
       { id: 'deck', areaType: 'porch', includeInTotals: false, walls: rect(10, 10) },
     ]);
     // Nathan's sample: 156 lf house + 2 x 6 ft stoop sides + 2 x 6 ft = 180 lf around the outside
-    expect(t).toEqual({ perimeterLf: 156, interiorSf: 1421, atticSf: 0, exteriorLf: 180 });
+    expect(t).toEqual({ perimeterLf: 156, interiorSf: 1421, atticSf: 0, exteriorLf: 180, interiorByType: { crawlspace: 1421 } });
+  });
+
+  it('names the measured area by what was drawn, so a slab home is not a crawl space (Ricky 2026-12-28)', () => {
+    const t = totals([{ id: 'main', areaType: 'slab', includeInTotals: true, walls: rect(40, 20.6) }]);
+    expect(measuredText(t)).toBe('Measured: 121.2 lf exterior perimeter, 121.2 lf foundation wall, 824 sq ft slab.');
+    expect(measuredText({ perimeterLf: 100, interiorSf: 600, atticSf: 0, exteriorLf: 100 })).toContain('600 sq ft crawlspace');
   });
 
   it('turn and snap helpers', () => {

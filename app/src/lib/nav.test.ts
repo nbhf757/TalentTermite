@@ -2,13 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { barTabs, splitForPhone, startView, tabsFor } from './nav';
 
 describe('nav', () => {
-  it('gives reps Schedule, Proposal and Open only', () => {
-    expect(tabsFor('rep').map(t => t.view)).toEqual(['schedule', 'proposal', 'open']);
-    expect(tabsFor('rep', { agentRep: true }).map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'agents']);
+  it('gives reps Schedule, Proposal, Open and the crew Board', () => {
+    expect(tabsFor('rep').map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'board']);
+    expect(tabsFor('rep', { agentRep: true }).map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'board', 'agents']);
     expect(tabsFor('office', { agentRep: true }).some(t => t.view === 'agents')).toBe(false);
   });
   it('gives admins every tab, Prices last', () => {
     expect(tabsFor('admin').map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'service', 'sales', 'pest', 'wdis', 'margin', 'prices']);
+  });
+  it('gives the process map only to listed logins, after WDIs (Nathan 2026-12-25)', () => {
+    for (const r of ['admin', 'manager', 'office', 'rep']) expect(tabsFor(r).some(t => t.view === 'map')).toBe(false);
+    for (const r of ['admin', 'manager', 'office']) {
+      const v = tabsFor(r, { processMap: true }).map(t => t.view);
+      expect(v[v.indexOf('wdis') + 1]).toBe('map');
+    }
+    expect(startView('admin', 'map')).toBe('proposal');
+    expect(startView('office', 'map', { processMap: true })).toBe('map');
   });
   it('shows the office the Sales tab (Nathan, for Lindsey)', () => {
     expect(tabsFor('office').some(t => t.view === 'sales')).toBe(true);
@@ -55,7 +64,7 @@ describe('nav', () => {
     expect(startView('rep', 'prices')).toBe('schedule');
   });
   it('gives crew leads My crew (first for a rep who also leads a crew) and crew logins My crew + Close out', () => {
-    expect(tabsFor('rep', { crewLead: true }).map(t => `${t.view}:${t.label}`)).toEqual(['crew:My crew', 'schedule:Schedule', 'proposal:Proposal', 'open:Open']);
+    expect(tabsFor('rep', { crewLead: true }).map(t => `${t.view}:${t.label}`)).toEqual(['crew:My crew', 'schedule:Schedule', 'proposal:Proposal', 'open:Open', 'board:Board']);
     expect(tabsFor('crew').map(t => `${t.view}:${t.label}`)).toEqual(['crew:My crew']);
     expect(tabsFor('admin').find(t => t.view === 'crew')?.label).toBe('Crews');
     expect(startView('crew', null)).toBe('crew');

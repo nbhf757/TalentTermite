@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrivalGrade, asManager, dayGrade, leftGrade, callbackStats, clock, doorRows, materialLogging, materialTotals, ranges, todayStatus, weekdays, type ServiceData } from './service';
+import { arrivalGrade, asManager, dayGrade, leftGrade, callbackStats, clock, doorRows, materialLogging, materialTotals, ranges, repeatIssues, todayStatus, weekdays, type ServiceData } from './service';
 
 const base: ServiceData = {
   from: '2026-12-14', to: '2026-12-16', today: '2026-12-16', admin: false, materials_since: '2026-12-16',
@@ -101,6 +101,21 @@ describe('suggested causes', () => {
   });
   it('offers a 90 day range', () => {
     expect(ranges('2026-12-15').d90.from).toBe('2026-09-17');
+  });
+});
+
+describe('what keeps coming back (Nathan 2026-12-24)', () => {
+  it('counts the same repair twice or more, by original crew, only for causes that are ours', () => {
+    const W = 'Workmanship: missed or incomplete work';
+    const cb = (id: string, x: Partial<ServiceData['callbacks'][number]>) => ({ id, day: '2026-12-15', type: 'Reservice- QA', ran_by: 'Vanguard', owner: 'Vanguard', issue: 'Vapor barrier', ...x });
+    const r = repeatIssues({ ...base, callbacks: [
+      cb('1', { suggested: W }), cb('2', { cause: W, suggested: 'Other' }), cb('3', { suggested: W, owner: 'Damage Control' }),
+      cb('4', { suggested: W, cause: 'Other' }),                          // Ian said it wasn't ours: out
+      cb('5', { suggested: 'Pest pressure, not our miss' }),
+      cb('6', { suggested: W, issue: 'Crawl door' }),                      // only once
+      cb('7', { suggested: W, issue: 'Something else' }), cb('8', { suggested: W, issue: 'Something else' }),
+    ] });
+    expect(r).toEqual([{ issue: 'Vapor barrier', total: 3, confirmed: 1, crews: [['Vanguard', 2], ['Damage Control', 1]] }]);
   });
 });
 

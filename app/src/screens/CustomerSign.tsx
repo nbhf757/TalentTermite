@@ -2,6 +2,7 @@
 // Shows the saved proposal exactly as the PDF says it, lets the customer pick how to pay, type their name and sign.
 import PortalSteps from '../components/PortalSteps';
 import PlanPreview from '../components/PlanPreview';
+import Crawl3DCard from '../components/Crawl3D';
 import { useEffect, useRef, useState } from 'react';
 import SignaturePad from '../components/SignaturePad';
 import { METHOD_LABEL, chosenBlocks, type DocBlock, type PaymentMethod, type ProposalDoc } from '../lib/proposalDoc';
@@ -143,6 +144,12 @@ export default function CustomerSign({ token }: { token: string }) {
             <p className="small muted">{view.doc.customerLines.join(' · ')}<br />Prepared by {view.rep_name} · {view.doc.date}</p>
           </section>
           {view.doc.choice && <p className="small muted">Want to start with part of the plan? Uncheck a package to leave it out for now. The total updates.</p>}
+          {view.doc.crawl3d && (
+            <section className="card">
+              <h3>Your Crawl Space in 3D</h3>
+              <Crawl3DCard scene={view.doc.crawl3d} off={declined} logo={view.doc.logo} photos={(view.doc.crawl3d.photos ?? []).map(p => ({ spot: p.spot, note: p.note, url: p.src }))} />
+            </section>
+          )}
           <DocView doc={view.doc} pick={view.doc.choice ? { declined, toggle: k => setDeclined(d => d.includes(k) ? d.filter(x => x !== k) : [...d, k]) } : null} />
           <section className="card">
             <h3>How would you like to pay?</h3>

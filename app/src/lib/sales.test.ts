@@ -41,6 +41,13 @@ describe('sales scorecard', () => {
     expect(r).toMatchObject({ appts: 7, inspections: 4, foundation: 1, sitDowns: 1, wdis: 2, won: 2, open: 1, closeRate: 50, medianDays: 6,
       soldCount: 2, soldValue: 7000, avgSale: 3500, cancelledCount: 1, cancelledValue: 2000, upcoming: 2 });
   });
+  it('counts annual inspections as appointments, once per home per day, and leaves close rate alone', () => {
+    const v = (customer_id: string, type_id: string, employee_id = 'a') => ({ employee_id, day: '2026-12-03', type_id, customer_id });
+    const ins = [insp('1', 'a', '2026-12-01', { on: '2026-12-02', v: 100 }), insp('2', 'a', '2026-12-01')];
+    const rows = scoreReps([rep('a'), rep('b')], ins, [], [v('x', '1012'), v('x', '1497'), v('y', '1497'), v('z', '1499'), v('w', '1012', 'b')], {}, '2026-12-13');
+    expect(rows[0]).toMatchObject({ appts: 5, annuals: 2, wdis: 1, inspections: 2, won: 1, closeRate: 50 });
+    expect(teamRow(rows, ins, '2026-12-13')).toMatchObject({ appts: 6, annuals: 3, closeRate: 50 });
+  });
   it('counts a job and a plan signed together as one sale', () => {
     const a = { ...sale('1', 'a', '2026-08-11', 5000), customer_id: 'c1' }; const b = { ...sale('2', 'a', '2026-08-11', 300), customer_id: 'c1' };
     const [r] = scoreReps([rep('a')], [], [a, b], [], {}, '2026-12-13');
@@ -50,6 +57,11 @@ describe('sales scorecard', () => {
     const q = (id: string, emp: string, amt: number, open: boolean) => ({ quote_id: id, source: 'arcsite', employee_id: emp, day: '2026-12-10', amount: amt, is_open: open });
     const [r] = scoreReps([rep('a')], [], [], [], {}, '2026-12-13', [q('1', 'a', 1000, true), q('2', 'a', 500, false), q('3', 'b', 9, true)], [q('1', 'a', 1000, true), q('4', 'a', 250, true)]);
     expect(r).toMatchObject({ quotedCount: 2, quotedValue: 1500, openValue: 1250 });
+  });
+  it('counts several options for one home as one quote, and still adds up every option', () => {
+    const q = (id: string, home?: string) => ({ quote_id: id, source: 'app', employee_id: 'a', day: '2026-12-10', amount: 100, is_open: true, home });
+    const [r] = scoreReps([rep('a')], [], [], [], {}, '2026-12-13', [q('1', 'h1'), q('2', 'h1'), q('3', 'h2'), q('4')]);
+    expect(r).toMatchObject({ quotedCount: 3, quotedValue: 400 });
   });
   it('team row recomputes close rate from visits', () => {
     const ins = [insp('1', 'a', '2026-08-01', { on: '2026-08-02', v: 1 }), insp('2', 'b', '2026-08-01'), insp('3', 'b', '2026-08-01')];

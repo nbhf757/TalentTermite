@@ -21,20 +21,36 @@ export const PACKAGE_DEFS: Record<PackageKey, { name: string; pitch: string; ord
   ongoing: { order: 7, name: 'Ongoing Protection Plan', pitch: 'Year-round service that keeps your home protected after the work is done.' },
 };
 
+/** The line under a package name, fitted to what is in it (Ricky Schmitt 2026-12-28): exclusion alone doesn't keep water
+ *  out, and a soil treatment alone treats termites, not every wood-destroying organism. */
+export function autoPitch(key: PackageKey, ls: Pick<PkgLine, 'item'>[]): string {
+  const names = ls.map(l => l.item.name.toLowerCase());
+  if (key === 'exterior' && !names.some(n => /drip edge|siding shield|gutter|downspout/.test(n))) return 'Seals the outside of your home against pest entry.';
+  if (key === 'termite') {
+    const termite = names.some(n => /termit|sentricon|soil pre/.test(n));
+    const wood = names.some(n => /fungus|beetle|bora|wood decay/.test(n));
+    if (termite && !wood) return 'Treats your home for subterranean termites.';
+    if (!termite) return 'Treats and protects your home against pests.';
+  }
+  return PACKAGE_DEFS[key].pitch;
+}
+
 /** Which package an item belongs in by default. */
 export function packageFor(item: Pick<BookItem, 'section' | 'name'>): PackageKey {
   const n = item.name.toLowerCase();
   if (item.section === 'recurring') return 'ongoing';
   if (item.section === 'attic') return 'attic';
   if (item.section === 'foundation') return 'structural';
+  // Rodent exclusion and vinyl corner sealing are pest items but outside work, not termite work (Ricky Schmitt 2026-12-28).
+  if (/drip edge|siding shield|screen crawl vents|exclusion|vinyl corner/.test(n)) return 'exterior';
   if (item.section === 'pest') return 'termite';
   if (/french drain|sump pump/.test(n)) return 'water';
-  if (/drip edge|siding shield|screen crawl vents|exclusion|vinyl corner/.test(n)) return 'exterior';
   return 'moisture';
 }
 
 export type Packaging = {
   names: Partial<Record<PkgKey, string>>;       // rep renames
+  pitches?: Partial<Record<PkgKey, string>>;    // rep's own words under the package name (Ricky Schmitt 2026-12-28)
   moves: Record<string, PkgKey>;                 // line key -> package, when the rep moves a line (or added a bundle)
   bundles?: Record<string, { name: string; pitch: string | null }>; // bundle packages on this proposal, by key
   combineWater: boolean;                         // fold water management into moisture control
@@ -89,7 +105,7 @@ export function buildPackages(lines: PkgLine[], p: Packaging, recurringOffPct = 
       const warranties = key === 'ongoing' || ls.every(l => l.item.section === 'recurring') ? [] : ['1-year workmanship warranty'];
       if (ls.some(l => /^(dehumidifier|full encapsulation)/i.test(l.item.name))) warranties.push('Aprilaire 5-year dehumidifier warranty');
       return {
-        key, name: p.names[key]?.trim() || autoName, pitch: def.pitch, lines: ls,
+        key, name: p.names[key]?.trim() || autoName, pitch: p.pitches?.[key]?.trim() || (bundle ? def.pitch : autoPitch(key as PackageKey, ls)), lines: ls,
         scope: ls.map(scopeText),
         price: Math.round(ls.reduce((s, l) => s + lineTotal({ item: l.item, qty: l.qty }), 0) * 100) / 100,
         recurring: recurringSummary(ls.map(l => l.item), recurringOffPct),

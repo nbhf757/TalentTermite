@@ -9,8 +9,10 @@ export type LateVisit = { id: string; day: string; who: string; kind: string; cu
 export type ServiceCallback = {
   id: string; day: string; type: string; tech?: string; ran_by?: string; customer?: string; address?: string; notes?: string;
   cause?: string; note?: string; owner?: string; owner_day?: string; owner_how?: string; orig_type?: string;
-  /** Claude's suggested cause from the FieldRoutes notes (not a tag until a person accepts it). */
+  /** Claude's suggested cause from the FieldRoutes notes and CompanyCam photos (not a tag until a person accepts it). */
   suggested?: string; suggested_conf?: 'high' | 'med' | 'low'; suggested_why?: string;
+  /** What was being fixed (fixed list in callback-causes/rules.ts), so the same repair coming back can be counted. */
+  issue?: string;
 };
 export type MatUsed = { crew: string; material: string; unit: string | null; qty: number; cost?: number; uncosted: boolean; visits: number; planned?: number };
 export type ServiceData = {
@@ -151,6 +153,24 @@ export function callbackStats(d: ServiceData) {
     crew: { callbacks: crewCb, jobs: crewJobs, per100: per100(crewCb, crewJobs) },
     pest: { callbacks: pestCb, jobs: pestJobs, per100: per100(pestCb, pestJobs) },
   };
+}
+
+export type Repeat = { issue: string; total: number; confirmed: number; crews: [string, number][] };
+/** What keeps coming back (Nathan 2026-12-24): the same kind of repair on 2 or more callbacks that were ours to get right
+ *  (workmanship, equipment or material), split by the crew that did the original job. A person's cause wins over the suggestion. */
+export function repeatIssues(d: ServiceData): Repeat[] {
+  const m = new Map<string, { total: number; confirmed: number; crews: Record<string, number> }>();
+  for (const c of d.callbacks) {
+    const cause = c.cause ?? c.suggested;
+    if (!c.issue || c.issue === 'Something else' || !cause || !/^(Workmanship|Equipment|Material)/.test(cause)) continue;
+    const x = m.get(c.issue) ?? { total: 0, confirmed: 0, crews: {} };
+    const who = c.ran_by === 'Pest' ? 'Pest techs' : c.owner ?? 'Unknown';
+    x.total++; if (c.cause) x.confirmed++;
+    x.crews[who] = (x.crews[who] ?? 0) + 1;
+    m.set(c.issue, x);
+  }
+  return [...m].filter(([, x]) => x.total >= 2).sort((a, b) => b[1].total - a[1].total)
+    .map(([issue, x]) => ({ issue, total: x.total, confirmed: x.confirmed, crews: Object.entries(x.crews).sort((a, b) => b[1] - a[1]) }));
 }
 
 /** Logging rate per crew and overall (visits with a materials log / finished crew visits since logging started). */

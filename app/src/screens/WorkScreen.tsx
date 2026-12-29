@@ -1,14 +1,16 @@
+import type { PhotoCheck } from '../lib/photoInspection';
 import { useEffect, useMemo, useState } from 'react';
-import type { Totals } from '../lib/footprint';
+import type { Section, Totals } from '../lib/footprint';
 import type { BookItem, PriceBook } from '../lib/priceBook';
 import {
-  defaultQty, downPayment, lineTotal, MILITARY_PCT, isCustomItem, quote, recurringSummary, withOverride, type PriceOverride,
+  defaultQty, downPayment, lineTotal, MILITARY_PCT, isCustomItem, isRepPriced, canBillQuarterly, quote, recurringSummary, withOverride, type PriceOverride,
 } from '../lib/pricing';
 import type { Suggestion } from '../lib/suggestions';
 import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, realEstateOnlyBarrier, TAPED_BARRIER, TOP_DOWN_SUBFLOOR, VARIANTS, withTapedBarrier } from '../lib/variants';
 import { isPermitItem, needsPermit, permitLocked, PULL_PERMIT, withAutoPermit } from '../lib/permit';
 import ProposalExtras from '../components/ProposalExtras';
 import RepPhotos from '../components/RepPhotos';
+import type { View3d } from '../lib/crawl3d';
 import type { RepPhoto } from '../lib/repPhotos';
 import type { Photo } from '../lib/pastWork';
 import { buildPackages, defaultPackaging, PACKAGE_DEFS, type PackageKey, type Packaging, type PkgKey } from '../lib/packages';
@@ -23,6 +25,8 @@ export type Work = {
   pastWorkPicks?: Record<string, string[]>; // past-work photos the rep picked, by line key (none by default; Nathan 2026-12-10)
   /** Real estate repairs: real estate prices, due at closing, no down payment (Nathan 2026-12-15). */
   closing?: boolean;
+  view3d?: View3d; // 3D crawl space for the customer: on or off, crawl height, joist direction (Nathan 2026-12-24)
+  photoCheck?: PhotoCheck; // what this home's CompanyCam photos show, for the rep only (Nathan 2026-12-24)
   repPhotos?: RepPhoto[]; // rep's own photos of this home with a note, on the customer's copy (Nathan 2026-12-15)
 };
 export const emptyWork = (): Work => ({ lines: [], discountPct: 0, approver: '', down: {}, packaging: defaultPackaging() });
@@ -38,9 +42,10 @@ const INTERVAL: Record<string, string> = { month: '/mo', quarter: '/qtr', year: 
 const EVERY: Record<string, string> = { month: 'Monthly', quarter: 'Quarterly', year: 'Yearly', service: 'Per service' };
 const $ = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
-export default function WorkScreen({ book, totals, suggestions, work, onChange, photos = [], extrasFor = 'proposal', property }: {
+export default function WorkScreen({ book, totals, suggestions, work, onChange, photos = [], extrasFor = 'proposal', property, spotsFrom }: {
   book: PriceBook; totals: Totals; suggestions: Suggestion[]; work: Work; onChange: (w: Work) => void; photos?: Photo[];
   property?: { address: string; city: string }; // customer address, for this home's CompanyCam photos
+  spotsFrom?: Section[]; // the drawing, when it has enough for the 3D view: each photo can be tied to a spot on it
   extrasFor?: string; // 'proposal', or 'pre-listing report' on a WDI (Nathan 2026-12-11)
 }) {
   const byId = useMemo(() => new Map(book.items.map(i => [i.id, i])), [book]);
@@ -184,14 +189,25 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                         <label>{EVERY[b.recurring_interval ?? ''] ?? 'Recurring'} $
                           <PriceInput value={l.recurringPrice} book={b.recurring_price} onChange={v => patchLine(l.key, { recurringPrice: v })} /></label>
                       )}
+                      {canBillQuarterly(b) && (
+                        <label className="check">
+                          <input type="checkbox" checked={l.billing === 'quarter'} onChange={e => patchLine(l.key, { billing: e.target.checked ? 'quarter' : undefined })} />
+                          Bill quarterly ({$((l.recurringPrice ?? b.recurring_price ?? 0) * 3)} a quarter)
+                        </label>
+                      )}
                     </div>
                   );
                 })() : isCustomItem(l.item) ? (
                   <div className="line-qty small hourly">
                     <label className={`hourly-desc${(l.note ?? '').trim() ? '' : ' warn'}`}>What we'll do (prints on the proposal)
-                      <input value={l.note ?? ''} placeholder="e.g. Screen in the area under the back deck with galvanized hardware cloth" onChange={e => patchLine(l.key, { note: e.target.value })} /></label>
+                      <textarea rows={4} value={l.note ?? ''} placeholder="e.g. Screen in the area under the back deck with galvanized hardware cloth" onChange={e => patchLine(l.key, { note: e.target.value })} /></label>
                     <label className={l.customPrice ? '' : 'warn'}>Price $<PriceInput value={l.customPrice} book={0} onChange={v => patchLine(l.key, { customPrice: v })} /></label>
                     <span className="muted">Nathan and John get an email about custom prices.</span>
+                  </div>
+                ) : isRepPriced(byId.get(l.itemId)) ? (
+                  <div className="line-qty small hourly">
+                    <label>Price $<PriceInput value={l.customPrice} book={byId.get(l.itemId)!.unit_price} onChange={v => patchLine(l.key, { customPrice: v })} /></label>
+                    <span className="muted">You can change this price.</span>
                   </div>
                 ) : l.item.unit === 'hour' ? (() => {
                   const b = byId.get(l.itemId)!;
@@ -256,6 +272,9 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
               <div key={p.key} className="pkg-edit">
                 <input className="pkg-name" value={pk.names[p.key] ?? p.name}
                   onChange={e => setPk({ names: { ...pk.names, [p.key]: e.target.value } })} />
+                {/* Rep's own description under the package name (Ricky Schmitt 2026-12-28). Clear it to go back to ours. */}
+                <textarea className="pkg-pitch" rows={2} value={pk.pitches?.[p.key] ?? p.pitch} aria-label="Package description"
+                  onChange={e => setPk({ pitches: { ...(pk.pitches ?? {}), [p.key]: e.target.value } })} />
                 {p.lines.map(l => (
                   <div key={l.key} className="pkg-line">
                     <span>{l.item.name}</span>
@@ -335,7 +354,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
       <ProposalExtras items={lines.map(l => ({ key: l.key, name: l.item.name }))} photos={photos}
         education={work.education} onEducation={ids => set({ education: ids })}
         picks={work.pastWorkPicks} onPicks={p => set({ pastWorkPicks: p })} what={extrasFor} />
-      <RepPhotos list={work.repPhotos ?? []} onChange={l => set({ repPhotos: l })} what={extrasFor} property={property} />
+      <RepPhotos list={work.repPhotos ?? []} onChange={l => set({ repPhotos: l })} what={extrasFor} property={property} spotsFrom={spotsFrom} />
     </div>
   );
 }

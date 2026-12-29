@@ -12,10 +12,20 @@ const $ = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency
 const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: 'UTC' });
 
 /** Schedule board (Nathan 2026-12-13): is each upcoming day booked to the goal, and what can fill a short one. Read-only. */
-export default function BoardScreen({ onClose }: { onClose: () => void }) {
+export default function BoardScreen({ role, onClose }: { role: string; onClose: () => void }) {
   type Tab = 'calendar' | 'pipeline' | 'materials' | 'days' | 'callbacks';
   const [tab, setTabRaw] = useState<Tab>(() => (sessionStorage.getItem('talent_board_tab') as Tab | null) ?? 'calendar');
   const setTab = (t: Tab) => { setTabRaw(t); sessionStorage.setItem('talent_board_tab', t); };
+  // Sales reps (John Tessier 2026-12-28): the crew calendar only, names and no dollars.
+  if (role === 'rep') return (
+    <div className="screen">
+      <div className="row-between">
+        <h2>Crew schedule</h2>
+        <button onClick={onClose}>Back</button>
+      </div>
+      <CalendarView namesOnly />
+    </div>
+  );
   return (
     <div className="screen">
       <div className="row-between">
@@ -29,7 +39,7 @@ export default function BoardScreen({ onClose }: { onClose: () => void }) {
         <button className={tab === 'days' ? 'primary' : ''} onClick={() => setTab('days')}>Days vs goal</button>
         <button className={tab === 'callbacks' ? 'primary' : ''} onClick={() => setTab('callbacks')}>Callbacks</button>
       </div>
-      {tab === 'calendar' ? <CalendarView /> : tab === 'pipeline' ? <PipelineView onMaterials={() => setTab('materials')} /> : tab === 'materials' ? <MaterialsView /> : tab === 'days' ? <Days /> : <Callbacks />}
+      {tab === 'calendar' ? <CalendarView /> : tab === 'pipeline' ? <PipelineView role={role} onMaterials={() => setTab('materials')} /> : tab === 'materials' ? <MaterialsView /> : tab === 'days' ? <Days /> : <Callbacks />}
     </div>
   );
 }

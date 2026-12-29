@@ -24,14 +24,20 @@ export function drawingProblems(sections: Pick<Section, 'label' | 'areaType' | '
 
 export type MarkKind =
   | 'pier' | 'beam' | 'joist' | 'hanger'
-  | 'dehu' | 'sump' | 'drain' | 'vapor' | 'vent_cover'
+  | 'dehu' | 'sump' | 'drain' | 'vapor' | 'vent_cover' | 'insulation'
   | 'termite' | 'termite_damage' | 'sentricon'
-  | 'exclusion' | 'screen_vent' | 'drip_edge' | 'damage' | 'damaged_lumber' | 'rot' | 'water' | 'repair' | 'door' | 'access' | 'note'
+  | 'exclusion' | 'screen_vent' | 'drip_edge' | 'siding_shield' | 'damage' | 'damaged_lumber' | 'rot' | 'water' | 'repair' | 'door' | 'access' | 'note'
   | 'area' | 'tree' | 'fence' | 'pool' | 'deck' | 'driveway' | 'shed'
   | 'text';
 /** count/size: joists and beams, e.g. 4 of 2x8x12, or 3 of 6x6x8.
  *  Text on the drawing (Nathan 2026-12-04): note is the words, textFt the letter height in feet, pts[0] where the first line starts. */
-export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string; textFt?: number; scale?: number };
+export type Mark = { id: string; kind: MarkKind; pts: Point[]; note?: string; count?: number | null; size?: string; textFt?: number; scale?: number;
+  /** Beams and joists: take the old one out, or add new lumber (a joist goes beside the old one). For the 3D view and the crew (Nathan 2026-12-24). */
+  work?: 'replace' | 'add' };
+export const WORK_CHOICES: Record<'beam' | 'joist', { id: 'replace' | 'add'; label: string }[]> = {
+  beam: [{ id: 'replace', label: 'Replace the old beam' }, { id: 'add', label: 'Add a new beam' }],
+  joist: [{ id: 'add', label: 'Add new beside the old one' }, { id: 'replace', label: 'Replace the old one' }],
+};
 /** Icon size (Nathan 2026-12-22, Tyler's feedback): 50% to 300% of normal, in 25% steps. Lines, boxes and text size their own way. */
 export const ICON_SCALE_MIN = 0.5, ICON_SCALE_MAX = 3;
 export const clampScale = (n: number) => Math.min(ICON_SCALE_MAX, Math.max(ICON_SCALE_MIN, Math.round(n * 4) / 4));
@@ -60,6 +66,8 @@ export type KindInfo = {
 export const JOIST_SIZES = ['2x6x8', '2x8x8', '2x8x10', '2x8x12', '2x8x16', '2x10x8', '2x10x10', '2x10x12', '2x10x16', '2x12x12', '2x12x16'];
 /** Vapor barrier thickness (Nathan 2026-12-04); the rep can type another. */
 export const VAPOR_SIZES = ['10 mil', '45 mil'];
+/** Crawl space insulation work at a spot (Ricky Schmitt 2026-12-28: often just damaged or hanging pieces). */
+export const INSULATION_WORK = ['Replace damaged pieces', 'Remove', 'Install new'];
 /** Damage must say what kind (Nathan 2026-12-04). */
 /** What the damaged lumber is; the rep can type anything else. */
 export const DAMAGED_LUMBER = ['Joist', 'Beam / girder', 'Sill plate', 'Band board', 'Subfloor', 'Post'];
@@ -77,6 +85,7 @@ export const MARK_KINDS: KindInfo[] = [
   { kind: 'drain', label: 'Drain line', plural: 'drain lines', color: '#0284c7', shape: 'line', group: 'Moisture' },
   // Vent cover (Nathan 2026-12-14): drop one on each foundation vent that gets closed off; the count shows in the box.
   { kind: 'vent_cover', label: 'Vent cover', plural: 'vent covers', color: '#0f766e', shape: 'vent', group: 'Moisture' },
+  { kind: 'insulation', label: 'Insulation', plural: 'insulation', color: '#ca8a04', shape: 'pin', letter: 'IN', group: 'Moisture', sized: true, noCount: true, sizeLabel: 'Work', sizes: INSULATION_WORK },
   { kind: 'vapor', label: 'Vapor barrier', plural: 'vapor barrier', color: '#0d9488', shape: 'pin', letter: 'V', group: 'Moisture', sized: true, noCount: true, sizeLabel: 'Thickness', sizes: VAPOR_SIZES },
   { kind: 'termite', label: 'Termite evidence', plural: 'termite evidence', color: '#7c2d12', shape: 'glyph', letter: 'T', group: 'Termite', numbered: true },
   { kind: 'termite_damage', label: 'Termite damage', plural: 'termite damage', color: '#dc2626', shape: 'burst', letter: 'TD', group: 'Termite', numbered: true },
@@ -85,6 +94,8 @@ export const MARK_KINDS: KindInfo[] = [
   { kind: 'exclusion', label: 'Exclusion (rodent entry)', plural: 'exclusion points', color: '#dc2626', shape: 'x', group: 'Exclusion', numbered: true },
   { kind: 'screen_vent', label: 'Screen vent', plural: 'screen vents', color: '#dc2626', shape: 'vent', group: 'Exclusion' },
   { kind: 'drip_edge', label: 'Custom drip edge', plural: 'custom drip edge', color: '#b45309', shape: 'line', solid: true, letter: 'DE', group: 'Exclusion' },
+  // Siding shield (Ricky Schmitt 2026-12-28, as in ArcSite): a solid line along the walls that get it, measured in feet.
+  { kind: 'siding_shield', label: 'Siding shield', plural: 'siding shield', color: '#0e7490', shape: 'line', solid: true, letter: 'SS', group: 'Exclusion' },
   { kind: 'damage', label: 'Damage', plural: 'damage', color: '#c0392b', shape: 'pin', group: 'Findings', numbered: true, sized: true, noCount: true, fixed: true, sizeLabel: 'Type', sizes: DAMAGE_TYPES },
   // Damaged lumber (Tyler 2026-12-14): a red dashed line along the bad joist, beam or sill, numbered, with what it is.
   { kind: 'damaged_lumber', label: 'Damaged lumber', plural: 'damaged lumber', color: '#b91c1c', shape: 'line', group: 'Findings', numbered: true, sized: true, noCount: true, sizeLabel: 'What', sizes: DAMAGED_LUMBER },
@@ -305,7 +316,7 @@ export function productCounts(sections: Pick<Section, 'marks'>[]): string[] {
     const ms = all.filter(m => m.kind === k.kind);
     if (!ms.length) continue;
     if (k.kind === 'area') { out.push(`${ms.length} ${ms.length === 1 ? 'inaccessible area' : k.plural} (${Math.round(ms.reduce((t, m) => t + boxSf(m.pts[0], m.pts[1]), 0))} sq ft)`); continue; }
-    if (k.kind === 'drip_edge') { // quoted by the foot (Bishop 2026-12-21)
+    if (k.kind === 'drip_edge' || k.kind === 'siding_shield') { // quoted by the foot (Bishop 2026-12-21, Ricky 2026-12-28)
       const ft = ms.reduce((t, m) => t + m.pts.slice(1).reduce((u, q, i) => u + Math.hypot(q.x - m.pts[i].x, q.y - m.pts[i].y), 0), 0);
       out.push(`${k.label} (${Math.round(ft)} ft)`); continue;
     }
@@ -377,7 +388,7 @@ function drawingMap(sections: Section[], isExtra: (s: Section) => boolean, crew:
         note: textLines(m.note ?? '').join('\n'), section: m.section, size: m.textFt ?? TEXT_FT };
       return { n: m.n, kind: m.kind, label: named ? m.size!.trim() : k.label, color: k.color, shape: k.shape, letter: k.letter ?? '',
         pts: m.pts.map(p => ({ x: r(p.x), y: r(p.y) })),
-        note: [sz, (m.note ?? '').trim()].filter(Boolean).join(' - '),
+        note: [sz, isStraightKind(m.kind) && m.work ? (m.work === 'replace' ? 'replace' : 'add new') : '', (m.note ?? '').trim()].filter(Boolean).join(' - '),
         section: m.section, ...(m.scale && m.scale !== 1 && k.shape !== 'line' ? { scale: m.scale } : {}) };
     }),
     counts: productCounts(sections),

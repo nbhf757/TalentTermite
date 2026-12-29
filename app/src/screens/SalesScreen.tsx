@@ -16,8 +16,9 @@ const TEAM: Record<string, string> = { homeowner: 'Homeowner sales', foundation:
 /** Open proposals sit here too for office, managers and admins (Nathan 2026-12-14); reps keep their own Open tab. */
 /** Tech leads (pest techs' "I saw something", Nathan 2026-12-15) sit next to open proposals. */
 /** Leads by source (cost per lead / per sale by marketing source, Nathan 2026-12-15) for admins and managers. */
-type SalesTab = 'period' | 'all' | 'open' | 'tech' | 'leads';
-export default function SalesScreen({ onClose, openList, techLeads, leads }: { onClose: () => void; openList?: ReactNode; techLeads?: ReactNode; leads?: ReactNode }) {
+/** New leads (homeowner leads nobody has booked yet, Nathan 2026-12-26) for office, managers and admins. */
+type SalesTab = 'period' | 'all' | 'open' | 'tech' | 'leads' | 'new';
+export default function SalesScreen({ onClose, openList, techLeads, leads, newLeads }: { onClose: () => void; openList?: ReactNode; techLeads?: ReactNode; leads?: ReactNode; newLeads?: ReactNode }) {
   const [tab, setTabRaw] = useState<SalesTab>(() => (sessionStorage.getItem('talent_sales_tab') as SalesTab | null) ?? 'period');
   const setTab = (t: SalesTab) => { setTabRaw(t); sessionStorage.setItem('talent_sales_tab', t); };
   if (tab === 'tech' && techLeads) return (
@@ -27,7 +28,7 @@ export default function SalesScreen({ onClose, openList, techLeads, leads }: { o
           <h2>Sales</h2>
           <button onClick={onClose}>Back</button>
         </div>
-        <SalesChips tab={tab} setTab={setTab} hasOpen={!!openList} hasTech hasLeads={!!leads} />
+        <SalesChips tab={tab} setTab={setTab} hasOpen={!!openList} hasTech hasLeads={!!leads} hasNew={!!newLeads} />
       </div>
       {techLeads}
     </>
@@ -39,10 +40,20 @@ export default function SalesScreen({ onClose, openList, techLeads, leads }: { o
           <h2>Sales</h2>
           <button onClick={onClose}>Back</button>
         </div>
-        <SalesChips tab={tab} setTab={setTab} hasOpen hasTech={!!techLeads} hasLeads={!!leads} />
+        <SalesChips tab={tab} setTab={setTab} hasOpen hasTech={!!techLeads} hasLeads={!!leads} hasNew={!!newLeads} />
       </div>
       {openList}
     </>
+  );
+  if (tab === 'new' && newLeads) return (
+    <div className="screen">
+      <div className="row-between">
+        <h2>Sales</h2>
+        <button onClick={onClose}>Back</button>
+      </div>
+      <SalesChips tab={tab} setTab={setTab} hasOpen={!!openList} hasTech={!!techLeads} hasLeads={!!leads} hasNew />
+      {newLeads}
+    </div>
   );
   if (tab === 'leads' && leads) return (
     <div className="screen">
@@ -50,7 +61,7 @@ export default function SalesScreen({ onClose, openList, techLeads, leads }: { o
         <h2>Sales</h2>
         <button onClick={onClose}>Back</button>
       </div>
-      <SalesChips tab={tab} setTab={setTab} hasOpen={!!openList} hasTech={!!techLeads} hasLeads />
+      <SalesChips tab={tab} setTab={setTab} hasOpen={!!openList} hasTech={!!techLeads} hasLeads hasNew={!!newLeads} />
       {leads}
     </div>
   );
@@ -60,7 +71,7 @@ export default function SalesScreen({ onClose, openList, techLeads, leads }: { o
         <h2>Sales</h2>
         <button onClick={onClose}>Back</button>
       </div>
-      <SalesChips tab={tab} setTab={setTab} hasOpen={!!openList} hasTech={!!techLeads} hasLeads={!!leads} />
+      <SalesChips tab={tab} setTab={setTab} hasOpen={!!openList} hasTech={!!techLeads} hasLeads={!!leads} hasNew={!!newLeads} />
       {tab === 'period' ? <Scorecard /> : <AllTime />}
       <section className="card">
         <strong>Not on this page yet</strong>
@@ -72,11 +83,12 @@ export default function SalesScreen({ onClose, openList, techLeads, leads }: { o
   );
 }
 
-function SalesChips({ tab, setTab, hasOpen, hasTech = false, hasLeads = false }: { tab: string; setTab: (t: SalesTab) => void; hasOpen: boolean; hasTech?: boolean; hasLeads?: boolean }) {
+function SalesChips({ tab, setTab, hasOpen, hasTech = false, hasLeads = false, hasNew = false }: { tab: string; setTab: (t: SalesTab) => void; hasOpen: boolean; hasTech?: boolean; hasLeads?: boolean; hasNew?: boolean }) {
   return (
     <div className="chips">
       <button className={tab === 'period' ? 'primary' : ''} onClick={() => setTab('period')}>Scorecard</button>
       <button className={tab === 'all' ? 'primary' : ''} onClick={() => setTab('all')}>Sold by month</button>
+      {hasNew && <button className={tab === 'new' ? 'primary' : ''} onClick={() => setTab('new')}>New leads</button>}
       {hasOpen && <button className={tab === 'open' ? 'primary' : ''} onClick={() => setTab('open')}>Open proposals</button>}
       {hasTech && <button className={tab === 'tech' ? 'primary' : ''} onClick={() => setTab('tech')}>Tech leads</button>}
       {hasLeads && <button className={tab === 'leads' ? 'primary' : ''} onClick={() => setTab('leads')}>Leads by source</button>}
@@ -107,20 +119,21 @@ function Scorecard() {
         <table className="score">
           <thead>
             <tr>
-              <th>Rep</th><th title="Appointments run on the rep's route: inspections, sit-downs and WDIs">Appts</th><th title="Proposals sent in the period (app, SmarterLaunch, ArcSite)">Quoted</th><th>Quoted $</th><th title="Proposals still open today, any date">Open $</th><th title="Completed inspection visits on the rep's route (repeat visit within 90 days counts once)">Inspections</th>
+              <th>Rep</th><th title="Appointments run on the rep's route: inspections, annual inspections, sit-downs and WDIs">Appts</th><th title="Homes sent a proposal in the period (app, SmarterLaunch, ArcSite). Several options for one home count once.">Quoted</th><th title="Adds up every option sent, so a home with three options counts all three">Quoted $</th><th title="Proposals still open today, any date">Open $</th><th title="Completed inspection visits on the rep's route (repeat visit within 90 days counts once)">Inspections</th>
               <th title="Proposal sit-down visits">Sit-downs</th><th title="Completed WDI (TMR) inspections on the rep's route">WDIs</th>
+              <th title="Completed annual inspections, Sentricon annuals included. They count in Appts, not in Won or Close rate.">Annuals</th>
               <th title="Inspected customers who signed anything within 90 days">Won</th>
               <th title="Won ÷ inspections. Recent inspections can still close, so the current month rises over time.">Close rate</th>
               <th title="Median days from inspection to signed">Days to win</th>
               <th title="FieldRoutes 'Sold by' this rep, by date added">Sold</th><th>Sold $</th><th>Avg sale</th>
-              <th title="Sold, then cancelled before any work">Cancelled</th><th title="Inspections, sit-downs and WDIs booked from today on">Booked ahead</th>
+              <th title="Sold, then cancelled before any work">Cancelled</th><th title="Inspections, annual inspections, sit-downs and WDIs booked from today on">Booked ahead</th>
             </tr>
           </thead>
           {groups.map(g => {
             const t = teamRow(g.rows, data.ins, today);
             return (
               <tbody key={g.team}>
-                <tr className="group-row"><td colSpan={16}>{TEAM[g.team] ?? g.team}</td></tr>
+                <tr className="group-row"><td colSpan={17}>{TEAM[g.team] ?? g.team}</td></tr>
                 {g.rows.map(r => <Row key={r.rep.employee_id} r={r} onClick={() => setOpen(open === r.rep.employee_id ? null : r.rep.employee_id)} active={open === r.rep.employee_id} />)}
                 {g.rows.length > 1 && <Row r={{ ...t, rep: { employee_id: g.team, name: 'Total', team: g.team, sort: 0 } }} total />}
               </tbody>
@@ -129,7 +142,7 @@ function Scorecard() {
         </table>
       </div>
       {open && rows.some(r => r.rep.employee_id === open) && <RepDetail r={rows.find(r => r.rep.employee_id === open)!} data={data} today={today} onClose={() => setOpen(null)} />}
-      <p className="small muted">Won and close rate follow the customer, whoever entered the sale; Sold follows FieldRoutes' Sold by. Most sales sign within a week of the inspection, so the current month's close rate still rises. Nothing here changes FieldRoutes.</p>
+      <p className="small muted">Quoted counts each home once; Quoted $ adds up every option sent. Appts adds up inspections, sit-downs, WDIs and annual inspections. Close rate uses the Inspections column only. Won and close rate follow the customer, whoever entered the sale; Sold follows FieldRoutes' Sold by. Most sales sign within a week of the inspection, so the current month's close rate still rises. Nothing here changes FieldRoutes.</p>
       <p className="small muted"><strong>Not full data:</strong> WDIs count by whose route the visit sat on in FieldRoutes; January to July most WDIs sat on William Silva's and Andrew Ames' routes, so the WDI team's counts are low for those months. Calls, texts and talk time aren't connected.</p>
     </>
   );
@@ -138,7 +151,7 @@ function Scorecard() {
 function Row({ r, onClick, active, total }: { r: RepScore; onClick?: () => void; active?: boolean; total?: boolean }) {
   return (
     <tr className={`${total ? 'total-row' : ''}${active ? ' active' : ''}`} onClick={onClick} style={onClick ? { cursor: 'pointer' } : undefined}>
-      <td>{r.rep.name}{onClick && <span className="muted small"> {active ? '▾' : '▸'}</span>}</td><td>{r.appts}</td><td>{r.quotedCount}</td><td>{$(r.quotedValue)}</td><td>{$(r.openValue)}</td><td>{r.inspections}{r.foundation > 0 && <span className="muted small"> ({r.foundation} fdn)</span>}</td><td>{r.sitDowns}</td><td>{r.wdis}</td>
+      <td>{r.rep.name}{onClick && <span className="muted small"> {active ? '▾' : '▸'}</span>}</td><td>{r.appts}</td><td>{r.quotedCount}</td><td>{$(r.quotedValue)}</td><td>{$(r.openValue)}</td><td>{r.inspections}{r.foundation > 0 && <span className="muted small"> ({r.foundation} fdn)</span>}</td><td>{r.sitDowns}</td><td>{r.wdis}</td><td>{r.annuals}</td>
       <td>{r.won}</td><td>{pct(r.closeRate)}</td><td>{days(r.medianDays)}</td>
       <td>{r.soldCount}</td><td>{$(r.soldValue)}</td><td>{$(r.avgSale)}</td>
       <td className={r.cancelledCount ? 'warn-text' : ''}>{r.cancelledCount ? `${r.cancelledCount} (${$(r.cancelledValue)})` : '0'}</td><td>{r.upcoming}</td>

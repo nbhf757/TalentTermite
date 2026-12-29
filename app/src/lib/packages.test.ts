@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fallback from '../data/fallback_prices.json';
 import type { BookItem } from './priceBook';
-import { buildPackages, defaultPackaging, packageFor, scopeText } from './packages';
+import { autoPitch, buildPackages, defaultPackaging, packageFor, scopeText } from './packages';
 
 const items = fallback.items as BookItem[];
 const get = (name: string) => items.find(i => i.name === name)!;
@@ -66,5 +66,19 @@ describe('bundle packages (Nathan 2026-12-18)', () => {
     expect(out[0].lines.map(l => l.key)).toEqual(['k0', 'k1']);
     // a bundle that is no longer on the proposal falls back to the usual packages
     expect(buildPackages(lines, { ...p, bundles: {} }).some(x => x.key === 'b:x')).toBe(false);
+  });
+
+  it('fits the package line to what is in it (Ricky 2026-12-28)', () => {
+    const it_ = (name: string) => ({ item: { name } as BookItem });
+    expect(autoPitch('exterior', [it_('Exclusion (seal entry point)')])).toBe('Seals the outside of your home against pest entry.');
+    expect(autoPitch('exterior', [it_('Siding Shield')])).toMatch(/water and pest/);
+    expect(autoPitch('termite', [it_('Termidor HE Termite Treatment')])).toBe('Treats your home for subterranean termites.');
+    expect(autoPitch('termite', [it_('Termidor HE Termite Treatment'), it_('Fungus/Beetle Treatment')])).toMatch(/wood-destroying/);
+  });
+
+  it("uses the rep's own package description when written", () => {
+    const item = { id: 'x', name: 'Exclusion (seal entry point)', section: 'pest', unit: 'each', unit_price: 200 } as unknown as BookItem;
+    const pk = { ...defaultPackaging(), pitches: { exterior: 'Our words.' } };
+    expect(buildPackages([{ key: 'a', item, qty: 1 }], pk)[0].pitch).toBe('Our words.');
   });
 });

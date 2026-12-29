@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DrawingScreen, { newSection, sectionIsExtra } from './screens/DrawingScreen';
+import { offer3d } from './lib/crawl3d';
 import DrawingBoundary from './components/DrawingBoundary';
 import { crewDrawing, drawingProblems, proposalPlan, woodCounts } from './lib/crewMarks';
 import { drawingForProposal, drawingTitle } from './lib/drawingImage';
 import InspectionScreen from './screens/InspectionScreen';
-import WorkScreen, { emptyWork, type Work } from './screens/WorkScreen';
+import WorkScreen, { emptyWork, workIsSellable, type Work } from './screens/WorkScreen';
 import CustomerScreen, { emptyCustomer, type Brand, type Customer } from './screens/CustomerScreen';
 import ProposalScreen, { emptySignoff, type Signoff } from './screens/ProposalScreen';
 import { totals, type Section } from './lib/footprint';
@@ -16,7 +17,7 @@ import { copyName, copyState, missingItems, type CopyOf } from './lib/duplicateP
 import { canSaveDraft, deleteProposalDraft, draftChanged, saveProposalDraft, type DraftRow } from './lib/proposalDrafts';
 import { supabase } from './lib/supabase';
 import SignIn, { ALLOWED_DOMAIN, isAllowedEmail, useSession } from './components/SignIn';
-import { buildSubmission, submitProposal } from './lib/submit';
+import { buildSubmission, customerScene, submitProposal } from './lib/submit';
 import PriceEditor from './screens/PriceEditor';
 import OutsideProposals from './components/OutsideProposals';
 import OpenProposals from './screens/OpenProposals';
@@ -30,9 +31,11 @@ import { MoistureScreen, NpmaScreen, WdiAgent, WdiSetup } from './screens/WdiFor
 import WdiReportScreen from './screens/WdiReportScreen';
 import FeedbackButton from './components/FeedbackButton';
 import { usePastWork } from './lib/pastWork';
+import { checkFor, homeKey, isTester, readPhotos, type CheckState } from './lib/photoInspection';
 import { ensureUploaded } from './lib/repPhotos';
 import ScheduleScreen from './screens/ScheduleScreen';
 import BoardScreen from './screens/BoardScreen';
+import NewLeads from './screens/NewLeads';
 import SalesScreen from './screens/SalesScreen';
 import LeadsBySource from './screens/LeadsBySource';
 import PestHome from './screens/PestHome';
@@ -47,6 +50,7 @@ import CrewLeadHome from './screens/CrewLeadHome';
 import { myCrew } from './lib/crewGame';
 import OwnersScreen from './screens/OwnersScreen';
 import OwnerHome from './screens/OwnerHome';
+import ProcessMapScreen from './screens/ProcessMapScreen';
 import MonthStrip from './components/MonthStrip';
 import SearchPanel from './components/SearchPanel';
 import HelpPanel from './components/HelpPanel';
@@ -103,6 +107,7 @@ export default function App() {
   const [serviceManager, setServiceManager] = useState(false); // Service tab (public.service_managers, e.g. Ian)
   const [homeUser, setHomeUser] = useState(false); // Nathan's home screen (public.home_users)
   const [agentRep, setAgentRep] = useState(false); // rep who also has an agent list (public.agent_reps, e.g. Jared)
+  const [processMap, setProcessMap] = useState(false); // process map viewers (public.process_map_viewers)
   const [pestLead, setPestLead] = useState(false); // pest lead (Mike Lemley) sees every tech (public.pest_techs.is_lead)
   // Main tabs (Nathan 2026-12-10, layout from Heartwood Stringline). A refresh keeps the tab you were on.
   const [view, setViewRaw] = useState<View | null>(null);
@@ -117,7 +122,7 @@ export default function App() {
   }, []);
   const setView = (v: View) => { setViewRaw(v); setSub(null); setMoreOpen(false); sessionStorage.setItem('talent_view', v); window.scrollTo(0, 0); };
   useEffect(() => {
-    if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); setServiceManager(false); return; }
+    if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); setServiceManager(false); setProcessMap(false); return; }
     Promise.all([
       supabase.from('profiles').select('role, full_name').eq('id', session.user.id).maybeSingle(),
       supabase.rpc('is_owner'),
@@ -128,7 +133,8 @@ export default function App() {
       supabase.rpc('service_access'),
       supabase.rpc('is_home_user'),
       supabase.rpc('my_agent_rep'),
-    ]).then(([{ data }, own, lead, pe, pt, sm, sa, hu, ar]) => {
+      supabase.rpc('is_process_map_viewer'),
+    ]).then(([{ data }, own, lead, pe, pt, sm, sa, hu, ar, pm]) => {
       setPestLead(!!pt?.lead);
       const r = data?.role ?? '';
       const o = own.data === true;
@@ -138,8 +144,9 @@ export default function App() {
       setServiceManager(svc); setServiceFirst(svcFirst);
       const home = hu.data === true; setHomeUser(home);
       const agentR = typeof ar.data === 'string' && ar.data !== ''; setAgentRep(agentR);
+      const map = pm.data === true; setProcessMap(map);
       setRole(r); setFullName(data?.full_name ?? ''); setIsAdmin(r === 'admin'); setIsOwner(o); setCrewLead(lead); setPriceEditor(p);
-      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc, serviceFirst: svcFirst, home, agentRep: agentR }));
+      setViewRaw(v => v ?? startView(r, sessionStorage.getItem('talent_view'), { crewLead: !!lead, owner: o, priceEditor: p, serviceManager: svc, serviceFirst: svcFirst, home, agentRep: agentR, processMap: map }));
     });
   }, [session]);
   // Search: Ctrl+K or Cmd+K, or / when not typing in a box.
@@ -269,7 +276,9 @@ export default function App() {
 
   useEffect(() => { if (session) loadPriceBook().then(setBook); }, [session]); // reload live prices after sign-in
   const sum = useMemo(() => ({ ...totals(sections), counts: woodCounts(sections) }), [sections]);
-  const suggestions = useMemo(() => suggest(answers), [answers]);
+  // On a slab home (slab drawn, no crawl space or basement), crawl findings are worded for the foundation (Ricky 2026-12-28).
+  const slab = useMemo(() => sections.some(s => s.includeInTotals && s.areaType === 'slab') && !sections.some(s => s.includeInTotals && (s.areaType === 'crawlspace' || s.areaType === 'basement')), [sections]);
+  const suggestions = useMemo(() => suggest(answers, { slab }), [answers, slab]);
 
   // The rep's photos for the customer upload before anything is sent; the paths are saved with the work.
   const workRef = useRef(work); workRef.current = work;
@@ -279,6 +288,28 @@ export default function App() {
     const next = { ...w, repPhotos: up };
     setWork(next); return next;
   }, []);
+
+  // Photos draft the inspection (Nathan 2026-12-24). Runs here, not on the step, so the rep can keep working while it reads.
+  const home = homeKey(customer.address, customer.city);
+  const homeRef = useRef(home); homeRef.current = home;
+  const [reads, setReads] = useState<{ home: string; state: CheckState }>({ home: '', state: { status: 'idle' } });
+  const readState: CheckState = reads.home === home ? reads.state : { status: 'idle' };
+  const photoTester = isTester(session?.user.email); // a draft they made can be opened by someone else, who sees no check
+  const photoCheck = photoTester ? checkFor(work.photoCheck, customer.address, customer.city) : undefined;
+  const readHomePhotos = useCallback(async () => {
+    const h = homeRef.current, put = (state: CheckState) => setReads(r => (state.status === 'reading' || r.home === h ? { home: h, state } : r));
+    put({ status: 'reading' });
+    try {
+      const c = await readPhotos(customer.address, customer.city);
+      // The rep may have moved on to another customer while this ran.
+      if (homeRef.current === h) setWork(w => ({ ...w, photoCheck: { ...c, ok: checkFor(w.photoCheck, customer.address, customer.city)?.ok } }));
+      put({ status: 'idle' });
+    } catch (e) { put({ status: 'error', note: (e as Error).message }); }
+  }, [customer.address, customer.city]);
+  // Never read for this proposal? Read once from the Work step on, so the check is ready before the proposal is shown or sent.
+  const autoRead = photoTester && (step === 'Work' || step === 'Proposal') && !wdi.on && !!session && !!customer.address.trim() && !photoCheck && reads.home !== home
+    && !signoff.signedAt && signoff.unsigned?.status !== 'saved' && Object.keys(answers).some(k => k.startsWith('crawl_') && answers[k].value !== 'Not inspected');
+  useEffect(() => { if (autoRead) readHomePhotos(); }, [autoRead, readHomePhotos]);
 
   // Send a signed proposal to the office; retried on sign-in, coming back online, and "Try now".
   const photos = usePastWork(); // past-work photos synced from SharePoint (Nathan 2026-12-10)
@@ -293,6 +324,7 @@ export default function App() {
       const payload = buildSubmission({
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
         clientRef: so.clientRef, sections, answers, customerSig: so.customerSig, repSig: so.repSig, signedAt: so.signedAt, customerPrintName: so.customerPrintName, photos,
+        crawl3d: await customerScene({ brand, customer, book, totals: sum, work, suggestions, comments, method: so.method, sections, answers }),
       });
       const r = await submitProposal({ ...payload, drawing_image: await drawingForProposal(crewDrawing(sections, sectionIsExtra), drawingTitle(customer, fullName)) });
       setSignoff({ ...so, save: { status: 'saved', number: r.number, emailed: r.emailed, emailNote: r.email_note, frNote: r.fr?.note, frTasks: r.fr?.task_ids?.length, frDoc: !!r.fr?.document_id } });
@@ -310,6 +342,7 @@ export default function App() {
       const r = await submitProposal({ ...buildSubmission({
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
         clientRef: so.clientRef, sections, answers, customerSig: null, repSig: null, signedAt: null, photos,
+        crawl3d: await customerScene({ brand, customer, book, totals: sum, work, suggestions, comments, method: so.method, sections, answers }),
       }), email_to_sign: emailToSign, drawing_image: await drawingForProposal(crewDrawing(sections, sectionIsExtra), drawingTitle(customer, fullName)) });
       setSignoff({ ...so, unsigned: { status: 'saved', number: r.number, at: new Date().toISOString(), frNote: r.fr?.note, frDoc: !!r.fr?.document_id,
         emailedTo: r.sign_emailed ? customer.email : undefined, emailNote: emailToSign ? r.sign_note : undefined } });
@@ -403,12 +436,12 @@ export default function App() {
 
   // Which screen the rep is on and which proposal, sent with each feedback note.
   const v: View = view ?? 'proposal';
-  const fbScreen = v === 'home' ? 'Home' : v === 'agents' ? 'My agents' : v === 'crew' ? 'Crews' : v === 'pest' ? 'Pest techs' : v === 'service' ? 'Service' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
+  const fbScreen = v === 'home' ? 'Home' : v === 'map' ? 'Process map' : v === 'agents' ? 'My agents' : v === 'crew' ? 'Crews' : v === 'pest' ? 'Pest techs' : v === 'service' ? 'Service' : v === 'board' ? 'Schedule board' : v === 'sales' ? 'Sales reps' : v === 'wdis' ? 'WDIs' : v === 'open' ? 'Open proposals'
     : v === 'schedule' ? 'Schedule' : v === 'owners' ? 'Owners' : sub === 'materials' ? 'Materials' : sub === 'education' ? 'Educational material' : v === 'prices' ? 'Prices'
     : wdi.on ? `WDI: ${shownStep}` : shownStep;
   const fbProposal = wdi.on ? (wdi.send?.status === 'sent' ? `WDI ${wdi.send.number}` : null)
     : signoff.save?.status === 'saved' ? signoff.save.number : signoff.unsigned?.status === 'saved' ? signoff.unsigned.number : null;
-  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager, serviceFirst, home: homeUser, agentRep });
+  const allTabs = tabsFor(role, { crewLead: !!crewLead, owner: isOwner, priceEditor, serviceManager, serviceFirst, home: homeUser, agentRep, processMap });
   const tabs = barTabs(allTabs);
   const phone = splitForPhone(tabs);
   const canPrices = allTabs.some(t => t.view === 'prices');
@@ -454,14 +487,16 @@ export default function App() {
       : v === 'schedule' ? <main><ScheduleScreen myId={session.user.id} role={role} onStart={startFromAppointment} /></main>
       : v === 'agents' && agentRep ? <main><AgentHome /></main>
       : v === 'wdis' ? <main><WdiList onRevise={revise} onClose={back} /></main>
-      : v === 'board' ? <main><BoardScreen onClose={back} /></main>
+      : v === 'board' ? <main><BoardScreen role={role} onClose={back} /></main>
       : v === 'crew' ? <main>{['admin', 'manager', 'office'].includes(role) ? <CrewGameScreen canPickCrew /> : <CrewLeadHome />}</main>
       : v === 'sales' ? <main><SalesScreen onClose={back}
           openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onDuplicateDraft={duplicateDraft} /><OutsideProposals /></>}
           techLeads={<PestLeads />}
+          newLeads={<NewLeads canSeeNumbers={['admin', 'manager'].includes(role)} />}
           leads={['admin', 'manager'].includes(role) ? <LeadsBySource canEditSpend={role === 'admin'} /> : undefined} /></main>
       : v === 'pest' ? <main><PestOffice onClose={back} /></main>
       : v === 'service' && allTabs.some(t => t.view === 'service') ? <main><ServiceScreen /></main>
+      : v === 'map' && processMap ? <main className="pm-main"><ProcessMapScreen /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
       : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onDuplicateDraft={duplicateDraft} onClose={back} /></main>
@@ -492,14 +527,15 @@ export default function App() {
           onMakeProposal={() => { setWdi({ ...wdi, on: false }); setWork({ ...work, closing: true, down: {} }); setStep('Proposal'); }} />}
         {shownStep === 'Drawing' && <DrawingBoundary><DrawingScreen sections={sections} setSections={setSections} customer={customer} rep={fullName} /></DrawingBoundary>}
         {shownStep === 'Inspection' && (
-          <InspectionScreen answers={answers} onChange={setAnswers} comments={comments} onComments={setComments} />
+          <InspectionScreen answers={answers} onChange={setAnswers} comments={comments} onComments={setComments}
+            photoDraft={wdi.on || !photoTester ? undefined : { check: photoCheck, state: readState, canRead: !!customer.address.trim(), onRead: readHomePhotos }} />
         )}
         {shownStep === 'Work' && (
           <WorkScreen book={book} totals={sum} suggestions={suggestions} work={work} onChange={setWork} photos={photos} extrasFor={wdi.on ? 'pre-listing report' : 'proposal'}
-            property={{ address: customer.address, city: customer.city }} />
+            property={{ address: customer.address, city: customer.city }} spotsFrom={!wdi.on && offer3d(sections, workIsSellable(work, book, sum).quote.total) ? sections : undefined} />
         )}
         {shownStep === 'Proposal' && (
-          <ProposalScreen photos={photos} plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
+          <ProposalScreen sections={sections} photoCheck={photoCheck} photoState={readState} onReadPhotos={readHomePhotos} onInspection={() => goStep('Inspection')} photos={photos} plan={proposalPlan(sections, sectionIsExtra)} drawingIssues={drawIssues} brand={brand} customer={customer} book={book} totals={sum} work={work} suggestions={suggestions} answers={answers}
             comments={comments} signoff={signoff} onSignoff={setSignoff} onRetry={trySend} onSaveUnsigned={saveUnsigned} onWork={setWork} />
         )}
         <div className={si < steps.length - 1 ? 'step-foot pinned' : 'step-foot'}>
