@@ -115,3 +115,15 @@ describe('custom item (Nathan 2026-12-22)', () => {
     expect(lineTotal({ item: withOverride(c, { customPrice: 900 }), qty: 1 })).toBe(900);
   });
 });
+
+describe('Talent Plus billed quarterly (Nathan 2026-12-29)', () => {
+  const plus = { section: 'recurring', name: 'Talent Plus', initial_price: 200, recurring_price: 59, recurring_interval: 'month' as string | null };
+  it('keeps the start price and bills 3 months each quarter', () => {
+    expect(withOverride(plus, { billing: 'quarter' })).toMatchObject({ initial_price: 200, recurring_price: 177, recurring_interval: 'quarter' });
+    expect(withOverride(plus, { billing: 'quarter', recurringPrice: 55 })).toMatchObject({ recurring_price: 165, recurring_interval: 'quarter' });
+    expect(withOverride(plus, {})).toMatchObject({ recurring_price: 59, recurring_interval: 'month' });
+  });
+  it('only for the approved plans', () => {
+    expect(withOverride({ ...plus, name: 'Talent Premium' }, { billing: 'quarter' })).toMatchObject({ recurring_interval: 'month', recurring_price: 59 });
+  });
+});

@@ -257,7 +257,7 @@ export function savedLines(input: Pick<ProposalInput, 'book' | 'totals' | 'work'
   const pkgOf = new Map(v.packages.flatMap(p => p.lines.map((l, i) => [l.key, { name: p.name, scope: p.scope[i] }] as const)));
   return v.lines.map((l, i) => ({
     price_item_id: /^[0-9a-f-]{36}$/.test(l.item.id) ? l.item.id : null,
-    section: l.item.section, name: l.item.name + (l.variant ? ` (${l.variant})` : ''),
+    section: l.item.section, name: l.item.name + (l.variant ? ` (${l.variant})` : '') + (l.item.section === 'recurring' && l.item.recurring_interval === 'quarter' ? ' (billed quarterly)' : ''),
     description: pkgOf.get(l.key)?.scope ?? l.item.description,
     qty: l.qty, unit: l.item.unit, unit_price: l.item.unit_price,
     line_total: lineTotal({ item: l.item, qty: l.qty }),

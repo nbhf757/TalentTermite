@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Section, Totals } from '../lib/footprint';
 import type { BookItem, PriceBook } from '../lib/priceBook';
 import {
-  defaultQty, downPayment, lineTotal, MILITARY_PCT, isCustomItem, quote, recurringSummary, withOverride, type PriceOverride,
+  defaultQty, downPayment, lineTotal, MILITARY_PCT, isCustomItem, canBillQuarterly, quote, recurringSummary, withOverride, type PriceOverride,
 } from '../lib/pricing';
 import type { Suggestion } from '../lib/suggestions';
 import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, realEstateOnlyBarrier, TAPED_BARRIER, TOP_DOWN_SUBFLOOR, VARIANTS, withTapedBarrier } from '../lib/variants';
@@ -188,6 +188,12 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                       {b.recurring_price != null && (
                         <label>{EVERY[b.recurring_interval ?? ''] ?? 'Recurring'} $
                           <PriceInput value={l.recurringPrice} book={b.recurring_price} onChange={v => patchLine(l.key, { recurringPrice: v })} /></label>
+                      )}
+                      {canBillQuarterly(b) && (
+                        <label className="check">
+                          <input type="checkbox" checked={l.billing === 'quarter'} onChange={e => patchLine(l.key, { billing: e.target.checked ? 'quarter' : undefined })} />
+                          Bill quarterly ({$((l.recurringPrice ?? b.recurring_price ?? 0) * 3)} a quarter)
+                        </label>
                       )}
                     </div>
                   );
