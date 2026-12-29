@@ -59,12 +59,16 @@ export const HELP: HelpSection[] = [
     { title: 'Streaks and callbacks', text: 'A day counts toward the streak when the crew earns 90% of the 100-point goal. A light day (under 100 booked) never breaks the streak; it adds to it only when the lead tapped Ask for more work (which texts the office), the crew finished everything booked including new work, and GPS shows 5+ hours on site. Asking and then not finishing is a miss. Office: asks show at the top of the Crews tab. Days with no crew work, rain days and days a manager excuses don\'t break it. Workmanship callbacks (and Service Quality Assurance reservices the office has not tagged yet) cost 25 points on the day of the callback.' },
   ]},
   { title: 'Help and feedback', topics: [
+    { title: 'How-to videos', text: 'Tap Videos at the top of Help for short videos that show how to use the app. Tap one to play it, and tap the full screen button on the player to make it bigger. Videos need signal.' },
+    { title: 'Add a how-to video', roles: ['admin'], text: 'Help > Videos > Add a video. Give it a title, pick an MP4 or MOV up to 50 MB (or paste a link), and choose who sees it. Edit changes, hides or removes one, and Move up changes the order. No app update is needed.' },
     { title: 'Leave feedback', text: 'Press Feedback at the bottom right of any screen, type or say what should change, and send. A picture of the screen goes with it. My notes shows what happened to each one.' },
     { title: 'What\'s new', text: 'A list of changes pops up once after each update. See them all under Update history at the bottom of Help.' },
   ]},
 ];
 
 export const UPDATES: Update[] = [
+  { id: '2026-12-29-videos', date: 'Dec 29, 2026', title: 'How-to videos in Help', roles: STAFF,
+    text: 'Help now has a Videos section with short videos that show how to use the app. Tap Help at the top, then Videos. More will be added over time.' },
   { id: '2026-12-28-annual-appts', date: 'Dec 28, 2026', title: 'Sales scorecard: annual inspections and quotes by home', roles: OFFICE,
     text: 'On the Sales scorecard, Appts and Booked ahead now include annual inspections, Sentricon annuals too, because reps sell at them. A new Annuals column shows how many. Quoted now counts each home once, even when you send several options; Quoted $ still adds up every option. Close rate has not changed: it is still based on service, foundation and second opinion inspections.' },
   { id: '2026-12-26-new-leads', date: 'Dec 26, 2026', title: 'New leads list', roles: OFFICE,
