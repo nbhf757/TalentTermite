@@ -1,8 +1,9 @@
-// Proposal wording. Items marked DRAFT are Claude's first pass and need Nathan's approval before pilot.
+// Proposal wording. The contract items Virginia requires are in contract.ts and TERMS below.
 export const COMPANY = {
   legal: 'Talent Termite LLC',
-  address: '515 Central Drive, Virginia Beach, VA 23454',
-  license: 'License #14899',
+  address: '515 Central Drive, Suite 101, Virginia Beach, VA 23454',
+  // DPOR wants the number, class and specialties on the contract; checked on DPOR License Lookup 2026-12-29 (expires 2027-11-30).
+  license: 'VA Contractor #2705180370, Class A (HIC, RBC) | Pesticide Business #14899',
   phone: '(757) 530-4060',
   email: 'office@talenttermite.com',
 };
@@ -37,8 +38,60 @@ export const FINANCING = {
   apply: 'Scan a code below with your phone camera to prequalify with Regions Bank. Work is scheduled after approval.',
 };
 
-// DRAFT: awaiting Nathan's approval.
-export const TERMS_DRAFT = [
+/** Terms on every proposal. What 18VAC50-22-260 B 9 requires comes first; the letters are its items. */
+export const TERMS = [
+  { // i
+    title: 'Contractor',
+    text:
+      'Talent Termite LLC, doing business as Talent Pest Control and Talent Foundation Solutions, 515 Central Drive, Suite 101, ' +
+      'Virginia Beach, VA 23454. Virginia contractor license number 2705180370, Class A, with the Home Improvement (HIC) and ' +
+      'Residential Building (RBC) specialties.',
+  },
+  { // b, c, d
+    title: 'Work, materials and price',
+    text:
+      'The work and materials you asked for are the items listed under Recommended Solutions. The total cost, the down payment ' +
+      'and when the balance is due are shown under the total. There are no other progress payments. Any ongoing service you choose is billed as shown.',
+  },
+  { // e
+    title: 'Events beyond our control',
+    text:
+      'Some things can delay the work that we cannot control, such as bad weather, flooding, acts of God, supplier or material ' +
+      'shortages, permit or inspection delays, utility locating, illness, or not being able to get into the work area. Delays ' +
+      'caused by such events do not constitute abandonment of the job, and they are not included in calculating timeframes for ' +
+      'payment or performance. We will tell you about a delay and give you a new date.',
+  },
+  { // f
+    title: 'Permits, inspections and zoning',
+    text: 'Talent will comply with all local requirements for building permits, inspections, and zoning.',
+  },
+  { // g
+    title: 'Your right to cancel',
+    text:
+      'You may cancel this agreement for any reason, without penalty, until midnight of the third business day after you sign it. ' +
+      'Send or deliver a written notice to Talent at the address above; the attached Notice of Cancellation can be used. Any payment ' +
+      'you made will be returned within 10 days. The $250 same-day cancellation fee does not apply to a cancellation in this period.',
+  },
+  { // g, both parties. Notice and cure: Lindsey's feedback, Nathan approved 2026-12-18.
+    title: 'Termination for cause',
+    text:
+      'After that period, either party may end this agreement for cause only after giving the other written notice of the problem and ' +
+      '10 days to correct it. If the problem is corrected within that time, the agreement continues.',
+  },
+  { // j
+    title: 'Changes',
+    text:
+      'Any modification to this contract that changes the cost, materials, work to be performed, or estimated completion date ' +
+      'must be in writing and signed by all parties.',
+  },
+  {
+    title: 'Hidden conditions and further work',
+    text:
+      'This proposal is based on a visual inspection of areas that were reasonably accessible on the inspection date. ' +
+      'Conditions hidden behind walls, under floors or insulation, below grade, or otherwise out of view (including ' +
+      'additional wood damage, moisture, or pest activity) may be found once work begins. If they are, we will stop and ' +
+      'explain what we found, and any additional work will be quoted separately and done only under a written change signed by both of us.',
+  },
   {
     title: 'Cracking',
     text:
@@ -47,26 +100,16 @@ export const TERMS_DRAFT = [
       'may become more visible. Talent is not responsible for cosmetic cracking or for repairing finishes, and repair of ' +
       'such cracking is not included in this proposal unless listed above.',
   },
-  {
-    title: 'Hidden conditions and further work',
+  { // k
+    title: 'Virginia Contractor Transaction Recovery Fund',
     text:
-      'This proposal is based on a visual inspection of areas that were reasonably accessible on the inspection date. ' +
-      'Conditions hidden behind walls, under floors or insulation, below grade, or otherwise out of view (including ' +
-      'additional wood damage, moisture, or pest activity) may be found once work begins. If they are, we will stop and ' +
-      'explain what we found, and any additional work will be quoted separately and done only with your written approval.',
-  },
-  {
-    // Lindsey's feedback, Nathan approved 2026-12-18 ("Yes, with notice and cure").
-    title: 'Termination for cause',
-    text:
-      'Either party may end this agreement for cause only after giving the other written notice of the problem and ' +
-      '10 days to correct it. If the problem is corrected within that time, the agreement continues.',
+      'The Virginia Contractor Transaction Recovery Fund provides relief to eligible consumers who have lost money through the improper or ' +
+      'dishonest conduct of a licensed residential contractor. For claim information, contact the Board for Contractors: Recovery Fund Office, DPOR, ' +
+      '9960 Mayland Drive, Suite 400, Richmond, VA 23233, (804) 367-1559, RecoveryFund@dpor.virginia.gov.',
   },
   {
     title: 'Agreement',
-    text:
-      'Signing below accepts this proposal and enters into a service agreement with Talent for the work and prices shown. ' +
-      'The office will contact you to schedule.',
+    text: 'Signing below accepts this proposal and makes it a written contract with Talent for the work and prices shown.',
   },
 ];
 

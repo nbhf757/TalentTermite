@@ -19,6 +19,7 @@ export type SubmitInput = ProposalInput & {
   clientRef: string; sections: Section[]; answers: Answers;
   customerSig: string | null; repSig: string | null; signedAt: string | null; // all null = save unsigned
   customerPrintName?: string; // printed under the customer's signature
+  ack?: boolean; // the customer ticked both acknowledgments (state sheet read, right to cancel)
   photos?: Photo[]; // synced past-work photos (Nathan 2026-12-10)
   crawl3d?: Scene | null; // from customerScene(), when the rep included the 3D view
 };
@@ -66,12 +67,12 @@ export function buildSubmission(i: SubmitInput) {
     comments: i.comments,
     top_down_ack: !!i.work.topDownAck,
     doc: {
-      ...buildProposalDoc({ ...i, plan: proposalPlan(i.sections, sectionIsExtra), photos: i.photos ?? [] }, i.signedAt ? new Date(i.signedAt) : new Date()),
+      ...buildProposalDoc({ ...i, plan: proposalPlan(i.sections, sectionIsExtra), photos: i.photos ?? [], signed: !!i.signedAt }, i.signedAt ? new Date(i.signedAt) : new Date()),
       ...(i.crawl3d ? { crawl3d: i.crawl3d } : {}),
     },
     // Everything needed to reopen this proposal later on any device (signatures are never included).
     app_draft: { v: 1, brand: i.brand, customer: i.customer, sections: i.sections, answers: i.answers, comments: i.comments, work: i.work },
-    signatures: i.signedAt && i.customerSig && i.repSig ? { customer: i.customerSig, rep: i.repSig, ...(i.customerPrintName?.trim() ? { customer_name: i.customerPrintName.trim().slice(0, 80) } : {}) } : null,
+    signatures: i.signedAt && i.customerSig && i.repSig ? { customer: i.customerSig, rep: i.repSig, ack: !!i.ack, ...(i.customerPrintName?.trim() ? { customer_name: i.customerPrintName.trim().slice(0, 80) } : {}) } : null,
   };
 }
 

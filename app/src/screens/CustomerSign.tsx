@@ -4,6 +4,7 @@ import PortalSteps from '../components/PortalSteps';
 import PlanPreview from '../components/PlanPreview';
 import Crawl3DCard from '../components/Crawl3D';
 import { useEffect, useRef, useState } from 'react';
+import ContractSign from '../components/ContractSign';
 import SignaturePad from '../components/SignaturePad';
 import { METHOD_LABEL, chosenBlocks, type DocBlock, type PaymentMethod, type ProposalDoc } from '../lib/proposalDoc';
 import { supabase } from '../lib/supabase';
@@ -74,6 +75,7 @@ export default function CustomerSign({ token }: { token: string }) {
   const [name, setName] = useState('');
   const [sig, setSig] = useState<string | null>(null);
   const [agree, setAgree] = useState(false);
+  const [ack, setAck] = useState({ statement: false, cancel: false }); // proposals with the Virginia contract terms (Nathan 2026-12-29)
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [declined, setDeclined] = useState<string[]>([]);
@@ -108,7 +110,7 @@ export default function CustomerSign({ token }: { token: string }) {
     if (view.state !== 'open') return;
     setBusy(true); setMsg('');
     try {
-      const d = await call({ action: 'sign', token, updated_at: view.updated_at, name, signature: sig, method, agree, declined });
+      const d = await call({ action: 'sign', token, updated_at: view.updated_at, name, signature: sig, method, agree, declined, ack: ack.statement && ack.cancel });
       setView({ state: 'signed', ...d });
       window.scrollTo(0, 0);
     } catch (e) {
@@ -162,6 +164,7 @@ export default function CustomerSign({ token }: { token: string }) {
           <section className="card">
             <h3>Accept and sign</h3>
             <label className="block">Your full name<input value={name} onChange={e => setName(e.target.value)} autoComplete="name" /></label>
+            {view.doc.contract && <ContractSign {...ack} onChange={p => setAck(a => ({ ...a, ...p }))} />}
             <SignaturePad label="Sign here with your finger or mouse" value={sig} onChange={setSig} />
             <label className="check small" style={{ gap: 8, margin: '10px 0' }}>
               <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} />
@@ -169,7 +172,7 @@ export default function CustomerSign({ token }: { token: string }) {
             </label>
             {msg && <p className="warn small">{msg}</p>}
             {view.doc.choice && declined.length >= view.doc.choice.packages.length && <p className="warn small">Keep at least one package to sign.</p>}
-            <button className="primary wide" disabled={busy || !method || !sig || !agree || name.trim().length < 3 || (!!view.doc.choice && declined.length >= view.doc.choice.packages.length)} onClick={sign}>{busy ? 'Saving…' : 'Accept and sign'}</button>
+            <button className="primary wide" disabled={busy || (!!view.doc.contract && !(ack.statement && ack.cancel)) || !method || !sig || !agree || name.trim().length < 3 || (!!view.doc.choice && declined.length >= view.doc.choice.packages.length)} onClick={sign}>{busy ? 'Saving…' : 'Accept and sign'}</button>
             {!method && <p className="small muted">Choose how you would like to pay first.</p>}
           </section>
           <p className="muted small center">Questions? Call us at {view.doc.company.phone} | {view.doc.company.email}</p>

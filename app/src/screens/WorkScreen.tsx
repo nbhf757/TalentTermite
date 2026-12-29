@@ -13,6 +13,7 @@ import RepPhotos from '../components/RepPhotos';
 import type { View3d } from '../lib/crawl3d';
 import type { RepPhoto } from '../lib/repPhotos';
 import type { Photo } from '../lib/pastWork';
+import { cleanTimeline, workDates } from '../lib/contract';
 import { buildPackages, defaultPackaging, PACKAGE_DEFS, type PackageKey, type Packaging, type PkgKey } from '../lib/packages';
 import type { Bundle } from '../lib/priceBook';
 
@@ -25,6 +26,7 @@ export type Work = {
   pastWorkPicks?: Record<string, string[]>; // past-work photos the rep picked, by line key (none by default; Nathan 2026-12-10)
   /** Real estate repairs: real estate prices, due at closing, no down payment (Nathan 2026-12-15). */
   closing?: boolean;
+  timeline?: { startWeeks?: number; workDays?: number }; // start and completion dates on the contract, from the day it is signed (Nathan 2026-12-29)
   view3d?: View3d; // 3D crawl space for the customer: on or off, crawl height, joist direction (Nathan 2026-12-24)
   photoCheck?: PhotoCheck; // what this home's CompanyCam photos show, for the rep only (Nathan 2026-12-24)
   repPhotos?: RepPhoto[]; // rep's own photos of this home with a note, on the customer's copy (Nathan 2026-12-15)
@@ -350,6 +352,19 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
         <div className="sum-row"><span>Balance due at completion</span><span>{$(dp.balance)}</span></div>
         {dp.belowRequired && <p className="warn">Down payment is below the required {$(q.requiredDown)}. Financing the whole job? Then no down payment is needed: pick financing on the Proposal step.</p>}
         </>}
+        {extrasFor === 'proposal' && (() => {
+          const t = cleanTimeline(work.timeline), d = workDates(new Date(), t);
+          const put = (k: 'startWeeks' | 'workDays') => (e: { target: { value: string } }) => set({ timeline: { ...t, [k]: Number(e.target.value) } });
+          return <>
+            <h3>Start and completion dates</h3>
+            <p className="small">Virginia requires both on the contract. They count from the day the customer signs.</p>
+            <div className="row">
+              <label>Work starts<select value={t.startWeeks} onChange={put('startWeeks')}>{[1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 26].map(n => <option key={n} value={n}>{n} {n === 1 ? 'week' : 'weeks'} after signing</option>)}</select></label>
+              <label>Job takes<select value={t.workDays} onChange={put('workDays')}>{[1, 2, 3, 4, 5, 7, 10, 15, 20, 30].map(n => <option key={n} value={n}>{n} {n === 1 ? 'workday' : 'workdays'}</option>)}</select></label>
+            </div>
+            <p className="small muted">If signed today: start about {d.start}, done about {d.done}. Finishing later than that needs a signed change.</p>
+          </>;
+        })()}
       </section>
       <ProposalExtras items={lines.map(l => ({ key: l.key, name: l.item.name }))} photos={photos}
         education={work.education} onEducation={ids => set({ education: ids })}
