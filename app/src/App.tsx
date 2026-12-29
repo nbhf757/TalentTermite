@@ -269,7 +269,9 @@ export default function App() {
 
   useEffect(() => { if (session) loadPriceBook().then(setBook); }, [session]); // reload live prices after sign-in
   const sum = useMemo(() => ({ ...totals(sections), counts: woodCounts(sections) }), [sections]);
-  const suggestions = useMemo(() => suggest(answers), [answers]);
+  // On a slab home (slab drawn, no crawl space or basement), crawl findings are worded for the foundation (Ricky 2026-12-28).
+  const slab = useMemo(() => sections.some(s => s.includeInTotals && s.areaType === 'slab') && !sections.some(s => s.includeInTotals && (s.areaType === 'crawlspace' || s.areaType === 'basement')), [sections]);
+  const suggestions = useMemo(() => suggest(answers, { slab }), [answers, slab]);
 
   // The rep's photos for the customer upload before anything is sent; the paths are saved with the work.
   const workRef = useRef(work); workRef.current = work;

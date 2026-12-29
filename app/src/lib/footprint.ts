@@ -177,7 +177,17 @@ export type Totals = {
   exteriorLf: number;  // outside line of the building, incl. attached garage/porch/stoop the rep counted
   /** Count of each woodwork item marked on the drawing, by price-book name (joists by size etc.). */
   counts?: Record<string, number>;
+  /** interiorSf split by the sections' area type, so a slab home isn't called a crawl space (Ricky Schmitt 2026-12-28). */
+  interiorByType?: Partial<Record<AreaType, number>>;
 };
+
+const AREA_WORDS: Partial<Record<AreaType, string>> = { crawlspace: 'crawlspace', basement: 'basement', slab: 'slab', porch: 'porch', other: 'other area' };
+/** "Measured: 180 lf exterior perimeter, 160 lf foundation wall, 824 sq ft slab." Areas are named by what the rep drew. */
+export function measuredText(t: Totals): string {
+  const by = Object.entries(t.interiorByType ?? {}).filter(([, v]) => (v ?? 0) > 0) as [AreaType, number][];
+  const inside = by.length ? by.map(([k, v]) => `${round2(v)} sq ft ${AREA_WORDS[k] ?? k}`).join(', ') : `${t.interiorSf} sq ft crawlspace`;
+  return `Measured: ${t.exteriorLf} lf exterior perimeter, ${t.perimeterLf} lf foundation wall, ${inside}${t.atticSf ? `, ${t.atticSf} sq ft attic` : ''}.`;
+}
 
 /** Whether a section counts toward the exterior perimeter. */
 export function countsExterior(s: Section): boolean {
@@ -208,6 +218,7 @@ export function totals(sections: Section[]): Totals {
   let interior = 0;
   let attic = 0;
   let exterior = 0;
+  const byType: Partial<Record<AreaType, number>> = {};
   for (const s of sections) {
     exterior += exteriorLf(s);
     if (!s.includeInTotals) continue;
@@ -217,9 +228,10 @@ export function totals(sections: Section[]): Totals {
     } else {
       perimeter += r.perimeterLf;
       interior += r.areaSf;
+      byType[s.areaType] = (byType[s.areaType] ?? 0) + r.areaSf;
     }
   }
-  return { perimeterLf: round2(perimeter), interiorSf: round2(interior), atticSf: round2(attic), exteriorLf: round2(exterior) };
+  return { perimeterLf: round2(perimeter), interiorSf: round2(interior), atticSf: round2(attic), exteriorLf: round2(exterior), interiorByType: byType };
 }
 
 /** Flag for the manager when a rep's override is far from the drawing. */

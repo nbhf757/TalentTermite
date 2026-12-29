@@ -32,10 +32,14 @@ const RULES: Rule[] = [
   { point: 'ext_trees_over_roof', when: yes, reason: 'Trees over roof', itemNames: [], note: 'Recommend trimming (rodent access)' },
 ];
 
-export function suggest(input: Answers): Suggestion[] {
+/** A slab home has no crawl space (Ricky Schmitt 2026-12-28): termites found there are on the foundation, not "(crawlspace)". */
+const SLAB_REASON: Record<string, string> = { crawl_termites: 'Evidence of termites (foundation)' };
+const SLAB_ITEMS: Record<string, string[]> = { crawl_termites: ['Termidor HE Termite Treatment (slab)'] };
+
+export function suggest(input: Answers, opts: { slab?: boolean } = {}): Suggestion[] {
   // The moisture rule reads the highest of the five readings.
   const m = maxMoisture(input);
   const answers: Answers = { ...input, crawl_moisture_max: { value: m == null ? '' : String(m) } };
   return RULES.filter(r => { const a = answers[r.point]; return a && r.when(a.value); })
-    .map(({ point, reason, itemNames, note }) => ({ point, reason, itemNames, note }));
+    .map(({ point, reason, itemNames, note }) => ({ point, reason: (opts.slab && SLAB_REASON[point]) || reason, itemNames: (opts.slab && SLAB_ITEMS[point]) || itemNames, note }));
 }

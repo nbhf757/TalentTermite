@@ -1254,3 +1254,6 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 .nl-set { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
 .nl-set label { display: flex; flex-direction: column; gap: 2px; }
 .nl-set select, .nl-set input { width: auto; }
+/* Rep's package description and custom item text (Ricky Schmitt 2026-12-28): several lines, room to fix typos. */
+.pkg-pitch { width: 100%; box-sizing: border-box; font: inherit; font-size: 0.9em; margin: 4px 0 6px; resize: vertical; }
+.hourly .hourly-desc textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }

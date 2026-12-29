@@ -194,7 +194,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                 })() : isCustomItem(l.item) ? (
                   <div className="line-qty small hourly">
                     <label className={`hourly-desc${(l.note ?? '').trim() ? '' : ' warn'}`}>What we'll do (prints on the proposal)
-                      <input value={l.note ?? ''} placeholder="e.g. Screen in the area under the back deck with galvanized hardware cloth" onChange={e => patchLine(l.key, { note: e.target.value })} /></label>
+                      <textarea rows={4} value={l.note ?? ''} placeholder="e.g. Screen in the area under the back deck with galvanized hardware cloth" onChange={e => patchLine(l.key, { note: e.target.value })} /></label>
                     <label className={l.customPrice ? '' : 'warn'}>Price $<PriceInput value={l.customPrice} book={0} onChange={v => patchLine(l.key, { customPrice: v })} /></label>
                     <span className="muted">Nathan and John get an email about custom prices.</span>
                   </div>
@@ -261,6 +261,9 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
               <div key={p.key} className="pkg-edit">
                 <input className="pkg-name" value={pk.names[p.key] ?? p.name}
                   onChange={e => setPk({ names: { ...pk.names, [p.key]: e.target.value } })} />
+                {/* Rep's own description under the package name (Ricky Schmitt 2026-12-28). Clear it to go back to ours. */}
+                <textarea className="pkg-pitch" rows={2} value={pk.pitches?.[p.key] ?? p.pitch} aria-label="Package description"
+                  onChange={e => setPk({ pitches: { ...(pk.pitches ?? {}), [p.key]: e.target.value } })} />
                 {p.lines.map(l => (
                   <div key={l.key} className="pkg-line">
                     <span>{l.item.name}</span>

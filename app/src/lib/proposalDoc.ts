@@ -1,6 +1,6 @@
 // The signed proposal as plain text blocks, built from the same inputs as the Proposal screen.
 // The server renders these blocks into the PDF the customer receives, so the PDF says what the screen said.
-import type { Totals } from './footprint';
+import { measuredText, type Totals } from './footprint';
 import type { PriceBook } from './priceBook';
 import { DEPOSIT_PCT, DEPOSIT_THRESHOLD, MILITARY_PCT, defaultQty, discountLabel, downPayment, lineTotal, recurringAfter, recurringSummary, withOverride } from './pricing';
 import type { Suggestion } from './suggestions';
@@ -188,7 +188,7 @@ export function buildProposalDoc(input: ProposalInput, now = new Date()): Propos
   // The rep's photos of this home, right after what they found (Nathan 2026-12-15).
   b.push(...repPhotoBlocks(input.work.repPhotos, HEADING.proposal));
   if (totals.perimeterLf > 0) {
-    b.push({ kind: 'small', text: `Measured: ${totals.exteriorLf} lf exterior perimeter, ${totals.perimeterLf} lf foundation wall, ${totals.interiorSf} sq ft crawlspace${totals.atticSf ? `, ${totals.atticSf} sq ft attic` : ''}.` });
+    b.push({ kind: 'small', text: measuredText(totals) });
   }
 
   b.push({ kind: 'h', text: 'Recommended Solutions' });

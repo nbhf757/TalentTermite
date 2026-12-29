@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import type { Section, Totals } from '../lib/footprint';
+import { measuredText, type Section, type Totals } from '../lib/footprint';
 import Crawl3DCard, { preload3d } from '../components/Crawl3D';
 import { DEFAULT_HEIGHT_IN, HEIGHT_MAX_IN, HEIGHT_MIN_IN, offer3d, proposalScene, type View3d } from '../lib/crawl3d';
 import { sectionIsExtra } from './DrawingScreen';
@@ -104,7 +104,7 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
           <h3>{HEADING.proposal}</h3>
           <div className="seen-grid">{(work.repPhotos ?? []).map(p => <SeenPhoto key={p.id} p={p} />)}</div>
         </>)}
-        {totals.perimeterLf > 0 && <p className="muted small">Measured: {totals.exteriorLf} lf exterior perimeter, {totals.perimeterLf} lf foundation wall, {totals.interiorSf} sq ft crawlspace{totals.atticSf ? `, ${totals.atticSf} sq ft attic` : ''}.</p>}
+        {totals.perimeterLf > 0 && <p className="muted small">{measuredText(totals)}</p>}
       </section>
 
       <section className="card prop-sec">
