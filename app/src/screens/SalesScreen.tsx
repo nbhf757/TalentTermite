@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   NOT_CONNECTED, PERIODS, isOpen, loadAllTimeSold, loadScorecard, periodRange, scoreReps, teamRow,
   type PeriodKey, type RepScore,
+  orderReps,
 } from '../lib/sales';
 import { todayET } from '../lib/board';
 
@@ -108,7 +109,7 @@ function Scorecard() {
   const rows = useMemo(() => (data ? scoreReps(data.reps, data.ins, data.sold, data.sits, data.upcoming, today, data.quotes, data.openQuotes) : []), [data, today]);
   if (err) return <p className="warn small">{err}</p>;
   if (!data) return <p className="muted">Loading…</p>;
-  const groups = ['homeowner', 'foundation', 'wdi'].map(t => ({ team: t, rows: rows.filter(r => r.rep.team === t) })).filter(g => g.rows.length);
+  const groups = ['homeowner', 'foundation', 'wdi'].map(t => ({ team: t, rows: orderReps(rows.filter(r => r.rep.team === t), period) })).filter(g => g.rows.length);
   return (
     <>
       <div className="chips">

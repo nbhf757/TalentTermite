@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOpen, median, periodRange, scoreReps, soldByMonth, teamRow, type Inspection, type Rep, type Sold } from './sales';
+import { isOpen, median, orderReps, periodRange, scoreReps, soldByMonth, teamRow, type Inspection, type Rep, type Sold } from './sales';
 
 const rep = (id: string, team = 'homeowner'): Rep => ({ employee_id: id, name: `Rep ${id}`, team, sort: 1 });
 const insp = (id: string, emp: string, day: string, won?: { on: string; v: number }, type = '31'): Inspection => ({
@@ -71,5 +71,18 @@ describe('sales scorecard', () => {
   it('sums sold $ by month, newest first, reps only', () => {
     const m = soldByMonth([rep('a'), rep('b')], [sale('1', 'a', '2026-11-03', 100), sale('2', 'b', '2026-11-20', 50), sale('3', 'a', '2026-12-01', 10), sale('4', 'z', '2026-12-01', 999)]);
     expect(m).toEqual([{ month: '2026-12', byRep: { a: 10 }, total: 10 }, { month: '2026-11', byRep: { a: 100, b: 50 }, total: 150 }]);
+  });
+});
+
+describe('orderReps (John 2026-12-29)', () => {
+  const r = (name: string, sort: number, soldValue: number) => ({ rep: { name, sort }, soldValue });
+  it('lists reps by sold dollars on the month tabs', () => {
+    const rows = [r('A', 1, 500), r('B', 2, 2000), r('C', 3, 0), r('D', 4, 2000)];
+    expect(orderReps(rows, 'mtd').map(x => x.rep.name)).toEqual(['B', 'D', 'A', 'C']);
+    expect(orderReps(rows, 'last_month').map(x => x.rep.name)).toEqual(['B', 'D', 'A', 'C']);
+  });
+  it('keeps the usual order on longer periods', () => {
+    const rows = [r('A', 1, 500), r('B', 2, 2000)];
+    expect(orderReps(rows, 'ytd').map(x => x.rep.name)).toEqual(['A', 'B']);
   });
 });
