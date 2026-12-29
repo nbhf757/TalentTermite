@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Section, Totals } from '../lib/footprint';
 import type { BookItem, PriceBook } from '../lib/priceBook';
 import {
-  defaultQty, downPayment, lineTotal, MILITARY_PCT, isCustomItem, canBillQuarterly, quote, recurringSummary, withOverride, type PriceOverride,
+  defaultQty, downPayment, lineTotal, MILITARY_PCT, isCustomItem, isRepPriced, canBillQuarterly, quote, recurringSummary, withOverride, type PriceOverride,
 } from '../lib/pricing';
 import type { Suggestion } from '../lib/suggestions';
 import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, realEstateOnlyBarrier, TAPED_BARRIER, TOP_DOWN_SUBFLOOR, VARIANTS, withTapedBarrier } from '../lib/variants';
@@ -203,6 +203,11 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                       <textarea rows={4} value={l.note ?? ''} placeholder="e.g. Screen in the area under the back deck with galvanized hardware cloth" onChange={e => patchLine(l.key, { note: e.target.value })} /></label>
                     <label className={l.customPrice ? '' : 'warn'}>Price $<PriceInput value={l.customPrice} book={0} onChange={v => patchLine(l.key, { customPrice: v })} /></label>
                     <span className="muted">Nathan and John get an email about custom prices.</span>
+                  </div>
+                ) : isRepPriced(byId.get(l.itemId)) ? (
+                  <div className="line-qty small hourly">
+                    <label>Price $<PriceInput value={l.customPrice} book={byId.get(l.itemId)!.unit_price} onChange={v => patchLine(l.key, { customPrice: v })} /></label>
+                    <span className="muted">You can change this price.</span>
                   </div>
                 ) : l.item.unit === 'hour' ? (() => {
                   const b = byId.get(l.itemId)!;

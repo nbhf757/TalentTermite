@@ -125,10 +125,14 @@ export const canBillQuarterly = (i: { name?: string; recurring_interval?: string
  *  whole price. Each one emails Nathan and John when the proposal is saved. */
 export const CUSTOM_ITEM = 'Custom item';
 export const isCustomItem = (i: { name?: string } | null | undefined) => i?.name === CUSTOM_ITEM;
+/** Book items whose price the rep may change (Nathan 2026-12-29: $275 each, "allow reps to modify pricing for just those two"). */
+export const REP_PRICED = ['Interior Termite Spot Treatment', 'Termite Wall Foam Treatment'];
+export const isRepPriced = (i: { name?: string } | null | undefined) => REP_PRICED.includes(i?.name ?? '');
 /** Rep's prices: any initial/recurring price on ongoing services, and the rate on hourly work (Nathan 2026-12-04). */
 export function withOverride<T extends { section: string; initial_price: number | null; recurring_price?: number | null; recurring_interval?: string | null; unit?: string; unit_price?: number; name?: string }>(item: T, o: PriceOverride): T {
   const ok = (n: number | null | undefined): n is number => n != null && Number.isFinite(n) && n >= 0;
   if (isCustomItem(item)) return { ...item, unit_price: ok(o.customPrice) ? r2(o.customPrice) : 0 };
+  if (isRepPriced(item)) return ok(o.customPrice) ? { ...item, unit_price: r2(o.customPrice) } : item;
   if (item.unit === 'hour' && item.section !== 'recurring') return ok(o.hourlyRate) ? { ...item, unit_price: r2(o.hourlyRate) } : item;
   if (item.section !== 'recurring') return item;
   const monthly = ok(o.recurringPrice) ? r2(o.recurringPrice) : item.recurring_price;

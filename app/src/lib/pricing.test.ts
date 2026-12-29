@@ -127,3 +127,12 @@ describe('Talent Plus billed quarterly (Nathan 2026-12-29)', () => {
     expect(withOverride({ ...plus, name: 'Talent Premium' }, { billing: 'quarter' })).toMatchObject({ recurring_interval: 'month', recurring_price: 59 });
   });
 });
+
+describe('rep-priced items (Nathan 2026-12-29)', () => {
+  const spot = { section: 'pest', name: 'Interior Termite Spot Treatment', initial_price: null, unit: 'lump', unit_price: 275 };
+  it('lets the rep change the price on interior spot and wall foam only', () => {
+    expect(withOverride(spot, { customPrice: 350 }).unit_price).toBe(350);
+    expect(withOverride(spot, {}).unit_price).toBe(275);
+    expect(withOverride({ ...spot, name: 'DSV Fog (under 1,500 sq ft)' }, { customPrice: 1 }).unit_price).toBe(275);
+  });
+});
