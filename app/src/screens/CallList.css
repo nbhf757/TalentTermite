@@ -116,3 +116,4 @@
 .cl-rank.hot { background: #fde3dc; color: #9c2f12; }
 .cl-rank.warm { background: #fff0cc; color: #6d4c00; }
 .cl-rules summary { cursor: pointer; padding: 11px 0; font-weight: 600; }
+.cl-auto { display: flex; align-items: center; justify-content: center; gap: 6px; }

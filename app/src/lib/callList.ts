@@ -10,7 +10,7 @@ export type Customer = {
   sent_at: string; sources: string[]; work: string | null; url: string | null; phone: string | null; email: string | null;
   bucket: 'due' | 'checking' | 'done' | 'later'; reason: Reason; why: string; days: number; calls: number; texts: number; emails: number;
   last_try: string | null; last_talk: string | null; talked_today: boolean; callback_on: string | null; callback_note: string | null;
-  stop_texts: boolean; note: string | null; claim: 'checking' | 'missing' | null; needs_date: boolean; claimed: boolean; bonus: boolean; alert: 'no_call' | 'date' | null; visit_day: string | null; today: boolean; pos: number | null;
+  stop_texts: boolean; note: string | null; claim: 'checking' | 'missing' | null; needs_date: boolean; claimed: boolean; bonus: boolean; alert: 'no_call' | 'date' | null; visit_day: string | null; /** Last text Podium sent by itself, and how many in 30 days. */ auto_at: string | null; auto_who: string | null; auto_month: number; today: boolean; pos: number | null;
 };
 export type RepStat = { rep: string; done: number; talks: number; due: number; checking: number; needs_date: number; cells: number; open: number; old: number; points: number; podium_talks: number; last_week: number; cards: Card[]; drawn: ('list' | 'talks')[] };
 /** A customer any rep can take: marked lost, or nobody called in time. No phone or address until someone does. `rank` is dollars x chance of closing. */
@@ -26,6 +26,12 @@ export type CallAction = 'talked' | 'talked_cell' | 'no_answer' | 'callback' | '
 /** Why a customer was lost. The last three keep them out of the win-back pool (the server checks the words). */
 export const LOST_REASONS = ['Price', 'Not right now', 'Went with someone else', 'Decided not to do it', 'Can’t reach them', 'Already had the work done', 'Sold the house', 'Asked us not to contact them'];
 
+/** The last automatic text, so the rep isn't surprised by it on the phone. We keep when and who, not the words. */
+export function autoText(c: Pick<Customer, 'auto_at' | 'auto_who' | 'auto_month'>, today: string): string | null {
+  if (!c.auto_at) return null;
+  const d = new Date(c.auto_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  return `Last automatic text: ${d === today ? 'today' : dayText(d)}${c.auto_who === 'Talent AI' ? ' from Talent AI' : ''}.${c.auto_month > 1 ? ` ${c.auto_month} in the last 30 days.` : ''}`;
+}
 const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 /** Why a customer is open to every rep, in one line. */
 export function whyOpen(c: PoolCustomer, rules: CallListData['pool_rules']): string {

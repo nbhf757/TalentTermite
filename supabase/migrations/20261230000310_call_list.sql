@@ -190,7 +190,8 @@ create or replace function public.call_list_standing(p_now timestamptz default n
   last_talk timestamptz, talked_today boolean, callback_on date, callback_note text, stop_texts boolean, bad_note text, top boolean, state text,
   lost_reason text, state_at timestamptz, visit_day date, claim text, needs_date boolean, can_date boolean,
   alert text, deadline date, pool boolean, lost_on date, claimed boolean, tried text[], sort int,
-  bonus boolean, kind text, chance int, rank text, rank_why text)
+  bonus boolean, kind text, chance int, rank text, rank_why text,
+  auto_at timestamptz, auto_who text, auto_month int)
 language sql stable security definer set search_path = public as $$
   with cfg as (select (v->>'talk_seconds')::int talk, (v->>'too_old_days')::int old, (v->>'rest_days')::int rest, (v->>'fresh_days')::int fresh, (v#>>'{pool,wait_days}')::int wait_days, (v#>>'{pool,hold_days}')::int hold_days,
                       (v#>>'{pool,open_idle_days}')::int idle_days, (v#>>'{pool,missed_days}')::int missed_days, (v#>>'{alerts,start}')::date start, v#>'{pool,rank}' w, make_interval(mins => (v->>'confirm_minutes')::int) confirm,
@@ -206,12 +207,12 @@ language sql stable security definer set search_path = public as $$
           from call_list_customers b left join call_list_state s using (key) left join call_list_claimed(p_now) k using (key)),
   -- a person at Talent reached out, or picked up when they called
   t as (select c.key, lt.at, lt.kind, lt.direction, lt.flag, lt.detail, lt.seconds,
-               (not lt.auto and (lt.direction = 'out' or (lt.kind = 'call' and lt.who is not null and lt.flag is null))) as person, lt.auto
+               (not lt.auto and (lt.direction = 'out' or (lt.kind = 'call' and lt.who is not null and lt.flag is null))) as person, lt.auto, lt.who
           from c join lead_touches lt on lt.customer_id = coalesce(c.customer_id, c.key) where lt.at <= p_now
             and (lt.kind <> 'call' or lt.source = 'podium') -- a call someone only says they made does not count
             -- the email that carried the proposal is not a follow-up
             and not (lt.kind = 'email' and lt.direction = 'out' and lt.at between c.sent_at - interval '10 minutes' and c.sent_at + interval '10 minutes')
-        union all select l.key, l.at, 'call', 'out', l.result, null, null, true, false from call_list_log l where l.cell and l.at <= p_now),
+        union all select l.key, l.at, 'call', 'out', l.result, null, null, true, false, l.rep from call_list_log l where l.cell and l.at <= p_now),
   a as (select t.key,
            max(at) filter (where person and kind = 'call') as last_try,
            max(at) filter (where person and kind = 'call' and (flag = 'talked' or seconds >= cfg.talk)) as last_talk,
@@ -224,6 +225,10 @@ language sql stable security definer set search_path = public as $$
            count(distinct (at at time zone 'America/New_York')::date) filter (where person and kind = 'text')::int as texts,
            count(distinct (at at time zone 'America/New_York')::date) filter (where person and kind = 'email')::int as emails,
            bool_or(coalesce(flag = 'stop', false)) as stop_texts,
+           -- texts Podium sent by itself (Barnett's automations), so a rep knows before calling
+           max(at) filter (where auto and kind = 'text' and direction = 'out') as auto_at,
+           (array_agg(who order by at desc) filter (where auto and kind = 'text' and direction = 'out'))[1] as auto_who,
+           count(*) filter (where auto and kind = 'text' and direction = 'out' and at > p_now - interval '30 days')::int as auto_month,
            (array_agg(detail order by at desc) filter (where flag = 'bad'))[1] as bad_note
          from t cross join cfg group by t.key),
   -- a rep said they called today: 'checking' until Podium has been read confirm_minutes later, then 'missing' if no call showed up
@@ -242,7 +247,7 @@ language sql stable security definer set search_path = public as $$
              where n.call_on is not null and n.at >= c.sent_at - interval '1 day' and n.at <= p_now) z order by key, set_at desc),
   v as (select c.key, min(s.day) as visit_day from c join sales_appts s on s.customer_id = c.customer_id cross join cfg
           where s.status = 0 and s.day >= cfg.today group by c.key),
-  j as (select c.*, cfg.*, a.last_try, a.last_talk, a.last_in, a.in_text, a.calls, a.texts, a.emails, a.stop_texts, a.bad_note, h.last_seen, h.seen_day, cl.claim_at, cl.pending, cb.on_day, cb.note as cb_note, v.visit_day,
+  j as (select c.*, cfg.*, a.last_try, a.last_talk, a.last_in, a.in_text, a.calls, a.texts, a.emails, a.stop_texts, a.bad_note, a.auto_at, a.auto_who, a.auto_month, h.last_seen, h.seen_day, cl.claim_at, cl.pending, cb.on_day, cb.note as cb_note, v.visit_day,
                cfg.today - (greatest(c.sent_at, a.last_talk) at time zone 'America/New_York')::date as days,
                (a.last_try at time zone 'America/New_York')::date as try_day,
                cfg.today - (greatest(c.sent_at, a.last_try) at time zone 'America/New_York')::date as idle,
@@ -316,7 +321,8 @@ language sql stable security definer set search_path = public as $$
          bonus, kind, chance, case when chance >= (w->>'hot')::int then 'Hot' when chance >= (w->>'warm')::int then 'Warm' when kind is not null then 'Long shot' end,
          case when kind is not null then concat_ws(', ', case when last_in > sent_at then 'replied ' || to_char(last_in at time zone 'America/New_York', 'FMMon FMDD')
              when last_talk > sent_at then 'talked ' || to_char(last_talk at time zone 'America/New_York', 'FMMon FMDD') when last_viewed_at is not null then 'opened it ' || to_char(last_viewed_at at time zone 'America/New_York', 'FMMon FMDD')
-             else 'no reply seen' end, case lost_cat when 'price_timing' then 'lost on price or timing' when 'someone_else' then 'went with someone else' when 'not_doing' then 'said no to the work' end, 'sent ' || age || ' days ago') end
+             else 'no reply seen' end, case lost_cat when 'price_timing' then 'lost on price or timing' when 'someone_else' then 'went with someone else' when 'not_doing' then 'said no to the work' end, 'sent ' || age || ' days ago') end,
+         auto_at, auto_who, coalesce(auto_month, 0)
     from k $$;
 revoke all on function public.call_list_standing(timestamptz) from public, anon, authenticated;
 

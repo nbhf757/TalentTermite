@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { CalendarDays, Clock, CornerUpLeft, Eye, Phone, RotateCcw, Star } from 'lucide-react';
+import { CalendarDays, Clock, CornerUpLeft, Eye, MessageSquare, Phone, RotateCcw, Star } from 'lucide-react';
 import { behind, touchText, type Touch } from '../lib/newLeads';
 import {
-  bestHand, callAct, compare, drawCard, loadCallList, loadHistory, matches, owed, phoneText, quickDates, whyOpen, LOST_REASONS, RANKING, RANKS, SOURCE, SUITS, textDraft,
+  autoText, bestHand, callAct, compare, drawCard, loadCallList, loadHistory, matches, owed, phoneText, quickDates, whyOpen, LOST_REASONS, RANKING, RANKS, SOURCE, SUITS, textDraft,
   type CallAction, type CallListData, type Card, type Customer, type Rank, type Reason, type RepStat,
 } from '../lib/callList';
 import './CallList.css';
@@ -98,6 +98,7 @@ function Today({ data, mine, act, onGame }: { data: CallListData; mine?: RepStat
       {cur.work && <p className="cl-work">{cur.work}</p>}
       <p className="small muted">Sent {day(cur.sent_at)} from {cur.sources.map(s => SOURCE[s] ?? s).join(' and ')}{cur.proposals > 1 ? `, ${cur.proposals} versions` : ''}. {cur.url && <a href={cur.url} target="_blank" rel="noreferrer">Open the proposal</a>}</p>
       {cur.phone ? <p className="cl-num">{phoneText(cur.phone)}</p> : <p className="warn-text">No phone number on file. Look in FieldRoutes{cur.email ? `, or email ${cur.email}` : ''}.</p>}
+      {autoText(cur, data.today) && <p className="small cl-auto"><MessageSquare size={16} aria-hidden="true" />{autoText(cur, data.today)}</p>}
       <button className="cl-call" onClick={() => { if (cur.phone) void navigator.clipboard?.writeText(phoneText(cur.phone)).catch(() => {}); setPicked(cur.key); setSheet('result'); }}><Phone size={22} aria-hidden="true" />{cur.phone ? 'Call in Podium' : 'Log a call'}</button>
       {cur.phone && <p className="small muted cl-c">Copies the number. Only calls made in Podium count.</p>}
       <details key={cur.key}><summary>Every call, text and email</summary><History c={cur} /></details>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestHand, compare, matches, owed, quickDates, whyOpen, type Card, type PoolCustomer, type RepStat } from './callList';
+import { autoText, bestHand, compare, matches, owed, quickDates, whyOpen, type Card, type PoolCustomer, type RepStat } from './callList';
 
 const h = (s: string): Card[] => s.split(' ').map(x => [{ J: 11, Q: 12, K: 13, A: 14 }[x.slice(0, -1)] ?? Number(x.slice(0, -1)), 'shcd'.indexOf(x.slice(-1))]);
 const rep = (r: string, x: Partial<RepStat> = {}): RepStat => ({ rep: r, done: 0, talks: 0, due: 5, checking: 0, needs_date: 0, cells: 0, open: 9, old: 0, points: 0, podium_talks: 0, last_week: 10, cards: [], drawn: [], ...x });
@@ -51,4 +51,12 @@ describe('why a customer is open to every rep', () => {
   const c = (x: Partial<PoolCustomer>) => ({ rep: 'Ty', lost_on: null, lost_reason: null, due: null, ...x }) as PoolCustomer;
   it.each([[{ kind: 'lost', lost_on: '2026-12-20', lost_reason: 'Price' }, 'Ty marked it lost Dec 20: Price'], [{ kind: 'idle' }, 'No call from Ty in 30 days'],
     [{ kind: 'missed', due: '2026-12-10' }, 'Ty missed the follow-up date, Dec 10'], [{ kind: 'old' }, 'Ty’s older proposal, never closed or marked lost']] as [Partial<PoolCustomer>, string][])('%j', (x, t) => expect(whyOpen(c(x), rules)).toBe(t));
+});
+describe('last automatic text', () => {
+  const at = '2026-12-29T14:00:00Z';
+  it('says when, who and how often', () => {
+    expect(autoText({ auto_at: null, auto_who: null, auto_month: 0 }, '2026-12-30')).toBeNull();
+    expect(autoText({ auto_at: at, auto_who: 'Automatic', auto_month: 1 }, '2026-12-30')).toBe('Last automatic text: Dec 29.');
+    expect(autoText({ auto_at: at, auto_who: 'Talent AI', auto_month: 3 }, '2026-12-29')).toBe('Last automatic text: today from Talent AI. 3 in the last 30 days.');
+  });
 });
