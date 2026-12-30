@@ -10,6 +10,7 @@
 -- Open to every rep (Nathan 2026-12-29): no Podium call in open_idle_days, a follow-up date missed by missed_days, or marked lost wait_days ago.
 -- The first two count from the day the list goes live (alerts.start). A proposal older than 90 days and sent before old_before, which nobody
 -- said no to, goes straight in. Everything on the January workbook was sent after old_before, so it starts on its own rep's list.
+-- still_open = proposals to keep although the customer bought something else since (proposal id: note for the rep).
 -- Rank = dollars x chance of closing (percent). The chance is a guess built from pool.rank: change the numbers there, not here.
 -- Additive: nothing existing changes except new_lead_contacts(), which now also hands the sync the customers on open proposals.
 -- Off until sched_settings call_list.on = true; before that only the logins in "preview" can open it.
@@ -18,6 +19,7 @@ insert into public.sched_settings values ('call_list', '{"on":false,"preview":["
   "per_day":6,"too_old_days":21,"talk_seconds":120,"cell_per_week":1,"confirm_minutes":15,"rest_days":2,"fresh_days":3,
   "pool":{"wait_days":7,"hold_days":3,"max_uncalled":3,"times":2,"open_idle_days":30,"missed_days":7,"old_before":"2026-09-16",
     "rank":{"base":25,"fresh":15,"recent":8,"old":-8,"replied":15,"opened":10,"talked":10,"price_timing":10,"someone_else":-12,"not_doing":-6,"silent":-10,"hot":45,"warm":25}},
+  "still_open":{"3741d102-4745-46e0-8906-503bcc8c6b22":"","580906":"Check in FieldRoutes first: bought Talent Plus Oct 8, 2026, so this one may be settled"},
   "alerts":{"to":["johntessier@talenttermite.com"],"start":null},
   "points":{"talk":1,"visit":3,"signed":5},
   "reps":["Tyler Jackson","Ricky Schmitt","Bishop Pearce","Cody Weagly","Jared Creech"]}') on conflict do nothing;
@@ -110,9 +112,9 @@ create or replace view public.call_list_customers with (security_invoker = true)
   won as (select lower(btrim(split_part(address, ',', 1))) as street, lower(btrim(split_part(address, ',', 2))) as town, fr_customer_id as fr, sent_at from outside_proposals_history where status in ('won','other_option_won')),
   outs as (select *, case when lost_at is not null then coalesce(note, 'Marked lost in ' || case source when 'arcsite' then 'ArcSite' else 'SmarterLaunch' end) end as lost_reason,
                   status <> 'sent' and lost_at is null and sent_at < least(now() - interval '90 days', (call_list_cfg()#>>'{pool,old_before}')::date::timestamp at time zone 'America/New_York') as aged
-      from o1 where not exists (select 1 from won w where w.street = o1.street and w.town = o1.town and w.sent_at >= o1.sent_at::date - 60)
+      from o1 where coalesce(call_list_cfg()->'still_open' ? external_id, false) or (not exists (select 1 from won w where w.street = o1.street and w.town = o1.town and w.sent_at >= o1.sent_at::date - 60)
         and not exists (select 1 from won w where w.fr = o1.fr and w.sent_at >= o1.sent_at::date - 60)
-        and not exists (select 1 from sales_subs b where b.customer_id = o1.fr and b.date_added >= o1.sent_at::date and b.value >= 0.6 * o1.amount)),
+        and not exists (select 1 from sales_subs b where b.customer_id = o1.fr and b.date_added >= o1.sent_at::date and b.value >= 0.6 * o1.amount))),
   p0 as (
     select coalesce(nullif(c.fr_customer_id,''), lower(btrim(c.address)), p.id::text) as key, nullif(c.fr_customer_id,'') as customer_id,
            btrim(concat_ws(' ', c.first_name, c.last_name)) as customer, c.address, c.city, r.full_name as rep, p.total as amount, p.sent_at,
@@ -124,7 +126,7 @@ create or replace view public.call_list_customers with (security_invoker = true)
        -- they signed something since: not lost
        and (p.status <> 'lost' or not exists (select 1 from proposals w where w.customer_id = p.customer_id and w.status = 'signed' and w.voided_at is null))
     union all
-    select coalesce(fr, lower(btrim(address)), source || ':' || external_id), fr, customer, address, nullif(initcap(town),''), rep, amount, sent_at, source, work_summary, url, phone, email,
+    select coalesce(fr, lower(btrim(address)), source || ':' || external_id), fr, customer, address, nullif(initcap(town),''), rep, amount, sent_at, source, nullif(concat_ws('. ', nullif(call_list_cfg()->'still_open'->>external_id,''), nullif(work_summary,'')),''), url, phone, email,
            null, null, null, null, lost_at, lost_reason, false, aged from outs
     union all
     select s.key, s.kept->>'customer_id', s.kept->>'customer', s.kept->>'address', s.kept->>'city', s.kept->>'rep', (s.kept->>'amount')::numeric, (s.kept->>'sent_at')::timestamptz,
