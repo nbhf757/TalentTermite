@@ -10,18 +10,31 @@ export type Customer = {
   sent_at: string; sources: string[]; work: string | null; url: string | null; phone: string | null; email: string | null;
   bucket: 'due' | 'checking' | 'done' | 'later'; reason: Reason; why: string; days: number; calls: number; texts: number; emails: number;
   last_try: string | null; last_talk: string | null; talked_today: boolean; callback_on: string | null; callback_note: string | null;
-  stop_texts: boolean; note: string | null; claim: 'checking' | 'missing' | null; needs_date: boolean; claimed: boolean; alert: 'no_call' | 'date' | null; visit_day: string | null; today: boolean; pos: number | null;
+  stop_texts: boolean; note: string | null; claim: 'checking' | 'missing' | null; needs_date: boolean; claimed: boolean; bonus: boolean; alert: 'no_call' | 'date' | null; visit_day: string | null; today: boolean; pos: number | null;
 };
 export type RepStat = { rep: string; done: number; talks: number; due: number; checking: number; needs_date: number; cells: number; open: number; old: number; points: number; podium_talks: number; last_week: number; cards: Card[]; drawn: ('list' | 'talks')[] };
-/** A lost customer another rep can take. No phone or address until someone does. */
-export type PoolCustomer = { key: string; customer: string | null; city: string | null; amount: number | null; work: string | null; rep: string | null; lost_on: string; lost_reason: string | null; mine: boolean };
+/** A customer any rep can take: marked lost, or nobody called in time. No phone or address until someone does. `rank` is dollars x chance of closing. */
+export type PoolCustomer = { key: string; customer: string | null; city: string | null; amount: number | null; work: string | null; rep: string | null; lost_on: string | null; lost_reason: string | null; mine: boolean;
+  /** Still this rep's own customer: they may keep it, for normal points. */ own: boolean; kind: 'lost' | 'old' | 'missed' | 'idle'; due: string | null; sent_on: string; rank: Rank; chance: number; why: string; no_phone: boolean };
+export type Rank = 'Hot' | 'Warm' | 'Long shot';
+export const RANKING: Rank[] = ['Hot', 'Warm', 'Long shot'];
 export type CallListData = {
-  me: string | null; access: 'all' | 'own'; today: string; per_day: number; too_old_days: number; talk_seconds: number; cell_per_week: number; pool: PoolCustomer[]; pool_rules: { wait_days: number; hold_days: number; max_uncalled: number; times: number }; on: boolean;
+  me: string | null; access: 'all' | 'own'; today: string; per_day: number; too_old_days: number; talk_seconds: number; cell_per_week: number; pool: PoolCustomer[]; pool_rules: { wait_days: number; hold_days: number; max_uncalled: number; times: number; open_idle_days: number; missed_days: number }; on: boolean;
   points: { talk: number; visit: number; signed: number }; sync: SyncInfo; reps: RepStat[]; customers: Customer[];
 };
 export type CallAction = 'talked' | 'talked_cell' | 'no_answer' | 'callback' | 'lost' | 'signed' | 'reopen' | 'top' | 'move' | 'claim';
 /** Why a customer was lost. The last three keep them out of the win-back pool (the server checks the words). */
-export const LOST_REASONS = ['Price', 'Went with someone else', 'Decided not to do it', 'Can’t reach them', 'Already had the work done', 'Sold the house', 'Asked us not to contact them'];
+export const LOST_REASONS = ['Price', 'Not right now', 'Went with someone else', 'Decided not to do it', 'Can’t reach them', 'Already had the work done', 'Sold the house', 'Asked us not to contact them'];
+
+const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/** Why a customer is open to every rep, in one line. */
+export function whyOpen(c: PoolCustomer, rules: CallListData['pool_rules']): string {
+  const who = c.rep ?? 'No rep';
+  if (c.kind === 'lost') return `${who} marked it lost${c.lost_on ? ` ${dayText(c.lost_on)}` : ''}${c.lost_reason ? `: ${c.lost_reason}` : ''}`;
+  if (c.kind === 'missed') return `${who} missed the follow-up date${c.due ? `, ${dayText(c.due)}` : ''}`;
+  if (c.kind === 'idle') return `No call from ${who} in ${rules.open_idle_days} days`;
+  return `${who}’s older proposal, never closed or marked lost`;
+}
 
 export const RANKS: Record<number, string> = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 export const SUITS = ['♠', '♥', '♣', '♦'];

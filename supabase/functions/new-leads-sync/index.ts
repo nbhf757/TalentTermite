@@ -1,8 +1,9 @@
 // New Leads list: finds every call, text, email and note on recent leads (Nathan 2026-12-26). READ-ONLY everywhere outside our own
 // database: Podium calls + texts, the office@ mailbox (who and when only, never the words), FieldRoutes notes. Sends nothing.
 // Called by pg_cron with x-sync-key = app_secrets.gps_sync; deployed with verify_jwt = false. Each source reads on from its last good
-// read, with 3 hours of overlap for a lead entered after the call. Body: { days?: 1-60 } reads further back (the nightly catch-up),
-// { only?: source } reads one source, { max_pages? } for a long first load of calls.
+// read, with 3 hours of overlap for a lead entered after the call. Body: { days?: 1-365 } reads further back (the nightly catch-up),
+// { only?: source } reads one source, { max_pages? } for a long first load of calls, { parts, part } reads one slice of the customers
+// (part 0 to parts - 1), so a long first load fits in several short runs. A slice never moves the "read up to" mark.
 // A source that fails is reported and logged; the others still run, and the app shows which one is behind.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { digits, emailKey, fromCall, fromMail, fromMessage, fromNote, pacificToIso, type TouchRow } from './logic.ts';
@@ -144,7 +145,7 @@ Deno.serve(async req => {
   const key = await secret('gps_sync');
   if (!key || req.headers.get('x-sync-key') !== key) return new Response('forbidden', { status: 403 });
   const b = await req.json().catch(() => ({}));
-  const days = b.days ? Math.min(60, Math.max(1, Number(b.days) || 3)) : null;
+  const days = b.days ? Math.min(365, Math.max(1, Number(b.days) || 3)) : null;
   const { data: marks } = await db.from('lead_touch_sync').select('source, ok_at');
   const sinceFor = (name: string) => {
     if (days) return new Date(Date.now() - days * 864e5).toISOString();
@@ -155,18 +156,21 @@ Deno.serve(async req => {
   const ctx: Ctx = { podium: () => (token ??= podiumApi()), max: Math.min(1500, Number(b.max_pages) || 150) };
   const { data: leads, error } = await db.rpc('new_lead_contacts');
   if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
-  const out: Record<string, unknown> = { leads: leads.length, days };
+  const parts = Math.min(50, Math.max(1, Math.floor(Number(b.parts) || 1))), part = Math.floor(Number(b.part) || 0);
+  if (part < 0 || part >= parts) return Response.json({ ok: false, error: 'part must be 0 to parts - 1' }, { status: 400 });
+  const mine = (leads as Lead[]).sort((x, y) => (x.customer_id < y.customer_id ? -1 : 1)).filter((_, i) => i % parts === part);
+  const out: Record<string, unknown> = { leads: mine.length, days, ...(parts > 1 ? { part, parts } : {}) };
   let ok = true;
   await Promise.all(([['podium_calls', podiumCalls], ['podium_texts', podiumTexts], ['office_email', officeMail], ['fieldroutes', notes]] as const)
     .filter(([name]) => !b.only || b.only === name).map(async ([name, read]) => {
     const began = new Date().toISOString();
     let err: string | null = null, n = 0;
     try {
-      const rows = [...new Map((await read(leads as Lead[], sinceFor(name), ctx)).map(r => [`${r.id}|${r.customer_id}`, r])).values()];
+      const rows = [...new Map((await read(mine, sinceFor(name), ctx)).map(r => [`${r.id}|${r.customer_id}`, r])).values()];
       for (let i = 0; i < rows.length; i += 500) { const { error: e } = await db.from('lead_touches').upsert(rows.slice(i, i + 500)); if (e) throw new Error(e.message); }
       n = rows.length;
     } catch (e) { err = (e as Error).message.slice(0, 200); ok = false; }
-    await db.from('lead_touch_sync').upsert({ source: name, tried_at: new Date().toISOString(), error: err, ...(err ? {} : { ok_at: began }) });
+    if (parts === 1) await db.from('lead_touch_sync').upsert({ source: name, tried_at: new Date().toISOString(), error: err, ...(err ? {} : { ok_at: began }) });
     out[name] = err ?? n;
   }));
   return Response.json({ ok, ...out });

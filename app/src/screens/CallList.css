@@ -109,3 +109,10 @@
 .cl-pool > div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .cl-pool h3, .cl-pool p { margin: 0; }
 .cl-why.claimed, .cl-q.claimed .cl-n { background: var(--green-soft); color: var(--green-ink); }
+.cl-ranks { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.cl-ranks button { border-radius: 999px; }
+.cl-ranks button[aria-pressed='true'] { background: var(--charcoal); border-color: var(--charcoal); color: #fff; }
+.cl-rank { display: inline-block; border-radius: 999px; padding: 2px 10px; margin-right: 4px; font-weight: 700; font-size: 14px; background: #eceff1; color: #37474f; }
+.cl-rank.hot { background: #fde3dc; color: #9c2f12; }
+.cl-rank.warm { background: #fff0cc; color: #6d4c00; }
+.cl-rules summary { cursor: pointer; padding: 11px 0; font-weight: 600; }

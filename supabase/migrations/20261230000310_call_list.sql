@@ -5,13 +5,19 @@
 -- John's rules, same day: every call that does not close gets a follow-up date, and John is emailed one day after a customer passes
 -- too_old_days with no Podium call, or one day after a follow-up date nobody called on (function call-list-alerts).
 -- John's win-back pool: once a rep marks a customer lost, another rep can take them and earns extra points for bringing them back.
--- People who asked not to be contacted, sold the house or already had the work done never enter it. Pay is not decided and not in here.
+-- People who asked not to be contacted, sold the house or already had the work done never enter it. Commission goes to the rep who closes
+-- (Nathan 2026-12-29); pay is not in here.
+-- Open to every rep (Nathan 2026-12-29): no Podium call in open_idle_days, a follow-up date missed by missed_days, or marked lost wait_days ago.
+-- The first two count from the day the list goes live (alerts.start). A proposal older than 90 days and sent before old_before, which nobody
+-- said no to, goes straight in. Everything on the January workbook was sent after old_before, so it starts on its own rep's list.
+-- Rank = dollars x chance of closing (percent). The chance is a guess built from pool.rank: change the numbers there, not here.
 -- Additive: nothing existing changes except new_lead_contacts(), which now also hands the sync the customers on open proposals.
 -- Off until sched_settings call_list.on = true; before that only the logins in "preview" can open it.
 
 insert into public.sched_settings values ('call_list', '{"on":false,"preview":["nathan@talenttermite.com"],
   "per_day":6,"too_old_days":21,"talk_seconds":120,"cell_per_week":1,"confirm_minutes":15,"rest_days":2,"fresh_days":3,
-  "pool":{"wait_days":7,"hold_days":3,"max_uncalled":3,"times":2},
+  "pool":{"wait_days":7,"hold_days":3,"max_uncalled":3,"times":2,"open_idle_days":30,"missed_days":7,"old_before":"2026-09-16",
+    "rank":{"base":25,"fresh":15,"recent":8,"old":-8,"replied":15,"opened":10,"talked":10,"price_timing":10,"someone_else":-12,"not_doing":-6,"silent":-10,"hot":45,"warm":25}},
   "alerts":{"to":["johntessier@talenttermite.com"],"start":null},
   "points":{"talk":1,"visit":3,"signed":5},
   "reps":["Tyler Jackson","Ricky Schmitt","Bishop Pearce","Cody Weagly","Jared Creech"]}') on conflict do nothing;
@@ -26,7 +32,9 @@ create table if not exists public.call_list_state (
   callback_prev date, -- the date it replaced, which comes back if it is void
   rep text, top_at timestamptz,
   lost_at timestamptz, tried_by text[] not null default '{}', -- every rep who has had this customer and lost them
-  claimed_at timestamptz, won_from text, -- taken from the win-back pool, and from whom
+  claimed_at timestamptz, won_from text, -- taken from the win-back pool, and from whom (their own rep can keep them; that earns nothing extra)
+  claim_kind text, -- why they were in the pool: lost, old, missed or idle
+  kept_at timestamptz, -- moved or reopened by a person: the 30 days start again
   kept jsonb, -- the proposal as it was when marked lost, since ArcSite and SmarterLaunch drop old ones
   updated_by uuid, updated_at timestamptz not null default now()
 );
@@ -82,31 +90,53 @@ grant execute on function public.call_list_access() to authenticated;
 
 -- One row per customer with an open proposal. Several proposals or options for one customer count once, at the largest amount.
 create or replace view public.call_list_customers with (security_invoker = true) as
-  with p0 as (
+  with o as (
+    -- open ones, plus those ArcSite expired or the 90-day rule dropped though nobody said no, plus those a rep marked lost there
+    select x.source, x.external_id, x.customer, x.address, regexp_replace(x.rep, ' \(you\)$', '') as rep, x.amount, x.work_summary, x.url, x.status,
+           lower(btrim(split_part(x.address, ',', 1))) as street, lower(btrim(split_part(x.address, ',', 2))) as town, nullif(x.fr,'') as fr0,
+           coalesce((ap.raw->>'last_sent_at')::timestamptz, sl.first_sent_at, x.sent_at::timestamp at time zone 'America/New_York') as sent_at,
+           coalesce(nullif(x.phone,''), nullif(pj.phone,''), nullif(sl.phone,'')) as phone, coalesce(nullif(x.email,''), nullif(pj.email,''), nullif(sl.email,'')) as email,
+           case when ap.status = 'LOST' or (x.source = 'smarterlaunch' and x.status = 'lost') then coalesce((ap.raw->>'lost_at')::timestamptz, sl.updated_at, x.last_seen) end as lost_at,
+           nullif(btrim(ap.raw->>'close_note'),'') as note
+      from (select source, external_id, customer, address, rep, amount, sent_at, status, url, fr_customer_id as fr, phone, email, work_summary, null::timestamptz as last_seen from outside_proposals where sent_at is not null
+            union all select h.source, h.external_id, h.customer, h.address, h.rep, h.amount, h.sent_at, h.status, h.url, h.fr_customer_id, null, null, null, h.last_seen from outside_proposals_history h
+             where h.source in ('arcsite','smarterlaunch') and h.status in ('expired','stale','lost') and h.sent_at > current_date - 366 and h.amount > 0
+               and not exists (select 1 from outside_proposals op where op.source = h.source and op.external_id = h.external_id)) x
+      left join arcsite_proposals ap on x.source = 'arcsite' and ap.proposal_id = x.external_id left join arcsite_projects pj on pj.id = ap.project_id
+      left join sl_proposals sl on x.source = 'smarterlaunch' and sl.uuid = x.external_id
+     where x.customer !~* '\mtest\M'),
+  o1 as (select *, coalesce(fr0, max(fr0) over (partition by street, town)) as fr from o where status <> 'lost' or lost_at is not null), -- ArcSite VOID is not a lost customer
+  -- sold since: another option or proposal won at the home, or FieldRoutes shows most of the amount sold
+  won as (select lower(btrim(split_part(address, ',', 1))) as street, lower(btrim(split_part(address, ',', 2))) as town, fr_customer_id as fr, sent_at from outside_proposals_history where status in ('won','other_option_won')),
+  outs as (select *, case when lost_at is not null then coalesce(note, 'Marked lost in ' || case source when 'arcsite' then 'ArcSite' else 'SmarterLaunch' end) end as lost_reason,
+                  status <> 'sent' and lost_at is null and sent_at < least(now() - interval '90 days', (call_list_cfg()#>>'{pool,old_before}')::date::timestamp at time zone 'America/New_York') as aged
+      from o1 where not exists (select 1 from won w where w.street = o1.street and w.town = o1.town and w.sent_at >= o1.sent_at::date - 60)
+        and not exists (select 1 from won w where w.fr = o1.fr and w.sent_at >= o1.sent_at::date - 60)
+        and not exists (select 1 from sales_subs b where b.customer_id = o1.fr and b.date_added >= o1.sent_at::date and b.value >= 0.6 * o1.amount)),
+  p0 as (
     select coalesce(nullif(c.fr_customer_id,''), lower(btrim(c.address)), p.id::text) as key, nullif(c.fr_customer_id,'') as customer_id,
            btrim(concat_ws(' ', c.first_name, c.last_name)) as customer, c.address, c.city, r.full_name as rep, p.total as amount, p.sent_at,
            'app' as source, null::text as work, null::text as url, nullif(c.phone,'') as phone, nullif(c.email,'') as email,
            p.last_viewed_at, p.follow_up_on, p.follow_up_note, p.follow_up_set_at,
-           case when p.status = 'lost' then coalesce(p.lost_at, p.sent_at) end as lost_at, p.lost_reason, false as kept
+           case when p.status = 'lost' then coalesce(p.lost_at, p.sent_at) end as lost_at, p.lost_reason, false as kept, false as aged
       from proposals p join customers c on c.id = p.customer_id left join profiles r on r.id = p.rep_id
      where p.status in ('sent','viewed','lost') and p.voided_at is null and p.sent_at is not null
        -- they signed something since: not lost
        and (p.status <> 'lost' or not exists (select 1 from proposals w where w.customer_id = p.customer_id and w.status = 'signed' and w.voided_at is null))
     union all
-    select coalesce(nullif(fr_customer_id,''), lower(btrim(address)), source || ':' || external_id), nullif(fr_customer_id,''),
-           customer, address, null, rep, amount, sent_at::timestamp at time zone 'America/New_York', source, work_summary, url,
-           nullif(phone,''), nullif(email,''), null, null, null, null, null, null, false
-      from outside_proposals where sent_at is not null
+    select coalesce(fr, lower(btrim(address)), source || ':' || external_id), fr, customer, address, nullif(initcap(town),''), rep, amount, sent_at, source, work_summary, url, phone, email,
+           null, null, null, null, lost_at, lost_reason, false, aged from outs
     union all
     select s.key, s.kept->>'customer_id', s.kept->>'customer', s.kept->>'address', s.kept->>'city', s.kept->>'rep', (s.kept->>'amount')::numeric, (s.kept->>'sent_at')::timestamptz,
-           s.kept->>'source', s.kept->>'work', s.kept->>'url', s.kept->>'phone', s.kept->>'email', null, null, null, null, s.lost_at, s.lost_reason, true
+           s.kept->>'source', s.kept->>'work', s.kept->>'url', s.kept->>'phone', s.kept->>'email', null, null, null, null, s.lost_at, s.lost_reason, true, false
       from call_list_state s where s.kept is not null and s.state <> 'signed'
        and not exists (select 1 from outside_proposals_history h where lower(btrim(h.address)) = lower(btrim(s.kept->>'address')) and h.status in ('won','other_option_won') and h.sent_at >= (s.kept->>'sent_at')::timestamptz::date - 30)
        and not exists (select 1 from proposals w join customers wc on wc.id = w.customer_id where w.status = 'signed' and w.voided_at is null and w.signed_at >= s.lost_at
          and coalesce(nullif(wc.fr_customer_id,''), lower(btrim(wc.address))) = s.key)),
   -- open proposals win over lost ones, and a live copy over a kept one
-  p1 as (select *, bool_and(lost_at is not null) over (partition by key) as all_lost, bool_and(kept) over (partition by key) as all_kept from p0),
-  p as (select * from p1 where (all_kept or not kept) and (all_lost or all_kept or lost_at is null))
+  p1 as (select *, bool_and(lost_at is not null) over (partition by key) as all_lost, bool_and(kept) over (partition by key) as all_kept,
+            bool_and(aged or lost_at is not null) over (partition by key) as none_fresh from p0),
+  p as (select * from p1 where (all_kept or not kept) and (all_lost or all_kept or lost_at is null) and (none_fresh or not aged))
   select p.key, max(p.customer_id) as customer_id,
          (array_agg(p.customer order by p.amount desc nulls last))[1] as customer,
          (array_agg(p.address order by p.amount desc nulls last))[1] as address,
@@ -122,7 +152,8 @@ create or replace view public.call_list_customers with (security_invoker = true)
          (array_agg(p.follow_up_note order by p.follow_up_set_at desc nulls last) filter (where p.follow_up_on is not null))[1] as follow_up_note,
          max(p.follow_up_set_at) filter (where p.follow_up_on is not null) as follow_up_set_at,
          case when bool_and(p.lost_at is not null) then max(p.lost_at) end as lost_at,
-         (array_agg(p.lost_reason order by p.lost_at desc nulls last) filter (where p.lost_at is not null))[1] as lost_reason
+         (array_agg(p.lost_reason order by p.lost_at desc nulls last) filter (where p.lost_at is not null))[1] as lost_reason,
+         bool_or(p.aged) as aged
     from p left join sched_customers sc on sc.customer_id = p.customer_id
    group by p.key;
 revoke all on public.call_list_customers from anon, authenticated;
@@ -139,14 +170,14 @@ revoke all on function public.new_lead_contacts() from public, anon, authenticat
 grant execute on function public.new_lead_contacts() to service_role;
 
 -- Customers a rep took from the win-back pool. A claim ends if nobody calls from Podium (or logs a cell call) within hold_days.
-create or replace function public.call_list_claimed(p_now timestamptz default now()) returns table (key text, rep text, claimed_at timestamptz, called boolean)
+create or replace function public.call_list_claimed(p_now timestamptz default now()) returns table (key text, rep text, claimed_at timestamptz, called boolean, bonus boolean)
 language sql stable security definer set search_path = public as $$
-  select * from (select s.key, s.rep, s.claimed_at,
-      exists (select 1 from lead_touches lt where lt.customer_id = s.key and lt.kind = 'call' and lt.source = 'podium' and not lt.auto and lt.at between s.claimed_at and p_now
+  select z.key, z.rep, z.claimed_at, z.called, z.won_from is distinct from z.rep from (select s.key, s.rep, s.claimed_at, s.won_from, x.until,
+      exists (select 1 from lead_touches lt where lt.customer_id = s.key and lt.kind = 'call' and lt.source = 'podium' and not lt.auto and lt.at between s.claimed_at and least(p_now, x.until)
                 and (lt.who = s.rep or (lt.who is null and lt.direction = 'out')))
-      or exists (select 1 from call_list_log l where l.key = s.key and l.cell and l.at between s.claimed_at and p_now) as called
-    from call_list_state s where s.state = 'open' and s.claimed_at is not null) z
-   where called or (p_now at time zone 'America/New_York')::date <= (claimed_at at time zone 'America/New_York')::date + (call_list_cfg()#>>'{pool,hold_days}')::int $$;
+      or exists (select 1 from call_list_log l where l.key = s.key and l.cell and l.at between s.claimed_at and least(p_now, x.until)) as called
+    from call_list_state s cross join lateral (select ((s.claimed_at at time zone 'America/New_York')::date + (call_list_cfg()#>>'{pool,hold_days}')::int + 1)::timestamp at time zone 'America/New_York' as until) x where s.state = 'open' and s.claimed_at is not null) z
+   where called or p_now < until $$;
 revoke all on function public.call_list_claimed(timestamptz) from public, anon, authenticated;
 
 -- Where every customer stands today. bucket: due (needs a call), checking (rep says called, Podium not read yet), done (called today), later (a date, a visit, or tried in the last
@@ -156,17 +187,19 @@ create or replace function public.call_list_standing(p_now timestamptz default n
   work text, url text, phone text, email text, bucket text, reason text, why text, days int, calls int, texts int, emails int, last_try timestamptz,
   last_talk timestamptz, talked_today boolean, callback_on date, callback_note text, stop_texts boolean, bad_note text, top boolean, state text,
   lost_reason text, state_at timestamptz, visit_day date, claim text, needs_date boolean, can_date boolean,
-  alert text, deadline date, pool boolean, lost_on date, claimed boolean, tried text[], sort int)
+  alert text, deadline date, pool boolean, lost_on date, claimed boolean, tried text[], sort int,
+  bonus boolean, kind text, chance int, rank text, rank_why text)
 language sql stable security definer set search_path = public as $$
-  with cfg as (select (v->>'talk_seconds')::int talk, (v->>'too_old_days')::int old, (v->>'rest_days')::int rest, (v->>'fresh_days')::int fresh, (v#>>'{pool,wait_days}')::int wait_days, (v#>>'{pool,hold_days}')::int hold_days, make_interval(mins => (v->>'confirm_minutes')::int) confirm,
+  with cfg as (select (v->>'talk_seconds')::int talk, (v->>'too_old_days')::int old, (v->>'rest_days')::int rest, (v->>'fresh_days')::int fresh, (v#>>'{pool,wait_days}')::int wait_days, (v#>>'{pool,hold_days}')::int hold_days,
+                      (v#>>'{pool,open_idle_days}')::int idle_days, (v#>>'{pool,missed_days}')::int missed_days, (v#>>'{alerts,start}')::date start, v#>'{pool,rank}' w, make_interval(mins => (v->>'confirm_minutes')::int) confirm,
                       (p_now at time zone 'America/New_York')::date today from (select call_list_cfg() v) z),
-  c as (select b.key, b.customer_id, b.customer, b.address, b.city, b.rep, b.amount, b.proposals, b.sent_at, b.sources, b.work, b.url, b.phone, b.email,
+  c as (select b.aged, greatest(s.kept_at, s.top_at) as kept_at, coalesce(k.bonus, false) as bonus, b.key, b.customer_id, b.customer, b.address, b.city, b.rep, b.amount, b.proposals, b.sent_at, b.sources, b.work, b.url, b.phone, b.email,
                b.last_viewed_at, b.follow_up_on, b.follow_up_note, b.follow_up_set_at,
                case when s.claimed_at is not null and s.state = 'open' and k.key is null then s.won_from else s.rep end as moved_to, s.top_at,
                coalesce(s.lost_reason, b.lost_reason) as lost_reason, s.state_at, (coalesce(s.lost_at, b.lost_at) at time zone 'America/New_York')::date as lost_on,
                k.claimed_at, k.called, s.tried_by, s.callback_on s_on, s.callback_note s_note, s.callback_set_at s_at, s.callback_claim s_claim, s.callback_prev s_prev,
                case when s.state in ('lost','signed') and s.state_at >= b.sent_at then s.state
-                    when s.state = 'open' and s.claimed_at >= b.sent_at and k.key is null then 'lost' -- taken, never called: back to the pool
+                    when s.state = 'open' and s.claim_kind = 'lost' and s.claimed_at >= b.sent_at and k.key is null then 'lost' -- taken, never called: back to the pool
                     when b.lost_at is not null and coalesce(s.state_at < b.lost_at, true) then 'lost' else 'open' end as st
           from call_list_customers b left join call_list_state s using (key) left join call_list_claimed(p_now) k using (key)),
   -- a person at Talent reached out, or picked up when they called
@@ -213,12 +246,37 @@ language sql stable security definer set search_path = public as $$
                cfg.today - (greatest(c.sent_at, a.last_try) at time zone 'America/New_York')::date as idle,
                coalesce(a.last_in > coalesce(a.last_person, '-infinity') and a.last_in > c.sent_at, false) as waiting
           from c cross join cfg left join a using (key) join h using (key) left join cl using (key) left join cb using (key) left join v using (key)),
-  k as (select j.*,
+  -- open to every rep? Not when a visit is booked, a later date is set, someone called today or the customer is waiting for an answer from this week
+  f0 as (select j.*, (lost_reason is not null and st = 'lost' and lost_reason ~*
+             '(not to|don.?t|do not|never|stop|quit) (contact|call|text|email)|no (more )?contact|\msold\M|already (had|has|have|got|did|done)|work (was |is )?done|passed away|deceased')
+             or coalesce(stop_texts,false) or coalesce(bad_note,'') ~* 'wrong number|(do not|don.?t) (call|contact)|spam|scam|service area' as keep_out,
+           on_day is not null and coalesce(try_day < on_day, true) as uncalled,
+           today - (greatest(last_try, kept_at) at time zone 'America/New_York')::date as quiet from j),
+  f as (select f0.*, case
+           when st = 'lost' then case when lost_on + wait_days <= today then 'lost' end
+           when st <> 'open' or (claimed_at is not null and not called) or visit_day is not null or on_day >= today or try_day = today or coalesce(pending, false)
+             or (waiting and last_in > p_now - make_interval(days => missed_days)) then null
+           when uncalled and today - greatest(on_day, start, (kept_at at time zone 'America/New_York')::date) < missed_days then null
+           when aged and coalesce(quiet >= idle_days, true) then 'old'
+           when start is null then null
+           when uncalled then 'missed'
+           when today - greatest(start, (greatest(sent_at, last_try, kept_at) at time zone 'America/New_York')::date) >= idle_days then 'idle' end as kind from f0),
+  k0 as (select f.*, today - (sent_at at time zone 'America/New_York')::date as age,
+           case when kind is null then null when coalesce(lost_reason,'') ~* 'price|cost|expens|afford|budget|money|financ|cheap|timing|right now|later|next year|spring' then 'price_timing'
+                when lost_reason ~* 'else|another|competitor|other company' then 'someone_else' when coalesce(lost_reason,'') ~* 'not to do|not doing|not interested' or bad_note ~* 'not interested' then 'not_doing' end as lost_cat from f),
+  k as (select k0.*,
+         case when kind is null then null else greatest(5, least(90, (w->>'base')::int
+             + case when age <= 45 then (w->>'fresh')::int when age <= 90 then (w->>'recent')::int when age > 180 then (w->>'old')::int else 0 end
+             + case when last_in > sent_at then (w->>'replied')::int when last_viewed_at is not null then (w->>'opened')::int else 0 end
+             + case when last_talk > sent_at then (w->>'talked')::int else 0 end
+             + coalesce((w->>lost_cat)::int, 0)
+             + case when coalesce(last_in, last_talk) > sent_at or last_viewed_at is not null then 0 else (w->>'silent')::int end)) end as chance,
          case when st <> 'open' or (claimed_at is not null and not called) or visit_day is not null or on_day >= today or try_day = today then null
               when on_day is not null and coalesce(try_day < on_day, true) then 'date'
-              when idle > old then 'no_call' end as alert,
+              when idle > old then 'no_call' end as alert0,
          case
            when st <> 'open' then st
+           when kind is not null and (kind = 'old' or not keep_out) then 'free'
            when waiting then 'waiting'
            when try_day = today then 'done'
            when claim_at is not null and pending then 'checking'
@@ -231,28 +289,32 @@ language sql stable security definer set search_path = public as $$
            when days > old then 'old'
            when last_viewed_at > p_now - interval '3 days' and coalesce(last_viewed_at > last_try, true) then 'opened'
            when days >= fresh then 'open'
-           else 'new' end as r from j)
+           else 'new' end as r from k0)
   select k.key, k.customer_id, k.customer, k.address, k.city, coalesce(k.moved_to, k.rep), k.amount, k.proposals, k.sent_at, k.sources, k.work, k.url, k.phone, k.email,
-         case when r in ('lost','signed') then 'closed' when r = 'done' then 'done' when r = 'checking' then 'checking' when r in ('visit','date_later','resting','new') then 'later' else 'due' end,
+         case when r in ('lost','signed','free') then 'closed' when r = 'done' then 'done' when r = 'checking' then 'checking' when r in ('visit','date_later','resting','new') then 'later' else 'due' end,
          r,
          case r when 'waiting' then in_text when 'date' then case when on_day = today then 'Follow up today' else 'Follow-up was due ' || to_char(on_day, 'FMMon FMDD') end
-           when 'claimed' then 'Win back: call by ' || to_char((claimed_at at time zone 'America/New_York')::date + hold_days, 'FMMon FMDD') when 'checking' then 'Looking for your call in Podium' when 'date_later' then 'Follow up ' || to_char(on_day, 'FMMon FMDD') when 'top' then 'Moved to the top for you'
+           when 'claimed' then case when bonus then 'Win back: call by ' else 'Call by ' end || to_char((claimed_at at time zone 'America/New_York')::date + hold_days, 'FMMon FMDD') when 'checking' then 'Looking for your call in Podium' when 'date_later' then 'Follow up ' || to_char(on_day, 'FMMon FMDD') when 'top' then 'Moved to the top for you'
            when 'opened' then 'Opened the proposal ' || to_char(last_viewed_at at time zone 'America/New_York', 'FMMon FMDD')
            when 'visit' then 'Visit booked ' || to_char(visit_day, 'FMMon FMDD') when 'resting' then 'Tried ' || to_char(try_day, 'FMMon FMDD')
            when 'done' then case when (last_talk at time zone 'America/New_York')::date = today then 'Talked today' else 'Tried today' end
+           when 'free' then case kind when 'missed' then 'Follow-up date missed, open to everyone' when 'idle' then 'No Podium call in ' || idle_days || ' days, open to everyone' else 'Older proposal, open to everyone' end
            when 'lost' then 'Lost' when 'signed' then 'Signed' when 'new' then 'Just sent'
            else days || ' days without a conversation' end,
          days, coalesce(calls,0), coalesce(texts,0), coalesce(emails,0), last_try, last_talk, coalesce((last_talk at time zone 'America/New_York')::date = today, false),
-         on_day, cb_note, coalesce(stop_texts,false), bad_note, r = 'top', st, lost_reason, state_at, visit_day,
-         case when claim_at is null or r in ('done','lost','signed') then null when r = 'checking' then 'checking' else 'missing' end,
+         on_day, cb_note, coalesce(stop_texts,false), bad_note, r = 'top', case when r = 'free' then 'free' else st end, lost_reason, state_at, visit_day,
+         case when claim_at is null or r in ('done','lost','signed','free') then null when r = 'checking' then 'checking' else 'missing' end,
          r in ('done','checking','resting') and visit_day is null and coalesce(on_day <= today, true),
          coalesce(seen_day >= today - rest and (s_at is null or last_seen > s_at or ((s_at at time zone 'America/New_York')::date = today and (not s_claim or seen_day = today))), false),
-         alert, case alert when 'date' then on_day + 1 when 'no_call' then today - idle + old + 1 end,
-         st = 'lost' and not coalesce(stop_texts,false) and lost_on + wait_days <= today and coalesce(lost_reason,'') !~*
-           '(not to|don.?t|do not|never|stop|quit) (contact|call|text|email)|no (more )?contact|\msold\M|already (had|has|have|got|did|done)|work (was |is )?done|passed away|deceased',
-         lost_on, claimed_at is not null, array_remove(coalesce(tried_by,'{}') || coalesce(moved_to, rep), null),
+         case when r <> 'free' then alert0 end, case when r <> 'free' then case alert0 when 'date' then on_day + 1 when 'no_call' then today - idle + old + 1 end end,
+         kind is not null and not keep_out,
+         lost_on, claimed_at is not null, array_remove(case when st = 'lost' then coalesce(tried_by,'{}') || coalesce(moved_to, rep) else coalesce(tried_by,'{}') end, null), -- their own rep may keep one that only sat too long
          -- 3 also takes customers about to reach the limit, so a backlog never makes new ones late
-         case when r = 'waiting' then 0 when r in ('date','claimed') then 1 when r = 'top' then 2 when r = 'opened' or (r in ('old','open') and idle between old - 3 and old) then 3 when r = 'old' then 4 else 5 end
+         case when r = 'waiting' then 0 when r in ('date','claimed') then 1 when r = 'top' then 2 when r = 'opened' or (r in ('old','open') and idle between old - 3 and old) then 3 when r = 'old' then 4 else 5 end,
+         bonus, kind, chance, case when chance >= (w->>'hot')::int then 'Hot' when chance >= (w->>'warm')::int then 'Warm' when kind is not null then 'Long shot' end,
+         case when kind is not null then concat_ws(', ', case when last_in > sent_at then 'replied ' || to_char(last_in at time zone 'America/New_York', 'FMMon FMDD')
+             when last_talk > sent_at then 'talked ' || to_char(last_talk at time zone 'America/New_York', 'FMMon FMDD') when last_viewed_at is not null then 'opened it ' || to_char(last_viewed_at at time zone 'America/New_York', 'FMMon FMDD')
+             else 'no reply seen' end, case lost_cat when 'price_timing' then 'lost on price or timing' when 'someone_else' then 'went with someone else' when 'not_doing' then 'said no to the work' end, 'sent ' || age || ' days ago') end
     from k $$;
 revoke all on function public.call_list_standing(timestamptz) from public, anon, authenticated;
 
@@ -264,7 +326,7 @@ declare cfg jsonb := call_list_cfg(); d date := (p_now at time zone 'America/New
 begin
   if not coalesce((cfg->>'on')::boolean, false) then return; end if;
   insert into call_list_points (rep, day, kind, key, points)
-    select distinct on (c.key, x.day) lt.who, x.day, 'talk', c.key, (cfg#>>'{points,talk}')::int * case when k.rep = lt.who and lt.at >= k.claimed_at then (cfg#>>'{pool,times}')::int else 1 end
+    select distinct on (c.key, x.day) lt.who, x.day, 'talk', c.key, (cfg#>>'{points,talk}')::int * case when k.bonus and k.rep = lt.who and lt.at >= k.claimed_at then (cfg#>>'{pool,times}')::int else 1 end
       from call_list_customers c join lead_touches lt on lt.customer_id = coalesce(c.customer_id, c.key) left join call_list_claimed(p_now) k on k.key = c.key
       cross join lateral (select (lt.at at time zone 'America/New_York')::date as day) x
      where lt.kind = 'call' and lt.source = 'podium' and not lt.auto and lt.flag is null and lt.seconds >= (cfg->>'talk_seconds')::int
@@ -272,18 +334,19 @@ begin
      order by c.key, x.day, lt.at
   on conflict do nothing;
   insert into call_list_points (rep, day, kind, key, points)
-    select distinct on (c.key, x.day) coalesce(s.rep, c.rep), x.day, 'visit', c.key, (cfg#>>'{points,visit}')::int * case when k.key is not null and a.date_added at time zone 'America/Los_Angeles' >= k.claimed_at then (cfg#>>'{pool,times}')::int else 1 end
+    select distinct on (c.key, x.day) w.rep, x.day, 'visit', c.key, (cfg#>>'{points,visit}')::int * case when k.bonus and a.date_added at time zone 'America/Los_Angeles' >= k.claimed_at then (cfg#>>'{pool,times}')::int else 1 end
       from call_list_customers c left join call_list_state s using (key) left join call_list_claimed(p_now) k using (key)
+      cross join lateral (select coalesce(case when s.claimed_at is not null and k.key is null then s.won_from else s.rep end, c.rep) as rep) w -- a lapsed win-back is the first rep's again
       join sales_appts sa on sa.customer_id = c.customer_id and sa.status = 0
       join sched_appts a on a.appointment_id = sa.appointment_id
       cross join lateral (select ((a.date_added at time zone 'America/Los_Angeles') at time zone 'America/New_York')::date as day) x
-     where x.day between d - 1 and d and a.date_added at time zone 'America/Los_Angeles' > c.sent_at and cfg->'reps' ? coalesce(s.rep, c.rep)
+     where x.day between d - 1 and d and a.date_added at time zone 'America/Los_Angeles' > c.sent_at and cfg->'reps' ? w.rep
      order by c.key, x.day
   on conflict do nothing;
   insert into call_list_points (rep, day, kind, key, points)
     -- a customer won back counts for the rep who won them back, whoever wrote the proposal
     select coalesce(k.rep, r.full_name), (p.signed_at at time zone 'America/New_York')::date, 'signed', coalesce(nullif(c.fr_customer_id,''), lower(btrim(c.address)), p.id::text),
-           (cfg#>>'{points,signed}')::int * case when k.key is not null then (cfg#>>'{pool,times}')::int else 1 end
+           (cfg#>>'{points,signed}')::int * case when k.bonus then (cfg#>>'{pool,times}')::int else 1 end
       from proposals p join customers c on c.id = p.customer_id join profiles r on r.id = p.rep_id
       left join call_list_claimed(p_now) k on k.key = coalesce(nullif(c.fr_customer_id,''), lower(btrim(c.address)), p.id::text) and k.called and k.claimed_at <= p.signed_at
      where p.status = 'signed' and (p.signed_at at time zone 'America/New_York')::date between d - 1 and d and cfg->'reps' ? coalesce(k.rep, r.full_name)
@@ -325,8 +388,9 @@ begin
         from jsonb_array_elements_text(cfg->'reps') with ordinality r(rep, i) left join n on n.rep = r.rep),
       -- no phone or address until someone takes the customer
       'pool', (select coalesce(jsonb_agg(jsonb_build_object('key', s.key, 'customer', s.customer, 'city', s.city, 'amount', s.amount, 'work', s.work, 'rep', s.rep, 'lost_on', s.lost_on,
-          'lost_reason', s.lost_reason, 'mine', me = any(s.tried)) order by s.amount desc nulls last), '[]') from s where s.pool),
-      'customers', (select coalesce(jsonb_agg(to_jsonb(o) - 'pool' - 'lost_on' - 'tried' - 'sort' - 'top' - 'customer_id' - 'bad_note' - 'can_date' || jsonb_build_object('note', o.bad_note) order by o.pos nulls last, o.last_try desc), '[]')
+          'lost_reason', s.lost_reason, 'mine', me = any(s.tried), 'own', s.kind <> 'lost' and s.rep is not distinct from me, 'kind', s.kind, 'due', case when s.kind = 'missed' then s.callback_on end,
+          'sent_on', (s.sent_at at time zone 'America/New_York')::date, 'rank', s.rank, 'chance', s.chance, 'why', s.rank_why, 'no_phone', s.phone is null) order by s.amount * s.chance desc nulls last, s.key), '[]') from s where s.pool),
+      'customers', (select coalesce(jsonb_agg(to_jsonb(o) - 'pool' - 'lost_on' - 'tried' - 'sort' - 'kind' - 'chance' - 'rank' - 'rank_why' - 'top' - 'customer_id' - 'bad_note' - 'can_date' || jsonb_build_object('note', o.bad_note) order by o.pos nulls last, o.last_try desc), '[]')
         from o where o.state = 'open' and (acc = 'all' or o.rep = me))));
 end $$;
 revoke all on function public.call_list(timestamptz) from public, anon;
@@ -366,12 +430,13 @@ begin
     if not st.pool then raise exception 'Someone already took that customer. Refresh.'; end if;
     if me = any(st.tried) then raise exception 'You already had this customer. It is another rep''s turn.'; end if;
     if (select count(*) from call_list_claimed() k where k.rep = me and not k.called) >= (cfg#>>'{pool,max_uncalled}')::int then raise exception 'Call the customers you already took first.'; end if;
-    update call_list_state set state = 'open', state_at = now(), claimed_at = now(), won_from = r, rep = me, tried_by = st.tried || me, top_at = null, lost_at = coalesce(lost_at, st.lost_on::timestamp at time zone 'America/New_York'),
+    update call_list_state set state = 'open', state_at = now(), claimed_at = now(), won_from = r, claim_kind = st.kind, rep = me, tried_by = st.tried || me, top_at = null, lost_at = coalesce(lost_at, st.lost_on::timestamp at time zone 'America/New_York'),
       lost_reason = coalesce(lost_reason, st.lost_reason), callback_on = null, callback_note = null, callback_set_at = null, callback_claim = false, callback_prev = null, updated_by = auth.uid(), updated_at = now() where key = p_key;
     return;
   end if;
   if acc is null or (acc = 'own' and r is distinct from me) then raise exception 'That customer is not on your list.'; end if;
-  if st.state <> 'open' and p_action <> 'reopen' then raise exception 'That customer is already marked %.', st.state; end if;
+  if st.state = 'free' and p_action not in ('move','top') then raise exception 'That customer is open to every rep now. Take them from Win back first.'; end if;
+  if st.state not in ('open','free') and p_action <> 'reopen' then raise exception 'That customer is already marked %.', st.state; end if;
   if p_action in ('top','move') and acc <> 'all' then raise exception 'Only managers can do that.'; end if;
   insert into call_list_state (key) values (p_key) on conflict do nothing;
   if p_action = 'talked_cell' then
@@ -389,7 +454,7 @@ begin
     update call_list_state set callback_on = p_day, callback_note = left(nullif(btrim(p_note),''),300), callback_set_at = now() where key = p_key;
   elsif p_action = 'lost' then
     if nullif(btrim(p_note),'') is null then raise exception 'Say why it was lost.'; end if;
-    update call_list_state set state = 'lost', state_at = now(), lost_at = now(), lost_reason = left(btrim(p_note),300), claimed_at = null,
+    update call_list_state set state = 'lost', state_at = now(), lost_at = now(), lost_reason = left(btrim(p_note),300), claimed_at = null, rep = r,
       tried_by = case when r is null or r = any(tried_by) then tried_by else tried_by || r end,
       kept = jsonb_build_object('customer_id', st.customer_id, 'customer', st.customer, 'address', st.address, 'city', st.city, 'rep', r, 'amount', st.amount, 'sent_at', st.sent_at,
         'source', st.sources[1], 'work', st.work, 'url', st.url, 'phone', st.phone, 'email', st.email) where key = p_key;
@@ -400,13 +465,13 @@ begin
     if exists (select 1 from call_list_customers where key = p_key and sources = array['app']) then raise exception 'Open the proposal to get it signed, or use Signed outside the app.'; end if;
     update call_list_state set state = 'signed', state_at = now() where key = p_key;
     if coalesce((cfg->>'on')::boolean, false) and cfg->'reps' ? r then
-      insert into call_list_points (rep, day, kind, key, points) values (r, d, 'signed', p_key, (cfg#>>'{points,signed}')::int * case when st.claimed then (cfg#>>'{pool,times}')::int else 1 end) on conflict do nothing;
+      insert into call_list_points (rep, day, kind, key, points) values (r, d, 'signed', p_key, (cfg#>>'{points,signed}')::int * case when st.bonus then (cfg#>>'{pool,times}')::int else 1 end) on conflict do nothing;
     end if;
-  elsif p_action = 'reopen' then update call_list_state set state = 'open', state_at = now(), lost_reason = null, lost_at = null, claimed_at = null where key = p_key;
+  elsif p_action = 'reopen' then update call_list_state set state = 'open', state_at = now(), lost_reason = null, lost_at = null, claimed_at = null, kept_at = now() where key = p_key;
   elsif p_action = 'top' then update call_list_state set top_at = now() where key = p_key;
   elsif p_action = 'move' then
     if not cfg->'reps' ? coalesce(p_note,'') then raise exception 'Pick a rep.'; end if;
-    update call_list_state set rep = p_note, claimed_at = null where key = p_key;
+    update call_list_state set rep = p_note, claimed_at = null, kept_at = now() where key = p_key;
   else raise exception 'Unknown action.';
   end if;
   update call_list_state set updated_by = auth.uid(), updated_at = now() where key = p_key;

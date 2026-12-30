@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { CalendarDays, Clock, CornerUpLeft, Eye, Phone, RotateCcw, Star } from 'lucide-react';
 import { behind, touchText, type Touch } from '../lib/newLeads';
 import {
-  bestHand, callAct, compare, drawCard, loadCallList, loadHistory, matches, owed, phoneText, quickDates, LOST_REASONS, RANKS, SOURCE, SUITS, textDraft,
-  type CallAction, type CallListData, type Card, type Customer, type Reason, type RepStat,
+  bestHand, callAct, compare, drawCard, loadCallList, loadHistory, matches, owed, phoneText, quickDates, whyOpen, LOST_REASONS, RANKING, RANKS, SOURCE, SUITS, textDraft,
+  type CallAction, type CallListData, type Card, type Customer, type Rank, type Reason, type RepStat,
 } from '../lib/callList';
 import './CallList.css';
 
@@ -112,15 +112,22 @@ function Today({ data, mine, act, onGame }: { data: CallListData; mine?: RepStat
 }
 
 function Pool({ data, mine, act, onTaken }: { data: CallListData; mine?: RepStat; act: Act; onTaken: () => void }) {
-  const [busy, setBusy] = useState(''), p = data.pool_rules, times = p.times === 2 ? 'double' : `${p.times} times`;
+  const [busy, setBusy] = useState(''), [rank, setRank] = useState<Rank | null>(null), [all, setAll] = useState(false), p = data.pool_rules, times = p.times === 2 ? 'double' : `${p.times} times`;
+  const n = (r: Rank) => data.pool.filter(c => c.rank === r).length, rows = data.pool.filter(c => !rank || c.rank === rank), shown = all ? rows : rows.slice(0, 25);
   return (<>
-    <h2>{data.pool.length ? `${data.pool.length} lost ${data.pool.length === 1 ? 'customer' : 'customers'} to win back` : 'Nobody to win back right now'}</h2>
-    <p className="muted">Another rep marked these lost at least {p.wait_days} days ago. Take one and your points count {times}: {data.points.talk * p.times} for a conversation, {data.points.visit * p.times} for a visit, {data.points.signed * p.times} for a signed job. Call from Podium within {p.hold_days} days or the customer goes back.</p>
-    {data.pool.map(c => <article key={c.key} className="cl-pool"><div><h3>{c.customer || 'No name'}</h3><b>{usd(c.amount)}</b></div>
-      <p className="muted">{[c.city, `${c.rep ?? 'No rep'} marked lost ${day(c.lost_on)}`].filter(Boolean).join(', ')}</p>
-      <p><b>Why:</b> {c.lost_reason || 'No reason given'}</p>{c.work && <p className="cl-work">{c.work}</p>}
+    <h2>{data.pool.length ? `${data.pool.length} ${data.pool.length === 1 ? 'customer' : 'customers'} open to every rep` : 'Nobody to win back right now'}</h2>
+    <p className="muted">Take one and your points count {times}: {data.points.talk * p.times} for a conversation, {data.points.visit * p.times} for a visit, {data.points.signed * p.times} for a signed job. Call from Podium within {p.hold_days} days or the customer goes back.</p>
+    <details className="cl-rules"><summary>How customers get here</summary><p>No Podium call in {p.open_idle_days} days, a follow-up date missed by {p.missed_days} days, or marked lost {p.wait_days} days ago. A customer who asked for a later date stays with their rep. The order is the size of the job times the chance it closes.</p></details>
+    {data.pool.length > 0 && <div className="cl-ranks" role="group" aria-label="Show">
+      <button aria-pressed={!rank} onClick={() => { setRank(null); setAll(false); }}>All</button>
+      {RANKING.filter(n).map(r => <button key={r} aria-pressed={rank === r} onClick={() => { setRank(rank === r ? null : r); setAll(false); }}>{r} ({n(r)})</button>)}</div>}
+    {shown.map(c => <article key={c.key} className="cl-pool"><div><h3>{c.customer || 'No name'}</h3><b>{usd(c.amount)}</b></div>
+      <p><span className={`cl-rank ${c.rank === 'Long shot' ? 'long' : c.rank.toLowerCase()}`}>{c.rank}</span> {c.why.charAt(0).toUpperCase() + c.why.slice(1)}</p>
+      <p className="muted">{[c.city, whyOpen(c, p)].filter(Boolean).join('. ')}</p>{c.work && <p className="cl-work">{c.work}</p>}
+      {c.no_phone && <p className="small warn-text">No phone number on file. Look in FieldRoutes first.</p>}
       {mine && (c.mine ? <p className="small muted">You had this one. It’s another rep’s turn.</p>
-        : <button className="primary" disabled={!!busy} onClick={async () => { setBusy(c.key); const ok = await act({ key: c.key } as Customer, 'claim'); setBusy(''); if (ok) onTaken(); }}>{busy === c.key ? 'Taking…' : 'Take this customer'}</button>)}</article>)}
+        : <button className="primary" disabled={!!busy} onClick={async () => { setBusy(c.key); const ok = await act({ key: c.key } as Customer, 'claim'); setBusy(''); if (ok) onTaken(); }}>{busy === c.key ? 'Taking…' : c.own ? 'Keep this customer (normal points)' : 'Take this customer'}</button>)}</article>)}
+    {rows.length > shown.length && <button onClick={() => setAll(true)}>Show all {rows.length}</button>}
   </>);
 }
 
@@ -128,7 +135,7 @@ function ResultSheet({ c, step, setStep, data, act, onClose }: { c: Customer; st
   const [busy, setBusy] = useState(false), [date, setDate] = useState(plus(data.today, 7)), [note, setNote] = useState(''), [copied, setCopied] = useState(false);
   const cells = Math.max(0, data.cell_per_week - (data.reps.find(r => r.rep === data.me)?.cells ?? 0));
   const name = first(c.customer), draft = textDraft(c, data.me);
-  const mult = c.claimed ? data.pool_rules.times : 1;
+  const mult = c.bonus ? data.pool_rules.times : 1;
   const far = date > plus(data.today, data.too_old_days);
   const run = async (a: CallAction, next: Sheet | null, d?: string, n?: string) => { setBusy(true); const ok = await act(c, a, d, n); setBusy(false); if (ok) { if (next) setStep(next); else onClose(); } };
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [onClose]);
