@@ -4,6 +4,7 @@
 // read, with 3 hours of overlap for a lead entered after the call. Body: { days?: 1-365 } reads further back (the nightly catch-up),
 // { only?: source } reads one source, { max_pages? } for a long first load of calls, { parts, part } reads one slice of the customers
 // (part 0 to parts - 1), so a long first load fits in several short runs. A slice never moves the "read up to" mark.
+// { only: 'podium_calls', step: true, cursor? } reads max_pages pages of a long call log and hands back `next`, the cursor to go on from.
 // A source that fails is reported and logged; the others still run, and the app shows which one is behind.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { digits, emailKey, fromCall, fromMail, fromMessage, fromNote, pacificToIso, type TouchRow } from './logic.ts';
@@ -13,7 +14,7 @@ const env = (k: string) => Deno.env.get(k) ?? '';
 const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
 const secret = async (k: string) => (await db.from('app_secrets').select('value').eq('key', k).maybeSingle()).data?.value as string | undefined;
 type Raw = Record<string, any>;
-type Ctx = { podium: () => Promise<Api>; max: number };
+type Ctx = { podium: () => Promise<Api>; max: number; step?: { cursor: string | null; at?: string } };
 type Lead = { customer_id: string; phone: string | null; email: string | null };
 
 function index(leads: Lead[], of: (l: Lead) => string | null) {
@@ -36,14 +37,16 @@ async function podiumApi(): Promise<Api> {
     return await r.json();
   };
 }
-async function pages(api: Api, path: string, since: string, max: number, keep: (x: Raw) => boolean) {
+async function pages(api: Api, path: string, since: string, max: number, keep: (x: Raw) => boolean, step?: Ctx['step']) {
   const out: Raw[] = [];
-  let cursor: string | null = null, n = 0;
+  let cursor: string | null = step?.cursor ?? null, n = 0;
   do {
     const j: Raw = await api(cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : `${path}?since=${encodeURIComponent(since)}&limit=100&order=asc`);
     out.push(...(j.data ?? []).filter(keep));
     cursor = j.metadata?.nextCursor ?? j.nextCursor ?? null;
-    if (++n >= max && cursor) throw new Error(`Podium ${path} has more than ${max} pages`);
+    if (step) { step.cursor = cursor; step.at = j.data?.at(-1)?.createdAt; }
+    if (++n >= max && cursor && step) break;
+    if (n >= max && cursor) throw new Error(`Podium ${path} has more than ${max} pages`);
   } while (cursor);
   return out;
 }
@@ -55,7 +58,7 @@ function matcher(leads: Lead[]) {
 
 async function podiumCalls(leads: Lead[], since: string, x: Ctx): Promise<TouchRow[]> {
   const api = await x.podium(), users = await podiumUsers(api), idsFor = matcher(leads), rows: (TouchRow | null)[] = [];
-  const calls = await pages(api, '/calls', since, x.max, c => idsFor(c.customerPhoneNumber).length > 0);
+  const calls = await pages(api, '/calls', since, x.max, c => idsFor(c.customerPhoneNumber).length > 0, x.step);
   for (let i = 0; i < calls.length; i += 5) await Promise.all(calls.slice(i, i + 5).map(async c => {
     const g = await api(`/calls/${c.uid}`), d = { ...c, ...(g.data ?? g) }; // the list leaves out the start time
     for (const id of idsFor(c.customerPhoneNumber)) rows.push(fromCall(id, d, users));
@@ -153,7 +156,8 @@ Deno.serve(async req => {
     return new Date(ok ? Math.max(Date.parse(ok) - 3 * 36e5, Date.now() - 14 * 864e5) : Date.now() - 3 * 864e5).toISOString();
   };
   let token: Promise<Api> | null = null;
-  const ctx: Ctx = { podium: () => (token ??= podiumApi()), max: Math.min(1500, Number(b.max_pages) || 150) };
+  const ctx: Ctx = { podium: () => (token ??= podiumApi()), max: Math.min(1500, Number(b.max_pages) || 150),
+    ...(b.step && b.only === 'podium_calls' ? { step: { cursor: typeof b.cursor === 'string' ? b.cursor : null } } : {}) };
   const leads: Lead[] = [];
   for (let at = 0; at === leads.length; at += 1000) { // the server hands over 1,000 rows at a time
     const { data, error } = await db.rpc('new_lead_contacts').order('customer_id').order('phone').range(at, at + 999);
@@ -174,8 +178,8 @@ Deno.serve(async req => {
       for (let i = 0; i < rows.length; i += 500) { const { error: e } = await db.from('lead_touches').upsert(rows.slice(i, i + 500)); if (e) throw new Error(e.message); }
       n = rows.length;
     } catch (e) { err = (e as Error).message.slice(0, 200); ok = false; }
-    if (parts === 1) await db.from('lead_touch_sync').upsert({ source: name, tried_at: new Date().toISOString(), error: err, ...(err ? {} : { ok_at: began }) });
+    if (parts === 1 && !ctx.step) await db.from('lead_touch_sync').upsert({ source: name, tried_at: new Date().toISOString(), error: err, ...(err ? {} : { ok_at: began }) });
     out[name] = err ?? n;
   }));
-  return Response.json({ ok, ...out });
+  return Response.json({ ok, ...out, ...(ctx.step ? { next: ctx.step.cursor, at: ctx.step.at } : {}) });
 });
