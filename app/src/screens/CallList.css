@@ -17,6 +17,7 @@
 .cl-segs i { flex: 1; height: 9px; border-radius: 9px; background: #4a5158; }
 .cl-segs .d { background: var(--shield); }
 .cl-segs .n { background: #fff; }
+.cl-segs .w { background: var(--shield); opacity: .45; }
 .cl-now { position: relative; margin: -58px 12px 0; background: #fff; border-radius: 18px; padding: 18px; box-shadow: 0 8px 26px rgb(20 24 28 / .16); }
 .cl-now h3 { font-size: 30px; line-height: 1.1; font-weight: 800; margin: 10px 0 2px; }
 .cl-now p { margin: 6px 0; }

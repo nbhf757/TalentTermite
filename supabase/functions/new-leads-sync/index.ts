@@ -116,7 +116,8 @@ async function officeMail(leads: Lead[], since: string): Promise<TouchRow[]> {
   return rows;
 }
 
-async function notes(leads: Lead[], since: string): Promise<TouchRow[]> {
+async function notes(everyone: Lead[], since: string): Promise<TouchRow[]> {
+  const leads = everyone.filter(l => /^\d+$/.test(l.customer_id)); // the others are known by address only
   const call = async (path: string, q: Record<string, string>) => {
     const r = await fetch(`https://${env('FR_SUBDOMAIN')}.fieldroutes.com/api/${path}`, { method: 'POST',
       body: new URLSearchParams({ ...q, authenticationKey: env('FR_AUTH_KEY'), authenticationToken: env('FR_AUTH_TOKEN') }) });

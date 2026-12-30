@@ -72,20 +72,21 @@ function History({ c }: { c: Customer }) {
 function Today({ data, mine, act, onGame }: { data: CallListData; mine?: RepStat; act: Act; onGame: () => void }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  const list = data.customers.filter(c => c.today), due = list.filter(c => c.bucket === 'due'), done = list.filter(c => c.bucket === 'done');
+  const list = data.customers.filter(c => c.today), due = list.filter(c => c.bucket === 'due'), done = list.filter(c => c.bucket === 'done'), checking = list.filter(c => c.bucket === 'checking');
   // The customer stays up while the result is being filled in, even after the first tap marks them called.
   const cur = (sheet ? data.customers.find(c => c.key === picked) : null) ?? due.find(c => c.key === picked) ?? due[0];
   const later = data.customers.filter(c => c.bucket === 'later' && c.callback_on && c.callback_on > data.today).sort((a, b) => a.callback_on!.localeCompare(b.callback_on!));
-  const total = due.length + done.length;
+  const total = due.length + checking.length + done.length;
   return (<>
     <header className="cl-head">
-      <div><h2>{due.length ? `${due.length} to call today` : done.length ? 'All called' : 'Nobody to call today'}</h2>
-        <p>{due.length ? `${done.length} of ${total} done. Finish the list to draw a card.` : done.length ? `${usd(done.reduce((s, c) => s + (c.amount ?? 0), 0))} in open work got a call today.` : 'New customers show up as they come due.'}</p></div>
+      <div><h2>{due.length ? `${due.length} to call today` : checking.length ? 'Checking Podium for your calls' : done.length ? 'All called' : 'Nobody to call today'}</h2>
+        <p>{due.length ? `${done.length} of ${total} done. Finish the list to draw a card.` : checking.length ? 'This takes about 15 minutes. Your card is ready once they show up.' : done.length ? `${usd(done.reduce((s, c) => s + (c.amount ?? 0), 0))} in open work got a call today.` : 'New customers show up as they come due.'}</p></div>
       <div className="cl-pts"><b>{mine?.points ?? 0}</b>points this week</div>
-      <div className="cl-segs" aria-hidden="true">{Array.from({ length: total }, (_, i) => <i key={i} className={i < done.length ? 'd' : i === done.length ? 'n' : ''} />)}</div>
+      <div className="cl-segs" aria-hidden="true">{Array.from({ length: total }, (_, i) => <i key={i} className={i < done.length ? 'd' : i < done.length + checking.length ? 'w' : i === done.length + checking.length ? 'n' : ''} />)}</div>
     </header>
     {cur ? <article className="cl-now">
       <Why c={cur} />
+      {cur.claim === 'missing' && <p className="warn-text">Podium shows no call to {first(cur.customer)} today, so this one isn’t counted yet. Call from Podium.</p>}
       <h3>{cur.customer || 'No name'}</h3>
       <p className="muted">{[cur.address, cur.city].filter(Boolean).join(', ')}</p>
       <dl><div><dt>proposal</dt><dd>{usd(cur.amount)}</dd></div><div><dt>since you talked</dt><dd>{cur.days} {cur.days === 1 ? 'day' : 'days'}</dd></div><div><dt>calls, texts, emails</dt><dd>{cur.calls}, {cur.texts}, {cur.emails}</dd></div></dl>
@@ -95,12 +96,13 @@ function Today({ data, mine, act, onGame }: { data: CallListData; mine?: RepStat
       <p className="small muted">Sent {day(cur.sent_at)} from {cur.sources.map(s => SOURCE[s] ?? s).join(' and ')}{cur.proposals > 1 ? `, ${cur.proposals} versions` : ''}. {cur.url && <a href={cur.url} target="_blank" rel="noreferrer">Open the proposal</a>}</p>
       {cur.phone ? <p className="cl-num">{phoneText(cur.phone)}</p> : <p className="warn-text">No phone number on file. Look in FieldRoutes{cur.email ? `, or email ${cur.email}` : ''}.</p>}
       <button className="cl-call" onClick={() => { if (cur.phone) void navigator.clipboard?.writeText(phoneText(cur.phone)).catch(() => {}); setPicked(cur.key); setSheet('result'); }}><Phone size={22} aria-hidden="true" />{cur.phone ? 'Call in Podium' : 'Log a call'}</button>
-      {cur.phone && <p className="small muted cl-c">Copies the number for Podium. <a href={`tel:${cur.phone.replace(/\D/g, '')}`} onClick={() => { setPicked(cur.key); setSheet('result'); }}>Use my cell instead</a></p>}
+      {cur.phone && <p className="small muted cl-c">Copies the number. Only calls made in Podium count.</p>}
       <details key={cur.key}><summary>Every call, text and email</summary><History c={cur} /></details>
-    </article> : done.length > 0 && <article className="cl-now cl-c"><h3>List finished</h3><button className="cl-call" onClick={onGame}>See my hand</button></article>}
+    </article> : done.length > 0 && !checking.length && <article className="cl-now cl-c"><h3>List finished</h3><button className="cl-call" onClick={onGame}>See my hand</button></article>}
     {sheet && cur && <ResultSheet key={cur.key} c={cur} step={sheet} setStep={setSheet} data={data} act={act} onClose={() => { setSheet(null); setPicked(null); }} />}
     {due.length > 1 && <section><h3>Up next</h3>{due.filter(c => c !== cur).map(c => <button key={c.key} className={`cl-q ${c.reason}`} onClick={() => { setPicked(c.key); scrollTo({ top: 0 }); }}>
       <span className="cl-n">{c.days}<small>days</small></span><span><b>{c.customer}</b><small>{c.why}</small></span><b>{usd(c.amount)}</b></button>)}</section>}
+    {checking.length > 0 && <section><h3>Checking Podium</h3>{checking.map(c => <div key={c.key} className="cl-q"><span className="cl-n"><Clock size={18} aria-hidden="true" /></span><span><b>{c.customer}</b><small>{c.why}</small></span><b>{usd(c.amount)}</b></div>)}</section>}
     {done.length > 0 && <section><h3>Called today</h3>{done.map(c => <div key={c.key} className="cl-q done"><span className="cl-n">✓</span><span><b>{c.customer}</b><small>{c.why}{c.callback_on && c.callback_on > data.today ? `, call back ${day(c.callback_on)}` : ''}</small></span><b>{usd(c.amount)}</b></div>)}</section>}
     {later.length > 0 && <section><h3>Waiting on a date</h3>{later.map(c => <div key={c.key} className="cl-q"><span className="cl-n sm">{day(c.callback_on!)}</span><span><b>{c.customer}</b><small>{c.callback_note}</small></span><b>{usd(c.amount)}</b></div>)}</section>}
   </>);
@@ -108,15 +110,16 @@ function Today({ data, mine, act, onGame }: { data: CallListData; mine?: RepStat
 
 function ResultSheet({ c, step, setStep, data, act, onClose }: { c: Customer; step: Sheet; setStep: (s: Sheet) => void; data: CallListData; act: Act; onClose: () => void }) {
   const [busy, setBusy] = useState(false), [date, setDate] = useState(plus(data.today, 7)), [note, setNote] = useState(''), [copied, setCopied] = useState(false);
+  const cells = Math.max(0, data.cell_per_week - (data.reps.find(r => r.rep === data.me)?.cells ?? 0));
   const name = first(c.customer), draft = textDraft(c, data.me);
   const run = async (a: CallAction, next: Sheet | null, d?: string, n?: string) => { setBusy(true); const ok = await act(c, a, d, n); setBusy(false); if (ok) { if (next) setStep(next); else onClose(); } };
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [onClose]);
   const box = (title: string, body: ReactNode) => <div className="cl-sheet" onClick={e => { if (e.target === e.currentTarget) onClose(); }}><div role="dialog" aria-modal="true" aria-label={title}><h3>{title}</h3>{body}</div></div>;
   if (step === 'result') return box(`How did the call with ${name} go?`, <>
-    <p className="muted">{c.phone ? `${phoneText(c.phone)} is copied. ` : ''}Podium calls of {Math.round(data.talk_seconds / 60)} minutes or more earn a point on their own, about 10 minutes later.</p>
-    <button disabled={busy} onClick={() => run('talked', 'next')}>We talked, in Podium</button>
-    <button disabled={busy} onClick={() => run('talked_cell', 'next')}>We talked, on my cell</button>
+    <p className="muted">{c.phone ? `${phoneText(c.phone)} is copied. ` : ''}The app checks Podium for the call, usually within 15 minutes. Without one, {name} comes back to your list. {Math.round(data.talk_seconds / 60)} minutes or more earns a point.</p>
+    <button disabled={busy} onClick={() => run('talked', 'next')}>We talked</button>
     <button disabled={busy} onClick={() => run('no_answer', 'write')}>No answer or voicemail</button>
+    {data.cell_per_week > 0 && <button disabled={busy || !cells} onClick={() => run('talked_cell', 'next')}>We talked on my cell<em>{cells ? `${cells} left this week, no point` : 'Used this week'}</em></button>}
     <button className="cl-plain" onClick={onClose}>I didn’t call</button></>);
   if (step === 'next') return box(`What happens next with ${name}?`, <>
     {!c.sources.every(s => s === 'app') && <button disabled={busy} onClick={() => run('signed', null)}>Signed the proposal<em>+{data.points.signed} points</em></button>}
@@ -154,10 +157,10 @@ function Team({ data, act }: { data: CallListData; act: Act }) {
     <div className="cl-big"><div className="hot"><b>{usd(old.reduce((s, c) => s + (c.amount ?? 0), 0))}</b>in work past {data.too_old_days} days</div><div><b>{sum(r => r.done)}</b>customers called today</div>
       <div><b>{sum(r => r.talks)}</b>conversations today</div><div><b>{sum(r => r.points)}</b>points this week</div></div>
     <section><h3>Today’s lists</h3>
-      {data.reps.map(r => { const goal = Math.max(r.done, Math.min(data.per_day, r.done + r.due)); return (
+      {data.reps.map(r => { const goal = Math.max(r.done, Math.min(data.per_day, r.done + r.checking + r.due)); return (
         <button key={r.rep} className="cl-rep" aria-pressed={rep === r.rep} onClick={() => { setRep(rep === r.rep ? null : r.rep); setAll(false); }}>
           <b>{r.rep}</b><span className="cl-dots" aria-hidden="true">{Array.from({ length: goal }, (_, i) => <i key={i} className={i < r.talks ? 't' : i < r.done ? 'a' : ''} />)}</span>
-          <span>{r.done} of {goal} called</span><span className={r.old ? 'late' : 'muted'}>{r.old ? `${r.old} past ${data.too_old_days} days` : 'None too old'}</span></button>); })}
+          <span>{r.done} of {goal} called{r.cells ? `, ${r.cells} by cell this week` : ''}</span><span className={r.old ? 'late' : 'muted'}>{r.old ? `${r.old} past ${data.too_old_days} days` : 'None too old'}</span></button>); })}
       <p className="small muted cl-key"><span><i className="t" />Talked</span><span><i className="a" />Tried, no answer</span><span><i />Not called yet</span></p>
       {nobody > 0 && <p className="small warn-text">{nobody} open {nobody === 1 ? 'customer belongs' : 'customers belong'} to someone who isn’t on the call list.</p>}
     </section>
@@ -196,7 +199,7 @@ function Game({ data, mine, onDrawn, canDraw }: { data: CallListData; mine?: Rep
     <section className="cl-panel"><h3>This week’s matches</h3>{matches(data.reps, data.today).map(m => <div key={m.a.rep} className="cl-match"><span>{m.a.rep}</span><b>{m.a.points} to {m.b ? m.b.points : m.house}</b><span>{m.b?.rep ?? 'The house'}</span></div>)}
       <p className="small muted">New opponents every Monday. The house scores last week’s team average.</p></section>
     <section className="cl-panel"><h3>Points this week</h3>{[...data.reps].sort((a, b) => b.points - a.points).map(r => <div key={r.rep} className={`cl-race${r === mine ? ' me' : ''}`}><span>{r.rep}</span><i><u style={{ width: `${(r.points / max) * 100}%` }} /></i><b>{r.points}</b></div>)}
-      <p className="small muted">Conversation {data.points.talk}, visit booked {data.points.visit}, signed job {data.points.signed}. Dials earn nothing.</p></section>
+      <p className="small muted">Conversation {data.points.talk}, visit booked {data.points.visit}, signed job {data.points.signed}. Dials earn nothing. Only calls made in Podium count, except {data.cell_per_week === 1 ? 'one cell call' : `${data.cell_per_week} cell calls`} a week that {data.cell_per_week === 1 ? 'clears' : 'clear'} the list but {data.cell_per_week === 1 ? 'earns' : 'earn'} no point.</p></section>
     <section className="cl-panel"><h3>{month} hands</h3>{ranked.map(r => <div key={r.rep} className="cl-hrow"><span><b>{r.rep}</b><small>{bestHand(r.cards).name}</small></span><Hand cards={r.cards} /></div>)}</section>
   </>);
 }

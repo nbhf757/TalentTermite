@@ -4,17 +4,17 @@ import { supabase } from './supabase';
 import type { SyncInfo, Touch } from './newLeads';
 
 export type Card = [rank: number, suit: number];
-export type Reason = 'waiting' | 'date' | 'top' | 'opened' | 'old' | 'open' | 'done' | 'visit' | 'date_later' | 'resting' | 'new';
+export type Reason = 'waiting' | 'date' | 'top' | 'opened' | 'old' | 'open' | 'done' | 'checking' | 'visit' | 'date_later' | 'resting' | 'new';
 export type Customer = {
   key: string; customer: string | null; address: string | null; city: string | null; rep: string | null; amount: number | null; proposals: number;
   sent_at: string; sources: string[]; work: string | null; url: string | null; phone: string | null; email: string | null;
-  bucket: 'due' | 'done' | 'later'; reason: Reason; why: string; days: number; calls: number; texts: number; emails: number;
+  bucket: 'due' | 'checking' | 'done' | 'later'; reason: Reason; why: string; days: number; calls: number; texts: number; emails: number;
   last_try: string | null; last_talk: string | null; talked_today: boolean; callback_on: string | null; callback_note: string | null;
-  stop_texts: boolean; note: string | null; visit_day: string | null; today: boolean; pos: number | null;
+  stop_texts: boolean; note: string | null; claim: 'checking' | 'missing' | null; visit_day: string | null; today: boolean; pos: number | null;
 };
-export type RepStat = { rep: string; done: number; talks: number; due: number; open: number; old: number; points: number; podium_talks: number; last_week: number; cards: Card[]; drawn: ('list' | 'talks')[] };
+export type RepStat = { rep: string; done: number; talks: number; due: number; checking: number; cells: number; open: number; old: number; points: number; podium_talks: number; last_week: number; cards: Card[]; drawn: ('list' | 'talks')[] };
 export type CallListData = {
-  me: string | null; access: 'all' | 'own'; today: string; per_day: number; too_old_days: number; talk_seconds: number; on: boolean;
+  me: string | null; access: 'all' | 'own'; today: string; per_day: number; too_old_days: number; talk_seconds: number; cell_per_week: number; on: boolean;
   points: { talk: number; visit: number; signed: number }; sync: SyncInfo; reps: RepStat[]; customers: Customer[];
 };
 export type CallAction = 'talked' | 'talked_cell' | 'no_answer' | 'callback' | 'lost' | 'signed' | 'reopen' | 'top' | 'move';
@@ -66,7 +66,7 @@ export function matches(reps: RepStat[], today: string): Match[] {
 /** Cards a rep has earned today and not drawn yet. The server checks again. */
 export function owed(s: RepStat, perDay: number): ('list' | 'talks')[] {
   const out: ('list' | 'talks')[] = [];
-  if (s.done > 0 && (s.done >= perDay || s.due === 0) && !s.drawn.includes('list')) out.push('list');
+  if (s.done > 0 && (s.done >= perDay || s.due + s.checking === 0) && !s.drawn.includes('list')) out.push('list');
   if (s.podium_talks >= 2 && !s.drawn.includes('talks')) out.push('talks');
   return out;
 }
