@@ -1,3 +1,4 @@
+import { LOST_REASONS } from '../lib/callList';
 import { useEffect, useState } from 'react';
 import { addDays, ageDays, duration, followUpState, followUpText, loadOpenProposals, loadViews, viewText, viewWhen, markLost, recordSigned, resendProposal, resendText, setFollowUp, STALE_DAYS, summarize, todayET, VOID_REASONS, voidProposal, type OpenRow, type ViewRow } from '../lib/openProposals';
 import { METHOD_LABEL, money as $, type PaymentMethod } from '../lib/proposalDoc';
@@ -227,8 +228,9 @@ export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onDupl
             )}
             {losing === r.id && (
               <div className="lost-box">
-                <input placeholder="Why? (price, went with someone else, no answer…)" value={reason} onChange={e => setReason(e.target.value)} />
-                <button className="primary" onClick={() => lose(r.id)}>Confirm lost</button>
+                <div className="chips">{LOST_REASONS.map(x => <button key={x} aria-pressed={reason === x} onClick={() => setReason(x)}>{x}</button>)}</div>
+                <input placeholder="Or say why" aria-label="Why it was lost" value={reason} onChange={e => setReason(e.target.value)} />
+                <button className="primary" disabled={!reason.trim()} onClick={() => lose(r.id)}>Confirm lost</button>
               </div>
             )}
           </section>

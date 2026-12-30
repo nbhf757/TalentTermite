@@ -4,20 +4,24 @@ import { supabase } from './supabase';
 import type { SyncInfo, Touch } from './newLeads';
 
 export type Card = [rank: number, suit: number];
-export type Reason = 'waiting' | 'date' | 'top' | 'opened' | 'old' | 'open' | 'done' | 'checking' | 'visit' | 'date_later' | 'resting' | 'new';
+export type Reason = 'waiting' | 'date' | 'top' | 'opened' | 'old' | 'open' | 'done' | 'checking' | 'claimed' | 'visit' | 'date_later' | 'resting' | 'new';
 export type Customer = {
   key: string; customer: string | null; address: string | null; city: string | null; rep: string | null; amount: number | null; proposals: number;
   sent_at: string; sources: string[]; work: string | null; url: string | null; phone: string | null; email: string | null;
   bucket: 'due' | 'checking' | 'done' | 'later'; reason: Reason; why: string; days: number; calls: number; texts: number; emails: number;
   last_try: string | null; last_talk: string | null; talked_today: boolean; callback_on: string | null; callback_note: string | null;
-  stop_texts: boolean; note: string | null; claim: 'checking' | 'missing' | null; needs_date: boolean; alert: 'no_call' | 'date' | null; visit_day: string | null; today: boolean; pos: number | null;
+  stop_texts: boolean; note: string | null; claim: 'checking' | 'missing' | null; needs_date: boolean; claimed: boolean; alert: 'no_call' | 'date' | null; visit_day: string | null; today: boolean; pos: number | null;
 };
 export type RepStat = { rep: string; done: number; talks: number; due: number; checking: number; needs_date: number; cells: number; open: number; old: number; points: number; podium_talks: number; last_week: number; cards: Card[]; drawn: ('list' | 'talks')[] };
+/** A lost customer another rep can take. No phone or address until someone does. */
+export type PoolCustomer = { key: string; customer: string | null; city: string | null; amount: number | null; work: string | null; rep: string | null; lost_on: string; lost_reason: string | null; mine: boolean };
 export type CallListData = {
-  me: string | null; access: 'all' | 'own'; today: string; per_day: number; too_old_days: number; talk_seconds: number; cell_per_week: number; on: boolean;
+  me: string | null; access: 'all' | 'own'; today: string; per_day: number; too_old_days: number; talk_seconds: number; cell_per_week: number; pool: PoolCustomer[]; pool_rules: { wait_days: number; hold_days: number; max_uncalled: number; times: number }; on: boolean;
   points: { talk: number; visit: number; signed: number }; sync: SyncInfo; reps: RepStat[]; customers: Customer[];
 };
-export type CallAction = 'talked' | 'talked_cell' | 'no_answer' | 'callback' | 'lost' | 'signed' | 'reopen' | 'top' | 'move';
+export type CallAction = 'talked' | 'talked_cell' | 'no_answer' | 'callback' | 'lost' | 'signed' | 'reopen' | 'top' | 'move' | 'claim';
+/** Why a customer was lost. The last three keep them out of the win-back pool (the server checks the words). */
+export const LOST_REASONS = ['Price', 'Went with someone else', 'Decided not to do it', 'Can’t reach them', 'Already had the work done', 'Sold the house', 'Asked us not to contact them'];
 
 export const RANKS: Record<number, string> = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
 export const SUITS = ['♠', '♥', '♣', '♦'];

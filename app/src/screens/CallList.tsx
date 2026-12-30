@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { CalendarDays, Clock, CornerUpLeft, Eye, Phone, Star } from 'lucide-react';
+import { CalendarDays, Clock, CornerUpLeft, Eye, Phone, RotateCcw, Star } from 'lucide-react';
 import { behind, touchText, type Touch } from '../lib/newLeads';
 import {
-  bestHand, callAct, compare, drawCard, loadCallList, loadHistory, matches, owed, phoneText, quickDates, RANKS, SOURCE, SUITS, textDraft,
+  bestHand, callAct, compare, drawCard, loadCallList, loadHistory, matches, owed, phoneText, quickDates, LOST_REASONS, RANKS, SOURCE, SUITS, textDraft,
   type CallAction, type CallListData, type Card, type Customer, type Reason, type RepStat,
 } from '../lib/callList';
 import './CallList.css';
@@ -12,8 +12,7 @@ const day = (d: string) => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateS
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const plus = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const first = (s: string | null) => (s ?? '').trim().split(/\s+/)[0] || 'them';
-const ICON: Partial<Record<Reason, typeof Phone>> = { waiting: CornerUpLeft, date: CalendarDays, opened: Eye, top: Star };
-const LOST = ['Price', 'Went with someone else', 'Decided not to do it', 'Can’t reach them', 'Sold the house'];
+const ICON: Partial<Record<Reason, typeof Phone>> = { waiting: CornerUpLeft, date: CalendarDays, opened: Eye, top: Star, claimed: RotateCcw };
 
 type Act = (c: Customer, a: CallAction, day?: string | null, note?: string | null) => Promise<boolean>;
 type Sheet = 'result' | 'next' | 'write' | 'date' | 'lost';
@@ -22,7 +21,7 @@ type Sheet = 'result' | 'next' | 'write' | 'date' | 'lost';
 export default function CallList({ preview, onAct }: { preview?: CallListData; onAct?: (key: string, a: CallAction, day?: string | null, note?: string | null) => CallListData }) {
   const [data, setData] = useState<CallListData | null>(preview ?? null);
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState<'today' | 'team' | 'game'>(preview?.access === 'all' ? 'team' : 'today');
+  const [tab, setTab] = useState<'today' | 'team' | 'pool' | 'game'>(preview?.access === 'all' ? 'team' : 'today');
   const load = useCallback(async () => {
     if (preview) return;
     try { const d = await loadCallList(); setData(d); setErr(''); } catch (e) { setErr((e as Error).message); }
@@ -45,12 +44,13 @@ export default function CallList({ preview, onAct }: { preview?: CallListData; o
       <div className="cl-tabs" role="group" aria-label="Calls">
         {data.access === 'all' && <button aria-pressed={tab === 'team'} onClick={() => setTab('team')}>All reps</button>}
         {data.access === 'own' && <button aria-pressed={tab === 'today'} onClick={() => setTab('today')}>Today</button>}
+        <button aria-pressed={tab === 'pool'} onClick={() => setTab('pool')}>Win back{data.pool.length ? ` (${data.pool.length})` : ''}</button>
         <button aria-pressed={tab === 'game'} onClick={() => setTab('game')}>Game</button>
       </div>
       {err && <p className="warn-text" role="alert">{err}</p>}
       {!preview && late.length > 0 && <p className="small warn-text">Not up to date: {late.join(', ')}. Recent calls may be missing.</p>}
       {!data.on && <p className="small muted">Preview. Reps can’t see this yet, and no points or cards are given.</p>}
-      {tab === 'game' ? <Game data={data} mine={mine} onDrawn={load} canDraw={!preview && data.on} /> : tab === 'team' ? <Team data={data} act={act} /> : <Today data={data} mine={mine} act={act} onGame={() => setTab('game')} />}
+      {tab === 'pool' ? <Pool data={data} mine={mine} act={act} onTaken={() => setTab('today')} /> : tab === 'game' ? <Game data={data} mine={mine} onDrawn={load} canDraw={!preview && data.on} /> : tab === 'team' ? <Team data={data} act={act} /> : <Today data={data} mine={mine} act={act} onGame={() => setTab('game')} />}
     </div>
   );
 }
@@ -111,10 +111,24 @@ function Today({ data, mine, act, onGame }: { data: CallListData; mine?: RepStat
   </>);
 }
 
+function Pool({ data, mine, act, onTaken }: { data: CallListData; mine?: RepStat; act: Act; onTaken: () => void }) {
+  const [busy, setBusy] = useState(''), p = data.pool_rules, times = p.times === 2 ? 'double' : `${p.times} times`;
+  return (<>
+    <h2>{data.pool.length ? `${data.pool.length} lost ${data.pool.length === 1 ? 'customer' : 'customers'} to win back` : 'Nobody to win back right now'}</h2>
+    <p className="muted">Another rep marked these lost at least {p.wait_days} days ago. Take one and your points count {times}: {data.points.talk * p.times} for a conversation, {data.points.visit * p.times} for a visit, {data.points.signed * p.times} for a signed job. Call from Podium within {p.hold_days} days or the customer goes back.</p>
+    {data.pool.map(c => <article key={c.key} className="cl-pool"><div><h3>{c.customer || 'No name'}</h3><b>{usd(c.amount)}</b></div>
+      <p className="muted">{[c.city, `${c.rep ?? 'No rep'} marked lost ${day(c.lost_on)}`].filter(Boolean).join(', ')}</p>
+      <p><b>Why:</b> {c.lost_reason || 'No reason given'}</p>{c.work && <p className="cl-work">{c.work}</p>}
+      {mine && (c.mine ? <p className="small muted">You had this one. It’s another rep’s turn.</p>
+        : <button className="primary" disabled={!!busy} onClick={async () => { setBusy(c.key); const ok = await act({ key: c.key } as Customer, 'claim'); setBusy(''); if (ok) onTaken(); }}>{busy === c.key ? 'Taking…' : 'Take this customer'}</button>)}</article>)}
+  </>);
+}
+
 function ResultSheet({ c, step, setStep, data, act, onClose }: { c: Customer; step: Sheet; setStep: (s: Sheet) => void; data: CallListData; act: Act; onClose: () => void }) {
   const [busy, setBusy] = useState(false), [date, setDate] = useState(plus(data.today, 7)), [note, setNote] = useState(''), [copied, setCopied] = useState(false);
   const cells = Math.max(0, data.cell_per_week - (data.reps.find(r => r.rep === data.me)?.cells ?? 0));
   const name = first(c.customer), draft = textDraft(c, data.me);
+  const mult = c.claimed ? data.pool_rules.times : 1;
   const far = date > plus(data.today, data.too_old_days);
   const run = async (a: CallAction, next: Sheet | null, d?: string, n?: string) => { setBusy(true); const ok = await act(c, a, d, n); setBusy(false); if (ok) { if (next) setStep(next); else onClose(); } };
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [onClose]);
@@ -126,9 +140,9 @@ function ResultSheet({ c, step, setStep, data, act, onClose }: { c: Customer; st
     {data.cell_per_week > 0 && <button disabled={busy || !cells} onClick={() => run('talked_cell', 'next')}>We talked on my cell<em>{cells ? `${cells} left this week, no point` : 'Used this week'}</em></button>}
     <button className="cl-plain" onClick={onClose}>I didn’t call</button></>);
   if (step === 'next') return box(`What happens next with ${name}?`, <>
-    {!c.sources.every(s => s === 'app') && <button disabled={busy} onClick={() => run('signed', null)}>Signed the proposal<em>+{data.points.signed} points</em></button>}
+    {!c.sources.every(s => s === 'app') && <button disabled={busy} onClick={() => run('signed', null)}>Signed the proposal<em>+{data.points.signed * mult} points</em></button>}
     <button onClick={() => setStep('date')}>Follow up on a date</button>
-    <button onClick={() => setStep('date')}>Booked a visit, then follow up<em>+{data.points.visit} when it’s in FieldRoutes</em></button>
+    <button onClick={() => setStep('date')}>Booked a visit, then follow up<em>+{data.points.visit * mult} when it’s in FieldRoutes</em></button>
     <button onClick={() => setStep('lost')}>Said no, mark it lost</button></>);
   if (step === 'date') return box(`When will you follow up with ${name}?`, <>
     <p className="muted">{name} comes back to your list that day. If there’s no Podium call by the next morning, John gets an email.</p>
@@ -138,7 +152,7 @@ function ResultSheet({ c, step, setStep, data, act, onClose }: { c: Customer; st
     <button className="primary" disabled={busy || !date || (far && !note.trim())} onClick={() => run('callback', null, date, note)}>Save the date</button>
     <button className="cl-plain" onClick={() => setStep('next')}>Back</button></>);
   if (step === 'lost') return box(`Why was ${name} lost?`, <>
-    {LOST.map(x => <button key={x} disabled={busy} onClick={() => run('lost', null, undefined, x)}>{x}</button>)}
+    {LOST_REASONS.map(x => <button key={x} disabled={busy} onClick={() => run('lost', null, undefined, x)}>{x}</button>)}
     <label>Something else<input value={note} maxLength={300} onChange={e => setNote(e.target.value)} /></label>
     <button className="primary" disabled={busy || !note.trim()} onClick={() => run('lost', null, undefined, note)}>Mark it lost</button>
     <button className="cl-plain" onClick={onClose}>Cancel</button></>);
@@ -205,7 +219,7 @@ function Game({ data, mine, onDrawn, canDraw }: { data: CallListData; mine?: Rep
     <section className="cl-panel"><h3>This week’s matches</h3>{matches(data.reps, data.today).map(m => <div key={m.a.rep} className="cl-match"><span>{m.a.rep}</span><b>{m.a.points} to {m.b ? m.b.points : m.house}</b><span>{m.b?.rep ?? 'The house'}</span></div>)}
       <p className="small muted">New opponents every Monday. The house scores last week’s team average.</p></section>
     <section className="cl-panel"><h3>Points this week</h3>{[...data.reps].sort((a, b) => b.points - a.points).map(r => <div key={r.rep} className={`cl-race${r === mine ? ' me' : ''}`}><span>{r.rep}</span><i><u style={{ width: `${(r.points / max) * 100}%` }} /></i><b>{r.points}</b></div>)}
-      <p className="small muted">Conversation {data.points.talk}, visit booked {data.points.visit}, signed job {data.points.signed}. Dials earn nothing. Only calls made in Podium count, except {data.cell_per_week === 1 ? 'one cell call' : `${data.cell_per_week} cell calls`} a week that {data.cell_per_week === 1 ? 'clears' : 'clear'} the list but {data.cell_per_week === 1 ? 'earns' : 'earn'} no point.</p></section>
+      <p className="small muted">Conversation {data.points.talk}, visit booked {data.points.visit}, signed job {data.points.signed}. Customers you win back count {data.pool_rules.times === 2 ? 'double' : `${data.pool_rules.times} times`}. Dials earn nothing. Only calls made in Podium count, except {data.cell_per_week === 1 ? 'one cell call' : `${data.cell_per_week} cell calls`} a week that {data.cell_per_week === 1 ? 'clears' : 'clear'} the list but {data.cell_per_week === 1 ? 'earns' : 'earn'} no point.</p></section>
     <section className="cl-panel"><h3>{month} hands</h3>{ranked.map(r => <div key={r.rep} className="cl-hrow"><span><b>{r.rep}</b><small>{bestHand(r.cards).name}</small></span><Hand cards={r.cards} /></div>)}</section>
   </>);
 }

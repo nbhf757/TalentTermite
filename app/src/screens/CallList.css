@@ -105,3 +105,7 @@
   .cl-hrow { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .cl-card.big { animation: none; } }
+.cl-pool { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; margin: 12px 0; display: grid; gap: 6px; }
+.cl-pool > div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.cl-pool h3, .cl-pool p { margin: 0; }
+.cl-why.claimed, .cl-q.claimed .cl-n { background: var(--green-soft); color: var(--green-ink); }
