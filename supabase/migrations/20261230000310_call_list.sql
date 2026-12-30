@@ -81,9 +81,9 @@ alter table public.call_list_alerts enable row level security;
 -- own_days: younger proposals stay with the rep who wrote them (John to Reid, Nov 10 2026), unless marked lost.
 -- big: who also calls the older jobs of min dollars or more, along with their own rep.
 -- ai: a customer Talent AI texted in the last busy_days stays with their own rep. An answer to it (within reply_days) puts them at the top.
---     text_after shows "then send a short text, which stops Talent AI"; off until Jake Barnett agrees.
+--     text_after shows "then send a short text, which stops Talent AI": the rep comes first, the AI only picks up what was missed (Nathan, Dec 30).
 create or replace function public.call_list_cfg() returns jsonb language sql stable security definer set search_path = public as
-$$ select '{"own_days":90,"big":{"who":"Corry Scott","min":15000},"ai":{"who":"Talent AI","busy_days":10,"reply_days":14,"text_after":false}}'::jsonb || value from sched_settings where key = 'call_list' $$;
+$$ select '{"own_days":90,"big":{"who":"Corry Scott","min":15000},"ai":{"who":"Talent AI","busy_days":10,"reply_days":14,"text_after":true}}'::jsonb || value from sched_settings where key = 'call_list' $$;
 revoke all on function public.call_list_cfg() from public, anon, authenticated;
 
 -- 'all' = every rep's list, 'own' = a rep's own list, null = not for this login (or not turned on yet).

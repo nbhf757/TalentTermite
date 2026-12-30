@@ -34,7 +34,7 @@ export function autoText(c: Pick<Customer, 'auto_at' | 'auto_who' | 'auto_month'
 }
 const etDay = (at: string) => new Date(at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 const onDay = (at: string, today: string) => (etDay(at) === today ? 'today' : `on ${dayText(etDay(at))}`);
-/** Before calling someone Talent AI wrote to. The text that stops it is only suggested once Jake Barnett agrees (ai.text_after). */
+/** Before calling someone Talent AI wrote to. The text that stops it can be turned off with ai.text_after. */
 export function aiNote(c: { ai_busy: boolean; ai_reply: boolean; stop_texts: boolean }, textAfter: boolean): string | null {
   if (!c.ai_busy && !c.ai_reply) return null;
   return `${c.ai_reply ? 'They answered Talent AI. Read the Podium thread first, since it may be a no.' : 'Talent AI is still texting them. Read the Podium thread before you call.'}${c.ai_busy && textAfter && !c.stop_texts ? ' After the call, send a short text from Podium. That stops Talent AI.' : ''}`;

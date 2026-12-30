@@ -73,7 +73,7 @@ describe('two callers and Talent AI', () => {
     expect(otherText({ other_who: 'Corry Scott', other_at: '2026-12-29T18:00:00Z', other_kind: 'call' }, on)).toBe('Corry Scott called them on Dec 29.');
     expect(otherText({ other_who: null, other_at: null, other_kind: null }, on)).toBeNull();
   });
-  it('suggests the text that stops Talent AI only once it is agreed, and never after STOP', () => {
+  it('suggests the text that stops Talent AI when that is on, and never after STOP', () => {
     const c = { ai_busy: true, ai_reply: false, stop_texts: false };
     expect(aiNote(c, false)).not.toContain('After the call');
     expect(aiNote(c, true)).toContain('That stops Talent AI');
