@@ -154,11 +154,15 @@ Deno.serve(async req => {
   };
   let token: Promise<Api> | null = null;
   const ctx: Ctx = { podium: () => (token ??= podiumApi()), max: Math.min(1500, Number(b.max_pages) || 150) };
-  const { data: leads, error } = await db.rpc('new_lead_contacts');
-  if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
+  const leads: Lead[] = [];
+  for (let at = 0; at === leads.length; at += 1000) { // the server hands over 1,000 rows at a time
+    const { data, error } = await db.rpc('new_lead_contacts').order('customer_id').order('phone').range(at, at + 999);
+    if (error) return Response.json({ ok: false, error: error.message }, { status: 500 });
+    leads.push(...(data as Lead[]));
+  }
   const parts = Math.min(50, Math.max(1, Math.floor(Number(b.parts) || 1))), part = Math.floor(Number(b.part) || 0);
   if (part < 0 || part >= parts) return Response.json({ ok: false, error: 'part must be 0 to parts - 1' }, { status: 400 });
-  const mine = (leads as Lead[]).sort((x, y) => (x.customer_id < y.customer_id ? -1 : 1)).filter((_, i) => i % parts === part);
+  const mine = leads.filter((_, i) => i % parts === part);
   const out: Record<string, unknown> = { leads: mine.length, days, ...(parts > 1 ? { part, parts } : {}) };
   let ok = true;
   await Promise.all(([['podium_calls', podiumCalls], ['podium_texts', podiumTexts], ['office_email', officeMail], ['fieldroutes', notes]] as const)
