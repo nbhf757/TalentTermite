@@ -2,11 +2,14 @@
 -- John and Nathan see all reps. Covers every open proposal: the app's own, ArcSite and SmarterLaunch. Calls, texts and emails come from
 -- lead_touches (new-leads-sync). Nathan's rule: 21 days without a conversation is too old, unless a note says when to call back.
 -- John's rule (Nathan 2026-12-29): only calls Podium recorded count. Each rep may log cell_per_week calls (1) from their own phone.
+-- John's rules, same day: every call that does not close gets a follow-up date, and John is emailed one day after a customer passes
+-- too_old_days with no Podium call, or one day after a follow-up date nobody called on (function call-list-alerts).
 -- Additive: nothing existing changes except new_lead_contacts(), which now also hands the sync the customers on open proposals.
 -- Off until sched_settings call_list.on = true; before that only the logins in "preview" can open it.
 
 insert into public.sched_settings values ('call_list', '{"on":false,"preview":["nathan@talenttermite.com"],
-  "per_day":8,"too_old_days":21,"talk_seconds":120,"cell_per_week":1,"confirm_minutes":15,"rest_days":2,"fresh_days":3,
+  "per_day":6,"too_old_days":21,"talk_seconds":120,"cell_per_week":1,"confirm_minutes":15,"rest_days":2,"fresh_days":3,
+  "alerts":{"to":["johntessier@talenttermite.com"],"start":null},
   "points":{"talk":1,"visit":3,"signed":5},
   "reps":["Tyler Jackson","Ricky Schmitt","Bishop Pearce","Cody Weagly","Jared Creech"]}') on conflict do nothing;
 
@@ -16,6 +19,8 @@ create table if not exists public.call_list_state (
   state text not null default 'open' check (state in ('open','lost','signed')),
   state_at timestamptz, lost_reason text,
   callback_on date, callback_note text, callback_set_at timestamptz,
+  callback_claim boolean not null default false, -- set on the rep's word; void if Podium never shows that call
+  callback_prev date, -- the date it replaced, which comes back if it is void
   rep text, top_at timestamptz,
   updated_by uuid, updated_at timestamptz not null default now()
 );
@@ -42,12 +47,18 @@ create table if not exists public.call_list_cards (
 create table if not exists public.callback_notes (
   note_id text primary key, customer_id text not null, at timestamptz not null, who text, detail text, call_on date
 );
+-- What John has been emailed about: once per customer and deadline.
+create table if not exists public.call_list_alerts (
+  key text not null, kind text not null check (kind in ('no_call','date')), deadline date not null, rep text, sent_at timestamptz not null default now(),
+  primary key (key, kind, deadline)
+);
 create index if not exists callback_notes_customer on public.callback_notes (customer_id, at);
 alter table public.call_list_state enable row level security;
 alter table public.call_list_log enable row level security;
 alter table public.call_list_points enable row level security;
 alter table public.call_list_cards enable row level security;
 alter table public.callback_notes enable row level security;
+alter table public.call_list_alerts enable row level security;
 -- No policies: reads and writes go through the functions below.
 
 create or replace function public.call_list_cfg() returns jsonb language sql stable security definer set search_path = public as
@@ -112,11 +123,12 @@ create or replace function public.call_list_standing(p_now timestamptz default n
   key text, customer_id text, customer text, address text, city text, rep text, amount numeric, proposals int, sent_at timestamptz, sources text[],
   work text, url text, phone text, email text, bucket text, reason text, why text, days int, calls int, texts int, emails int, last_try timestamptz,
   last_talk timestamptz, talked_today boolean, callback_on date, callback_note text, stop_texts boolean, bad_note text, top boolean, state text,
-  lost_reason text, state_at timestamptz, visit_day date, claim text, sort int)
+  lost_reason text, state_at timestamptz, visit_day date, claim text, needs_date boolean, can_date boolean,
+  alert text, deadline date, sort int)
 language sql stable security definer set search_path = public as $$
   with cfg as (select (v->>'talk_seconds')::int talk, (v->>'too_old_days')::int old, (v->>'rest_days')::int rest, (v->>'fresh_days')::int fresh, make_interval(mins => (v->>'confirm_minutes')::int) confirm,
                       (p_now at time zone 'America/New_York')::date today from (select call_list_cfg() v) z),
-  c as (select b.*, s.rep as moved_to, s.top_at, s.lost_reason, s.state_at, s.callback_on s_on, s.callback_note s_note, s.callback_set_at s_at,
+  c as (select b.*, s.rep as moved_to, s.top_at, s.lost_reason, s.state_at, s.callback_on s_on, s.callback_note s_note, s.callback_set_at s_at, s.callback_claim s_claim, s.callback_prev s_prev,
                case when s.state in ('lost','signed') and s.state_at >= b.sent_at then s.state else 'open' end as st
           from call_list_customers b left join call_list_state s using (key)),
   -- a person at Talent reached out, or picked up when they called
@@ -142,26 +154,36 @@ language sql stable security definer set search_path = public as $$
            (array_agg(detail order by at desc) filter (where flag = 'bad'))[1] as bad_note
          from t cross join cfg group by t.key),
   -- a rep said they called today: 'checking' until Podium has been read confirm_minutes later, then 'missing' if no call showed up
-  cl as (select l.key, max(l.at) as claim_at from call_list_log l cross join cfg
+  cl as (select l.key, max(l.at) as claim_at, not exists (select 1 from lead_touch_sync y where y.source = 'podium_calls' and y.ok_at >= max(l.at) + max(cfg.confirm)) as pending from call_list_log l cross join cfg
           where not l.cell and l.at <= p_now and (l.at at time zone 'America/New_York')::date = cfg.today group by l.key),
+  -- last_seen = the last time we called or they reached us; a date only counts on the back of that, so nobody can push a date along without calling
+  h as (select c.key, greatest(a.last_try, a.last_in) as last_seen, (greatest(a.last_try, a.last_in) at time zone 'America/New_York')::date as seen_day from c left join a using (key)),
   -- newest of: the date set here, the date set on the app proposal, a "call again in January" note in FieldRoutes
   cb as (select distinct on (key) key, on_day, note from (
-           select key, s_on as on_day, s_note as note, s_at as set_at from c where s_on is not null
-           union all select key, follow_up_on, follow_up_note, coalesce(follow_up_set_at, sent_at) from c where follow_up_on is not null
+           select key, s_on as on_day, s_note as note, s_at as set_at from c join h using (key) left join cl using (key)
+             where s_on is not null and (not s_claim or seen_day >= (s_at at time zone 'America/New_York')::date or coalesce(cl.pending, false))
+           union all select key, s_prev, null, s_at - interval '1 second' from c where s_claim and s_prev is not null
+           union all select key, follow_up_on, follow_up_note, coalesce(follow_up_set_at, sent_at) from c join h using (key) cross join cfg
+             where follow_up_on is not null and (follow_up_set_at is null or follow_up_set_at < sent_at + interval '1 day' or seen_day >= (follow_up_set_at at time zone 'America/New_York')::date - cfg.rest)
            union all select c.key, n.call_on, n.detail, n.at from c join callback_notes n on n.customer_id = c.customer_id
              where n.call_on is not null and n.at >= c.sent_at - interval '1 day' and n.at <= p_now) z order by key, set_at desc),
   v as (select c.key, min(s.day) as visit_day from c join sales_appts s on s.customer_id = c.customer_id cross join cfg
           where s.status = 0 and s.day >= cfg.today group by c.key),
-  j as (select c.*, cfg.*, a.last_try, a.last_talk, a.last_in, a.in_text, a.calls, a.texts, a.emails, a.stop_texts, a.bad_note, cl.claim_at, cb.on_day, cb.note as cb_note, v.visit_day,
+  j as (select c.*, cfg.*, a.last_try, a.last_talk, a.last_in, a.in_text, a.calls, a.texts, a.emails, a.stop_texts, a.bad_note, h.last_seen, h.seen_day, cl.claim_at, cl.pending, cb.on_day, cb.note as cb_note, v.visit_day,
                cfg.today - (greatest(c.sent_at, a.last_talk) at time zone 'America/New_York')::date as days,
                (a.last_try at time zone 'America/New_York')::date as try_day,
+               cfg.today - (greatest(c.sent_at, a.last_try) at time zone 'America/New_York')::date as idle,
                coalesce(a.last_in > coalesce(a.last_person, '-infinity') and a.last_in > c.sent_at, false) as waiting
-          from c cross join cfg left join a using (key) left join cl using (key) left join cb using (key) left join v using (key)),
-  k as (select j.*, case
+          from c cross join cfg left join a using (key) join h using (key) left join cl using (key) left join cb using (key) left join v using (key)),
+  k as (select j.*,
+         case when st <> 'open' or visit_day is not null or on_day >= today or try_day = today then null
+              when on_day is not null and coalesce(try_day < on_day, true) then 'date'
+              when idle > old then 'no_call' end as alert,
+         case
            when st <> 'open' then st
            when waiting then 'waiting'
            when try_day = today then 'done'
-           when claim_at is not null and not exists (select 1 from lead_touch_sync y where y.source = 'podium_calls' and y.ok_at >= claim_at + confirm) then 'checking'
+           when claim_at is not null and pending then 'checking'
            when visit_day is not null then 'visit'
            when on_day > today then 'date_later'
            when on_day is not null and coalesce(try_day < on_day, true) then 'date'
@@ -174,8 +196,8 @@ language sql stable security definer set search_path = public as $$
   select k.key, k.customer_id, k.customer, k.address, k.city, coalesce(k.moved_to, k.rep), k.amount, k.proposals, k.sent_at, k.sources, k.work, k.url, k.phone, k.email,
          case when r in ('lost','signed') then 'closed' when r = 'done' then 'done' when r = 'checking' then 'checking' when r in ('visit','date_later','resting','new') then 'later' else 'due' end,
          r,
-         case r when 'waiting' then in_text when 'date' then 'Asked for a call ' || case when on_day = today then 'today' else 'on ' || to_char(on_day, 'FMMon FMDD') end
-           when 'checking' then 'Looking for your call in Podium' when 'date_later' then 'Call back ' || to_char(on_day, 'FMMon FMDD') when 'top' then 'Moved to the top for you'
+         case r when 'waiting' then in_text when 'date' then case when on_day = today then 'Follow up today' else 'Follow-up was due ' || to_char(on_day, 'FMMon FMDD') end
+           when 'checking' then 'Looking for your call in Podium' when 'date_later' then 'Follow up ' || to_char(on_day, 'FMMon FMDD') when 'top' then 'Moved to the top for you'
            when 'opened' then 'Opened the proposal ' || to_char(last_viewed_at at time zone 'America/New_York', 'FMMon FMDD')
            when 'visit' then 'Visit booked ' || to_char(visit_day, 'FMMon FMDD') when 'resting' then 'Tried ' || to_char(try_day, 'FMMon FMDD')
            when 'done' then case when (last_talk at time zone 'America/New_York')::date = today then 'Talked today' else 'Tried today' end
@@ -184,7 +206,11 @@ language sql stable security definer set search_path = public as $$
          days, coalesce(calls,0), coalesce(texts,0), coalesce(emails,0), last_try, last_talk, coalesce((last_talk at time zone 'America/New_York')::date = today, false),
          on_day, cb_note, coalesce(stop_texts,false), bad_note, r = 'top', st, lost_reason, state_at, visit_day,
          case when claim_at is null or r in ('done','lost','signed') then null when r = 'checking' then 'checking' else 'missing' end,
-         case r when 'waiting' then 0 when 'date' then 1 when 'top' then 2 when 'opened' then 3 when 'old' then 4 else 5 end
+         r in ('done','checking','resting') and visit_day is null and coalesce(on_day <= today, true),
+         coalesce(seen_day >= today - rest and (s_at is null or last_seen > s_at or ((s_at at time zone 'America/New_York')::date = today and (not s_claim or seen_day = today))), false),
+         alert, case alert when 'date' then on_day + 1 when 'no_call' then today - idle + old + 1 end,
+         -- 3 also takes customers about to reach the limit, so a backlog never makes new ones late
+         case when r = 'waiting' then 0 when r = 'date' then 1 when r = 'top' then 2 when r = 'opened' or (r in ('old','open') and idle between old - 3 and old) then 3 when r = 'old' then 4 else 5 end
     from k $$;
 revoke all on function public.call_list_standing(timestamptz) from public, anon, authenticated;
 
@@ -237,22 +263,22 @@ begin
   perform call_list_tally(p_now);
   return (
     with s as (select * from call_list_standing(p_now)),
-    n as (select rep, count(*) filter (where bucket = 'done') done, count(*) filter (where bucket = 'done' and talked_today) talks, count(*) filter (where bucket = 'due') due, count(*) filter (where bucket = 'checking') checking,
+    n as (select rep, count(*) filter (where bucket = 'done') done, count(*) filter (where bucket = 'done' and talked_today) talks, count(*) filter (where bucket = 'due') due, count(*) filter (where bucket = 'checking') checking, count(*) filter (where needs_date) needs,
                  count(*) filter (where state = 'open') open, count(*) filter (where bucket = 'due' and days > (cfg->>'too_old_days')::int) old from s group by rep),
     q as (select s.*, row_number() over (partition by s.rep order by s.sort, s.days desc, s.amount desc nulls last, s.key) pos from s where bucket = 'due'),
-    o as (select s.*, case when s.bucket in ('done','checking') then true when s.bucket = 'due' then q.pos <= greatest(0, (cfg->>'per_day')::int - n.done - n.checking) else false end as today, q.pos
+    o as (select s.*, case when s.bucket in ('done','checking') then true when s.bucket = 'due' then s.reason = 'date' or q.pos <= greatest(0, (cfg->>'per_day')::int - n.done - n.checking) else false end as today, q.pos
             from s left join q using (key) left join n on n.rep = s.rep)
     select jsonb_build_object('me', me, 'access', acc, 'today', d, 'per_day', (cfg->>'per_day')::int, 'too_old_days', (cfg->>'too_old_days')::int, 'points', cfg->'points',
       'talk_seconds', (cfg->>'talk_seconds')::int, 'cell_per_week', (cfg->>'cell_per_week')::int, 'on', coalesce((cfg->>'on')::boolean, false),
       'sync', (select coalesce(jsonb_object_agg(source, jsonb_build_object('ok_at',ok_at,'error',error)),'{}') from lead_touch_sync),
-      'reps', (select jsonb_agg(jsonb_build_object('rep', r.rep, 'done', coalesce(n.done,0), 'talks', coalesce(n.talks,0), 'due', coalesce(n.due,0), 'checking', coalesce(n.checking,0), 'cells', call_list_cells(r.rep, p_now), 'open', coalesce(n.open,0), 'old', coalesce(n.old,0),
+      'reps', (select jsonb_agg(jsonb_build_object('rep', r.rep, 'done', coalesce(n.done,0), 'talks', coalesce(n.talks,0), 'due', coalesce(n.due,0), 'checking', coalesce(n.checking,0), 'needs_date', coalesce(n.needs,0), 'cells', call_list_cells(r.rep, p_now), 'open', coalesce(n.open,0), 'old', coalesce(n.old,0),
           'points', (select coalesce(sum(points),0) from call_list_points p where p.rep = r.rep and p.day between wk and d),
           'podium_talks', (select count(*) from call_list_points p where p.rep = r.rep and p.day = d and p.kind = 'talk'),
           'last_week', (select coalesce(sum(points),0) from call_list_points p where p.rep = r.rep and p.day between wk - 7 and wk - 1),
           'cards', (select coalesce(jsonb_agg(jsonb_build_array(c.rank, c.suit) order by c.drawn_at),'[]') from call_list_cards c where c.rep = r.rep and date_trunc('month', c.day) = date_trunc('month', d)),
           'drawn', (select coalesce(jsonb_agg(c.reason),'[]') from call_list_cards c where c.rep = r.rep and c.day = d)) order by r.i)
         from jsonb_array_elements_text(cfg->'reps') with ordinality r(rep, i) left join n on n.rep = r.rep),
-      'customers', (select coalesce(jsonb_agg(to_jsonb(o) - 'sort' - 'top' - 'customer_id' - 'bad_note' || jsonb_build_object('note', o.bad_note) order by o.pos nulls last, o.last_try desc), '[]')
+      'customers', (select coalesce(jsonb_agg(to_jsonb(o) - 'sort' - 'top' - 'customer_id' - 'bad_note' - 'can_date' || jsonb_build_object('note', o.bad_note) order by o.pos nulls last, o.last_try desc), '[]')
         from o where o.state = 'open' and (acc = 'all' or o.rep = me))));
 end $$;
 revoke all on function public.call_list(timestamptz) from public, anon;
@@ -276,7 +302,7 @@ grant execute on function public.call_list_history(text) to authenticated;
 -- One tap. talked and no_answer wait for Podium to show the call; talked_cell counts, up to cell_per_week. Then callback (p_day + p_note), lost (p_note), signed, reopen; managers and admins also: top, move (p_note = rep).
 create or replace function public.call_list_act(p_key text, p_action text, p_day date default null, p_note text default null) returns void
 language plpgsql security definer set search_path = public as $$
-declare acc text := call_list_access(); me text; r text; cfg jsonb := call_list_cfg(); d date := (now() at time zone 'America/New_York')::date;
+declare acc text := call_list_access(); me text; r text; st record; cfg jsonb := call_list_cfg(); d date := (now() at time zone 'America/New_York')::date;
 begin
   select full_name into me from profiles where id = auth.uid();
   select coalesce(s.rep, c.rep) into r from call_list_customers c left join call_list_state s using (key) where key = p_key;
@@ -292,6 +318,11 @@ begin
     insert into call_list_log (key, rep, result, cell, made_by) values (p_key, me, case when p_action = 'no_answer' then 'no_answer' else 'talked' end, p_action = 'talked_cell', auth.uid());
   elsif p_action = 'callback' then
     if p_day is null or p_day <= d or p_day > d + 365 then raise exception 'Pick a date after today, within a year.'; end if;
+    if p_day > d + (cfg->>'too_old_days')::int and nullif(btrim(p_note),'') is null then raise exception 'That is more than % days out. Say why.', cfg->>'too_old_days'; end if;
+    select can_date, claim, callback_on into st from call_list_standing() s where s.key = p_key;
+    if not st.can_date and st.claim is distinct from 'checking' then raise exception 'Call them from Podium first, then set the next date.'; end if;
+    update call_list_state set callback_claim = not st.can_date,
+      callback_prev = case when st.can_date then null when callback_claim and (callback_set_at at time zone 'America/New_York')::date = d then callback_prev else st.callback_on end where key = p_key;
     update call_list_state set callback_on = p_day, callback_note = left(nullif(btrim(p_note),''),300), callback_set_at = now() where key = p_key;
   elsif p_action = 'lost' then
     if nullif(btrim(p_note),'') is null then raise exception 'Say why it was lost.'; end if;
@@ -320,14 +351,15 @@ grant execute on function public.call_list_act(text,text,date,text) to authentic
 -- Draw a card. The server checks it was earned and never deals the same card twice to one rep in a month.
 create or replace function public.call_list_draw(p_reason text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare acc text := call_list_access(); me text; cfg jsonb := call_list_cfg(); d date := (now() at time zone 'America/New_York')::date; dn int; du int; ck int; tk int; x record;
+declare acc text := call_list_access(); me text; cfg jsonb := call_list_cfg(); d date := (now() at time zone 'America/New_York')::date; dn int; du int; ck int; nd int; tk int; x record;
 begin
   select full_name into me from profiles where id = auth.uid();
   if acc is null or not coalesce((cfg->>'on')::boolean, false) or not cfg->'reps' ? me then raise exception 'Cards are for reps on the call list.'; end if;
   perform call_list_tally();
-  select count(*) filter (where bucket = 'done'), count(*) filter (where bucket = 'due'), count(*) filter (where bucket = 'checking') into dn, du, ck from call_list_standing() where rep = me;
+  select count(*) filter (where bucket = 'done'), count(*) filter (where bucket = 'due'), count(*) filter (where bucket = 'checking'), count(*) filter (where needs_date) into dn, du, ck, nd from call_list_standing() where rep = me;
   select count(*) into tk from call_list_points where rep = me and day = d and kind = 'talk';
   if p_reason = 'list' and (dn = 0 or (dn < (cfg->>'per_day')::int and du + ck > 0)) then raise exception '%', case when ck > 0 then 'Still looking for your last calls in Podium. Try again in a few minutes.' else 'Finish today''s list first.' end; end if;
+  if p_reason = 'list' and nd > 0 then raise exception 'Set a follow-up date for everyone you called first.'; end if;
   if p_reason = 'talks' and tk < 2 then raise exception 'That takes two real conversations in Podium today.'; end if;
   if p_reason not in ('list','talks') then raise exception 'Unknown card.'; end if;
   select r.rank, s.suit into x from generate_series(2,14) r(rank) cross join generate_series(0,3) s(suit)
@@ -337,3 +369,20 @@ begin
 end $$;
 revoke all on function public.call_list_draw(text) from public, anon;
 grant execute on function public.call_list_draw(text) to authenticated;
+
+-- Everything the morning email to John needs. ready = Podium was read this morning. Customers already past a deadline before alerts
+-- started are only counted. Read-only; the function call-list-alerts records what it sent.
+create or replace function public.call_list_alert_rows(p_now timestamptz default now()) returns jsonb
+language sql stable security definer set search_path = public as $$
+  with x as (select (p_now at time zone 'America/New_York')::date as d, call_list_cfg() as cfg),
+  s as (select s.*, exists (select 1 from call_list_alerts a where a.key = s.key and a.kind = s.alert and a.deadline = s.deadline) as told,
+               s.deadline >= coalesce((x.cfg#>>'{alerts,start}')::date, x.d) as counts from call_list_standing(p_now) s cross join x where s.alert is not null)
+  select jsonb_build_object('today', x.d, 'on', coalesce((x.cfg->>'on')::boolean, false), 'to', x.cfg#>'{alerts,to}', 'start', x.cfg#>>'{alerts,start}', 'too_old_days', (x.cfg->>'too_old_days')::int,
+    'hour', extract(hour from p_now at time zone 'America/New_York'), 'minute', extract(minute from p_now at time zone 'America/New_York'),
+    'ready', coalesce((select ok_at >= (x.d + time '06:30') at time zone 'America/New_York' from lead_touch_sync where source = 'podium_calls'), false),
+    'rows', (select coalesce(jsonb_agg(jsonb_build_object('key', key, 'kind', alert, 'deadline', deadline, 'rep', coalesce(rep,'No rep'), 'customer', customer, 'city', city, 'amount', amount,
+        'phone', phone, 'follow_up', callback_on, 'last_call', (last_try at time zone 'America/New_York')::date, 'sent', (sent_at at time zone 'America/New_York')::date) order by amount desc nulls last), '[]') from s where counts and not told),
+    'waiting', (select coalesce(jsonb_object_agg(rep, n), '{}') from (select coalesce(rep,'No rep') rep, count(*) n from s where counts and told group by 1) z),
+    'backlog', (select coalesce(jsonb_object_agg(rep, n), '{}') from (select coalesce(rep,'No rep') rep, count(*) n from s where not counts group by 1) z)) from x $$;
+revoke all on function public.call_list_alert_rows(timestamptz) from public, anon, authenticated;
+grant execute on function public.call_list_alert_rows(timestamptz) to service_role;

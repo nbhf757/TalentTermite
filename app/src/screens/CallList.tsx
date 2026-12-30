@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { CalendarDays, Clock, CornerUpLeft, Eye, Phone, Star } from 'lucide-react';
 import { behind, touchText, type Touch } from '../lib/newLeads';
 import {
-  bestHand, callAct, compare, drawCard, loadCallList, loadHistory, matches, owed, phoneText, RANKS, SOURCE, SUITS, textDraft,
+  bestHand, callAct, compare, drawCard, loadCallList, loadHistory, matches, owed, phoneText, quickDates, RANKS, SOURCE, SUITS, textDraft,
   type CallAction, type CallListData, type Card, type Customer, type Reason, type RepStat,
 } from '../lib/callList';
 import './CallList.css';
@@ -75,6 +75,7 @@ function Today({ data, mine, act, onGame }: { data: CallListData; mine?: RepStat
   const list = data.customers.filter(c => c.today), due = list.filter(c => c.bucket === 'due'), done = list.filter(c => c.bucket === 'done'), checking = list.filter(c => c.bucket === 'checking');
   // The customer stays up while the result is being filled in, even after the first tap marks them called.
   const cur = (sheet ? data.customers.find(c => c.key === picked) : null) ?? due.find(c => c.key === picked) ?? due[0];
+  const need = data.customers.filter(c => c.needs_date && c.rep === data.me);
   const later = data.customers.filter(c => c.bucket === 'later' && c.callback_on && c.callback_on > data.today).sort((a, b) => a.callback_on!.localeCompare(b.callback_on!));
   const total = due.length + checking.length + done.length;
   return (<>
@@ -84,7 +85,9 @@ function Today({ data, mine, act, onGame }: { data: CallListData; mine?: RepStat
       <div className="cl-pts"><b>{mine?.points ?? 0}</b>points this week</div>
       <div className="cl-segs" aria-hidden="true">{Array.from({ length: total }, (_, i) => <i key={i} className={i < done.length ? 'd' : i < done.length + checking.length ? 'w' : i === done.length + checking.length ? 'n' : ''} />)}</div>
     </header>
-    {cur ? <article className="cl-now">
+    {need.length > 0 && !sheet ? <article className="cl-now cl-need"><h3>Set a follow-up date</h3><p className="muted">Every call that doesn’t close needs one before your next call.</p>
+      {need.map(c => <button key={c.key} className="cl-q date" onClick={() => { setPicked(c.key); setSheet('next'); }}><span className="cl-n"><CalendarDays size={20} aria-hidden="true" /></span><span><b>{c.customer}</b><small>{c.why}</small></span><b>{usd(c.amount)}</b></button>)}</article>
+    : cur ? <article className="cl-now">
       <Why c={cur} />
       {cur.claim === 'missing' && <p className="warn-text">Podium shows no call to {first(cur.customer)} today, so this one isn’t counted yet. Call from Podium.</p>}
       <h3>{cur.customer || 'No name'}</h3>
@@ -103,8 +106,8 @@ function Today({ data, mine, act, onGame }: { data: CallListData; mine?: RepStat
     {due.length > 1 && <section><h3>Up next</h3>{due.filter(c => c !== cur).map(c => <button key={c.key} className={`cl-q ${c.reason}`} onClick={() => { setPicked(c.key); scrollTo({ top: 0 }); }}>
       <span className="cl-n">{c.days}<small>days</small></span><span><b>{c.customer}</b><small>{c.why}</small></span><b>{usd(c.amount)}</b></button>)}</section>}
     {checking.length > 0 && <section><h3>Checking Podium</h3>{checking.map(c => <div key={c.key} className="cl-q"><span className="cl-n"><Clock size={18} aria-hidden="true" /></span><span><b>{c.customer}</b><small>{c.why}</small></span><b>{usd(c.amount)}</b></div>)}</section>}
-    {done.length > 0 && <section><h3>Called today</h3>{done.map(c => <div key={c.key} className="cl-q done"><span className="cl-n">✓</span><span><b>{c.customer}</b><small>{c.why}{c.callback_on && c.callback_on > data.today ? `, call back ${day(c.callback_on)}` : ''}</small></span><b>{usd(c.amount)}</b></div>)}</section>}
-    {later.length > 0 && <section><h3>Waiting on a date</h3>{later.map(c => <div key={c.key} className="cl-q"><span className="cl-n sm">{day(c.callback_on!)}</span><span><b>{c.customer}</b><small>{c.callback_note}</small></span><b>{usd(c.amount)}</b></div>)}</section>}
+    {done.length > 0 && <section><h3>Called today</h3>{done.map(c => <div key={c.key} className="cl-q done"><span className="cl-n">✓</span><span><b>{c.customer}</b><small>{c.why}{c.callback_on && c.callback_on > data.today ? `, follow up ${day(c.callback_on)}` : ''}</small></span><b>{usd(c.amount)}</b></div>)}</section>}
+    {later.length > 0 && <section><h3>Follow-up dates</h3>{later.map(c => <div key={c.key} className="cl-q"><span className="cl-n sm">{day(c.callback_on!)}</span><span><b>{c.customer}</b><small>{c.callback_note}</small></span><b>{usd(c.amount)}</b></div>)}</section>}
   </>);
 }
 
@@ -112,6 +115,7 @@ function ResultSheet({ c, step, setStep, data, act, onClose }: { c: Customer; st
   const [busy, setBusy] = useState(false), [date, setDate] = useState(plus(data.today, 7)), [note, setNote] = useState(''), [copied, setCopied] = useState(false);
   const cells = Math.max(0, data.cell_per_week - (data.reps.find(r => r.rep === data.me)?.cells ?? 0));
   const name = first(c.customer), draft = textDraft(c, data.me);
+  const far = date > plus(data.today, data.too_old_days);
   const run = async (a: CallAction, next: Sheet | null, d?: string, n?: string) => { setBusy(true); const ok = await act(c, a, d, n); setBusy(false); if (ok) { if (next) setStep(next); else onClose(); } };
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, [onClose]);
   const box = (title: string, body: ReactNode) => <div className="cl-sheet" onClick={e => { if (e.target === e.currentTarget) onClose(); }}><div role="dialog" aria-modal="true" aria-label={title}><h3>{title}</h3>{body}</div></div>;
@@ -123,16 +127,16 @@ function ResultSheet({ c, step, setStep, data, act, onClose }: { c: Customer; st
     <button className="cl-plain" onClick={onClose}>I didn’t call</button></>);
   if (step === 'next') return box(`What happens next with ${name}?`, <>
     {!c.sources.every(s => s === 'app') && <button disabled={busy} onClick={() => run('signed', null)}>Signed the proposal<em>+{data.points.signed} points</em></button>}
-    <button onClick={onClose}>Booked a visit<em>+{data.points.visit} when it’s in FieldRoutes</em></button>
-    <button onClick={() => setStep('date')}>Call back on a date</button>
-    <button onClick={() => setStep('lost')}>Said no, mark it lost</button>
-    <button className="cl-plain" onClick={onClose}>Nothing yet</button></>);
-  if (step === 'date') return box(`When should you call ${name} back?`, <>
-    <p className="muted">{name} stays off your list until then, however long it has been.</p>
-    <label>Date<input type="date" value={date} min={plus(data.today, 1)} max={plus(data.today, 365)} onChange={e => setDate(e.target.value)} /></label>
-    <label>Why<input value={note} maxLength={300} placeholder="Out of town until January" onChange={e => setNote(e.target.value)} /></label>
-    <button className="primary" disabled={busy || !date || !note.trim()} onClick={() => run('callback', null, date, note)}>Save the date</button>
-    <button className="cl-plain" onClick={onClose}>Cancel</button></>);
+    <button onClick={() => setStep('date')}>Follow up on a date</button>
+    <button onClick={() => setStep('date')}>Booked a visit, then follow up<em>+{data.points.visit} when it’s in FieldRoutes</em></button>
+    <button onClick={() => setStep('lost')}>Said no, mark it lost</button></>);
+  if (step === 'date') return box(`When will you follow up with ${name}?`, <>
+    <p className="muted">{name} comes back to your list that day. If there’s no Podium call by the next morning, John gets an email.</p>
+    {quickDates(data.today).map(q => <button key={q.day} disabled={busy} onClick={() => run('callback', null, q.day, note)}>{q.label}</button>)}
+    <label>Another date<input type="date" value={date} min={plus(data.today, 1)} max={plus(data.today, 365)} onChange={e => setDate(e.target.value)} /></label>
+    <label>{far ? `Why more than ${data.too_old_days} days out?` : 'Note (optional)'}<input value={note} maxLength={300} placeholder="Out of town until January" onChange={e => setNote(e.target.value)} /></label>
+    <button className="primary" disabled={busy || !date || (far && !note.trim())} onClick={() => run('callback', null, date, note)}>Save the date</button>
+    <button className="cl-plain" onClick={() => setStep('next')}>Back</button></>);
   if (step === 'lost') return box(`Why was ${name} lost?`, <>
     {LOST.map(x => <button key={x} disabled={busy} onClick={() => run('lost', null, undefined, x)}>{x}</button>)}
     <label>Something else<input value={note} maxLength={300} onChange={e => setNote(e.target.value)} /></label>
@@ -141,8 +145,8 @@ function ResultSheet({ c, step, setStep, data, act, onClose }: { c: Customer; st
   return box(`Leave ${name} something in writing`, <>
     {c.stop_texts ? <p className="warn-text">{name} texted STOP. Don’t text.</p> : <p className="cl-draft">{draft}</p>}
     {!c.stop_texts && <button onClick={() => { void navigator.clipboard?.writeText(draft).then(() => setCopied(true)).catch(() => {}); }}>{copied ? 'Copied. Paste it in Podium' : 'Copy it to text from Podium'}</button>}
-    <button onClick={() => setStep('date')}>Set a date to call back</button>
-    <button className="cl-plain" onClick={onClose}>Done</button></>);
+    <button className="primary" onClick={() => setStep('date')}>Set the follow-up date</button>
+    <button className="cl-plain" onClick={() => setStep('next')}>Something else happened</button></>);
 }
 
 function Team({ data, act }: { data: CallListData; act: Act }) {
@@ -150,6 +154,7 @@ function Team({ data, act }: { data: CallListData; act: Act }) {
   const old = data.customers.filter(c => c.days > data.too_old_days && c.bucket === 'due').sort((a, b) => b.days - a.days);
   const rows = old.filter(c => !rep || c.rep === rep), shown = all ? rows : rows.slice(0, 25);
   const later = data.customers.filter(c => c.reason === 'date_later' && (!rep || c.rep === rep)).sort((a, b) => a.callback_on!.localeCompare(b.callback_on!));
+  const missed = data.customers.filter(c => c.alert === 'date' && (!rep || c.rep === rep)).sort((a, b) => a.callback_on!.localeCompare(b.callback_on!));
   const sum = (f: (r: RepStat) => number) => data.reps.reduce((s, r) => s + f(r), 0);
   const nobody = data.customers.filter(c => !data.reps.some(r => r.rep === c.rep)).length;
   return (<>
@@ -164,6 +169,7 @@ function Team({ data, act }: { data: CallListData; act: Act }) {
       <p className="small muted cl-key"><span><i className="t" />Talked</span><span><i className="a" />Tried, no answer</span><span><i />Not called yet</span></p>
       {nobody > 0 && <p className="small warn-text">{nobody} open {nobody === 1 ? 'customer belongs' : 'customers belong'} to someone who isn’t on the call list.</p>}
     </section>
+    {missed.length > 0 && <section><h3>Missed follow-up dates</h3>{missed.map(c => <div key={c.key} className="cl-q old"><span className="cl-n sm">{day(c.callback_on!)}</span><span><b>{c.customer}</b><small>{c.rep}, no Podium call since</small></span><b>{usd(c.amount)}</b></div>)}</section>}
     <section><h3>Waiting too long{rep ? `: ${rep}` : ''}</h3>
       {rep && <button onClick={() => setRep(null)}>Show every rep</button>}
       {shown.map(c => <div key={c.key} className="cl-row"><span className="cl-old">{c.days}<small>days</small></span>
@@ -174,7 +180,7 @@ function Team({ data, act }: { data: CallListData; act: Act }) {
         {open === c.key && <div className="cl-more"><p>{c.phone ? phoneText(c.phone) : 'No phone number'}{c.email ? `, ${c.email}` : ''}</p><History c={c} /></div>}</div>)}
       {!rows.length && <p className="muted">Nobody is past the limit.</p>}
       {rows.length > shown.length && <button onClick={() => setAll(true)}>Show all {rows.length}</button>}</section>
-    {later.length > 0 && <section><h3>Waiting on a date the customer gave</h3>{later.map(c => <div key={c.key} className="cl-q"><span className="cl-n sm">{day(c.callback_on!)}</span><span><b>{c.customer}</b><small>{[c.rep, c.callback_note].filter(Boolean).join(': ')}</small></span><b>{usd(c.amount)}</b></div>)}</section>}
+    {later.length > 0 && <section><h3>Follow-up dates coming up</h3>{later.map(c => <div key={c.key} className="cl-q"><span className="cl-n sm">{day(c.callback_on!)}</span><span><b>{c.customer}</b><small>{[c.rep, c.callback_note].filter(Boolean).join(': ')}</small></span><b>{usd(c.amount)}</b></div>)}</section>}
   </>);
 }
 

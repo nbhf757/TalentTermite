@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { bestHand, compare, matches, owed, type Card, type RepStat } from './callList';
+import { bestHand, compare, matches, owed, quickDates, type Card, type RepStat } from './callList';
 
 const h = (s: string): Card[] => s.split(' ').map(x => [{ J: 11, Q: 12, K: 13, A: 14 }[x.slice(0, -1)] ?? Number(x.slice(0, -1)), 'shcd'.indexOf(x.slice(-1))]);
-const rep = (r: string, x: Partial<RepStat> = {}): RepStat => ({ rep: r, done: 0, talks: 0, due: 5, checking: 0, cells: 0, open: 9, old: 0, points: 0, podium_talks: 0, last_week: 10, cards: [], drawn: [], ...x });
+const rep = (r: string, x: Partial<RepStat> = {}): RepStat => ({ rep: r, done: 0, talks: 0, due: 5, checking: 0, needs_date: 0, cells: 0, open: 9, old: 0, points: 0, podium_talks: 0, last_week: 10, cards: [], drawn: [], ...x });
 
 describe('poker hands', () => {
   it.each([['9s Kh 9d', 'Pair'], ['As 4d', 'High card'], ['2s 3h 4d 5c As', 'Straight'], ['10c 5s 10d 5h', 'Two pair'], ['2h 7h 9h Jh Kh 3s', 'Flush'],
@@ -37,5 +37,12 @@ describe('cards earned', () => {
     expect(owed(rep('A', { done: 2, due: 0, drawn: ['list'], podium_talks: 1 }), 8)).toEqual([]);
     expect(owed(rep('A', { due: 0 }), 8)).toEqual([]);
     expect(owed(rep('A', { done: 2, due: 0, checking: 1 }), 8)).toEqual([]);
+    expect(owed(rep('A', { done: 8, needs_date: 1 }), 8)).toEqual([]);
+  });
+});
+describe('quick follow-up dates', () => {
+  it('weekends move to Monday, without repeats', () => {
+    expect(quickDates('2027-01-05').map(x => x.day)).toEqual(['2027-01-06', '2027-01-07', '2027-01-12']);
+    expect(quickDates('2027-01-08').map(x => x.day)).toEqual(['2027-01-11', '2027-01-15']);
   });
 });

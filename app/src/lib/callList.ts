@@ -10,9 +10,9 @@ export type Customer = {
   sent_at: string; sources: string[]; work: string | null; url: string | null; phone: string | null; email: string | null;
   bucket: 'due' | 'checking' | 'done' | 'later'; reason: Reason; why: string; days: number; calls: number; texts: number; emails: number;
   last_try: string | null; last_talk: string | null; talked_today: boolean; callback_on: string | null; callback_note: string | null;
-  stop_texts: boolean; note: string | null; claim: 'checking' | 'missing' | null; visit_day: string | null; today: boolean; pos: number | null;
+  stop_texts: boolean; note: string | null; claim: 'checking' | 'missing' | null; needs_date: boolean; alert: 'no_call' | 'date' | null; visit_day: string | null; today: boolean; pos: number | null;
 };
-export type RepStat = { rep: string; done: number; talks: number; due: number; checking: number; cells: number; open: number; old: number; points: number; podium_talks: number; last_week: number; cards: Card[]; drawn: ('list' | 'talks')[] };
+export type RepStat = { rep: string; done: number; talks: number; due: number; checking: number; needs_date: number; cells: number; open: number; old: number; points: number; podium_talks: number; last_week: number; cards: Card[]; drawn: ('list' | 'talks')[] };
 export type CallListData = {
   me: string | null; access: 'all' | 'own'; today: string; per_day: number; too_old_days: number; talk_seconds: number; cell_per_week: number; on: boolean;
   points: { talk: number; visit: number; signed: number }; sync: SyncInfo; reps: RepStat[]; customers: Customer[];
@@ -63,10 +63,20 @@ export function matches(reps: RepStat[], today: string): Match[] {
     .map(([x, y]) => (x ? { a: x, b: y, house } : { a: y!, b: null, house }));
 }
 
+/** Tomorrow, in two days, in a week. A weekend moves to Monday, since nobody calls then. */
+export function quickDates(today: string): { label: string; day: string }[] {
+  const seen = new Set<string>();
+  return [1, 2, 7].map(n => {
+    const t = new Date(Date.parse(`${today}T12:00:00Z`) + n * 864e5), wd = t.getUTCDay();
+    t.setUTCDate(t.getUTCDate() + (wd === 6 ? 2 : wd === 0 ? 1 : 0));
+    return { label: t.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }), day: t.toISOString().slice(0, 10) };
+  }).filter(x => !seen.has(x.day) && !!seen.add(x.day));
+}
+
 /** Cards a rep has earned today and not drawn yet. The server checks again. */
 export function owed(s: RepStat, perDay: number): ('list' | 'talks')[] {
   const out: ('list' | 'talks')[] = [];
-  if (s.done > 0 && (s.done >= perDay || s.due + s.checking === 0) && !s.drawn.includes('list')) out.push('list');
+  if (s.done > 0 && s.needs_date === 0 && (s.done >= perDay || s.due + s.checking === 0) && !s.drawn.includes('list')) out.push('list');
   if (s.podium_talks >= 2 && !s.drawn.includes('talks')) out.push('talks');
   return out;
 }

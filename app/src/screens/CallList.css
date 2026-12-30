@@ -45,6 +45,7 @@
 .cl-q.old .cl-n, .cl-q.waiting .cl-n { background: #fbe6e2; color: #a8281c; }
 .cl-q.done .cl-n, .cl-q.opened .cl-n { background: var(--green-soft); color: var(--green-ink); }
 .cl-q.date .cl-n, .cl-q.top .cl-n { background: #e3ecf8; color: #174a87; }
+.cl-need .cl-q { margin: 0 0 8px; }
 .cl-sheet { position: fixed; inset: 0; z-index: 80; background: rgb(15 17 19 / .62); display: flex; align-items: flex-end; justify-content: center; }
 .cl-sheet > div { background: #fff; width: 100%; max-width: 520px; max-height: 92dvh; overflow: auto; border-radius: 24px 24px 0 0; padding: 22px 18px calc(22px + env(safe-area-inset-bottom)); display: grid; gap: 8px; }
 .cl-sheet h3 { font-size: 23px; line-height: 1.2; }
