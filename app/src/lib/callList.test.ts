@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoText, bestHand, compare, matches, owed, quickDates, whyOpen, type Card, type PoolCustomer, type RepStat } from './callList';
+import { aiNote, autoText, bestHand, compare, matches, otherText, owed, quickDates, waitWhy, whyOpen, type BigJob, type Card, type PoolCustomer, type RepStat } from './callList';
 
 const h = (s: string): Card[] => s.split(' ').map(x => [{ J: 11, Q: 12, K: 13, A: 14 }[x.slice(0, -1)] ?? Number(x.slice(0, -1)), 'shcd'.indexOf(x.slice(-1))]);
 const rep = (r: string, x: Partial<RepStat> = {}): RepStat => ({ rep: r, done: 0, talks: 0, due: 5, checking: 0, needs_date: 0, cells: 0, open: 9, old: 0, points: 0, podium_talks: 0, last_week: 10, cards: [], drawn: [], ...x });
@@ -47,7 +47,7 @@ describe('quick follow-up dates', () => {
   });
 });
 describe('why a customer is open to every rep', () => {
-  const rules = { wait_days: 7, hold_days: 3, max_uncalled: 3, times: 2, open_idle_days: 30, missed_days: 7 };
+  const rules = { wait_days: 7, hold_days: 3, max_uncalled: 3, times: 2, open_idle_days: 30, missed_days: 7, own_days: 90 };
   const c = (x: Partial<PoolCustomer>) => ({ rep: 'Ty', lost_on: null, lost_reason: null, due: null, ...x }) as PoolCustomer;
   it.each([[{ kind: 'lost', lost_on: '2026-12-20', lost_reason: 'Price' }, 'Ty marked it lost Dec 20: Price'], [{ kind: 'idle' }, 'No call from Ty in 30 days'],
     [{ kind: 'missed', due: '2026-12-10' }, 'Ty missed the follow-up date, Dec 10'], [{ kind: 'old' }, 'Ty’s older proposal, never closed or marked lost']] as [Partial<PoolCustomer>, string][])('%j', (x, t) => expect(whyOpen(c(x), rules)).toBe(t));
@@ -58,5 +58,26 @@ describe('last automatic text', () => {
     expect(autoText({ auto_at: null, auto_who: null, auto_month: 0 }, '2026-12-30')).toBeNull();
     expect(autoText({ auto_at: at, auto_who: 'Automatic', auto_month: 1 }, '2026-12-30')).toBe('Last automatic text: Dec 29.');
     expect(autoText({ auto_at: at, auto_who: 'Talent AI', auto_month: 3 }, '2026-12-29')).toBe('Last automatic text: today from Talent AI. 3 in the last 30 days.');
+  });
+});
+
+describe('two callers and Talent AI', () => {
+  const big = (x: Partial<BigJob>) => ({ visit_day: null, callback_on: null, last_at: null, last_who: null, last_kind: null, ...x }) as BigJob, on = '2026-12-30';
+  it('tells Corry to wait after a rep called, then not', () => {
+    expect(waitWhy(big({ last_at: '2026-12-29T18:00:00Z', last_who: 'Ty', last_kind: 'call' }), on, 2)).toBe('Ty called on Dec 29. Give them a few days');
+    expect(waitWhy(big({ last_at: '2026-12-28T18:00:00Z', last_who: 'Ty', last_kind: 'call' }), on, 2)).toBeNull();
+    expect(waitWhy(big({ callback_on: '2027-01-05' }), on, 2)).toBe('Asked for a call Jan 5');
+    expect(waitWhy(big({}), on, 2)).toBeNull();
+  });
+  it('names the other caller', () => {
+    expect(otherText({ other_who: 'Corry Scott', other_at: '2026-12-29T18:00:00Z', other_kind: 'call' }, on)).toBe('Corry Scott called them on Dec 29.');
+    expect(otherText({ other_who: null, other_at: null, other_kind: null }, on)).toBeNull();
+  });
+  it('suggests the text that stops Talent AI only once it is agreed, and never after STOP', () => {
+    const c = { ai_busy: true, ai_reply: false, stop_texts: false };
+    expect(aiNote(c, false)).not.toContain('After the call');
+    expect(aiNote(c, true)).toContain('That stops Talent AI');
+    expect(aiNote({ ...c, stop_texts: true }, true)).not.toContain('After the call');
+    expect(aiNote({ ...c, ai_busy: false }, true)).toBeNull();
   });
 });

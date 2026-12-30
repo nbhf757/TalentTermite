@@ -10,7 +10,7 @@ export type Customer = {
   sent_at: string; sources: string[]; work: string | null; url: string | null; phone: string | null; email: string | null;
   bucket: 'due' | 'checking' | 'done' | 'later'; reason: Reason; why: string; days: number; calls: number; texts: number; emails: number;
   last_try: string | null; last_talk: string | null; talked_today: boolean; callback_on: string | null; callback_note: string | null;
-  stop_texts: boolean; note: string | null; claim: 'checking' | 'missing' | null; needs_date: boolean; claimed: boolean; bonus: boolean; alert: 'no_call' | 'date' | null; visit_day: string | null; /** Last text Podium sent by itself, and how many in 30 days. */ auto_at: string | null; auto_who: string | null; auto_month: number; today: boolean; pos: number | null;
+  stop_texts: boolean; note: string | null; claim: 'checking' | 'missing' | null; needs_date: boolean; claimed: boolean; bonus: boolean; alert: 'no_call' | 'date' | null; visit_day: string | null; /** Last text Podium sent by itself, and how many in 30 days. */ auto_at: string | null; auto_who: string | null; auto_month: number; /** A big older job that Corry calls too. */ big: boolean; /** Talent AI is still texting them. */ ai_busy: boolean; /** They answered Talent AI and nobody has called or written since. */ ai_reply: boolean; /** Last call or text by someone other than their rep. */ other_who: string | null; other_at: string | null; other_kind: 'call' | 'text' | null; today: boolean; pos: number | null;
 };
 export type RepStat = { rep: string; done: number; talks: number; due: number; checking: number; needs_date: number; cells: number; open: number; old: number; points: number; podium_talks: number; last_week: number; cards: Card[]; drawn: ('list' | 'talks')[] };
 /** A customer any rep can take: marked lost, or nobody called in time. No phone or address until someone does. `rank` is dollars x chance of closing. */
@@ -19,7 +19,7 @@ export type PoolCustomer = { key: string; customer: string | null; city: string 
 export type Rank = 'Hot' | 'Warm' | 'Long shot';
 export const RANKING: Rank[] = ['Hot', 'Warm', 'Long shot'];
 export type CallListData = {
-  me: string | null; access: 'all' | 'own'; today: string; per_day: number; too_old_days: number; talk_seconds: number; cell_per_week: number; pool: PoolCustomer[]; pool_rules: { wait_days: number; hold_days: number; max_uncalled: number; times: number; open_idle_days: number; missed_days: number }; on: boolean;
+  me: string | null; access: 'all' | 'own'; today: string; per_day: number; too_old_days: number; talk_seconds: number; cell_per_week: number; pool: PoolCustomer[]; pool_rules: { wait_days: number; hold_days: number; max_uncalled: number; times: number; open_idle_days: number; missed_days: number; own_days: number }; ai_text_after: boolean; on: boolean;
   points: { talk: number; visit: number; signed: number }; sync: SyncInfo; reps: RepStat[]; customers: Customer[];
 };
 export type CallAction = 'talked' | 'talked_cell' | 'no_answer' | 'callback' | 'lost' | 'signed' | 'reopen' | 'top' | 'move' | 'claim';
@@ -31,6 +31,28 @@ export function autoText(c: Pick<Customer, 'auto_at' | 'auto_who' | 'auto_month'
   if (!c.auto_at) return null;
   const d = new Date(c.auto_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
   return `Last automatic text: ${d === today ? 'today' : dayText(d)}${c.auto_who === 'Talent AI' ? ' from Talent AI' : ''}.${c.auto_month > 1 ? ` ${c.auto_month} in the last 30 days.` : ''}`;
+}
+const etDay = (at: string) => new Date(at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const onDay = (at: string, today: string) => (etDay(at) === today ? 'today' : `on ${dayText(etDay(at))}`);
+/** Before calling someone Talent AI wrote to. The text that stops it is only suggested once Jake Barnett agrees (ai.text_after). */
+export function aiNote(c: { ai_busy: boolean; ai_reply: boolean; stop_texts: boolean }, textAfter: boolean): string | null {
+  if (!c.ai_busy && !c.ai_reply) return null;
+  return `${c.ai_reply ? 'They answered Talent AI. Read the Podium thread first, since it may be a no.' : 'Talent AI is still texting them. Read the Podium thread before you call.'}${c.ai_busy && textAfter && !c.stop_texts ? ' After the call, send a short text from Podium. That stops Talent AI.' : ''}`;
+}
+/** So two people don't call one customer close together. */
+export function otherText(c: Pick<Customer, 'other_who' | 'other_at' | 'other_kind'>, today: string): string | null {
+  return c.other_who && c.other_at ? `${c.other_who} ${c.other_kind === 'call' ? 'called' : 'texted'} them ${onDay(c.other_at, today)}.` : null;
+}
+/** Corry's list of older big jobs, which the reps call too. */
+export type BigJob = { key: string; customer: string | null; address: string | null; city: string | null; rep: string | null; amount: number | null; work: string | null; url: string | null; phone: string | null; sent_at: string;
+  callback_on: string | null; visit_day: string | null; stop_texts: boolean; note: string | null; ai_busy: boolean; ai_reply: boolean; last_at: string | null; last_who: string | null; last_kind: 'call' | 'text' | null };
+export type BigJobs = { today: string; rest_days: number; text_after: boolean; customers: BigJob[] };
+/** Why to wait, or null when it is fine to call now. */
+export function waitWhy(c: BigJob, today: string, rest: number): string | null {
+  if (c.visit_day) return `Visit booked ${dayText(c.visit_day)}`;
+  if (c.callback_on && c.callback_on > today) return `Asked for a call ${dayText(c.callback_on)}`;
+  const ago = c.last_at && c.last_kind === 'call' ? (Date.parse(`${today}T12:00:00Z`) - Date.parse(`${etDay(c.last_at)}T12:00:00Z`)) / 864e5 : rest;
+  return ago < rest ? `${c.last_who} called ${onDay(c.last_at!, today)}. Give them a few days` : null;
 }
 const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 /** Why a customer is open to every rep, in one line. */
@@ -121,6 +143,7 @@ export const loadCallList = () => rpc<CallListData>('call_list');
 export const loadHistory = (key: string) => rpc<Touch[]>('call_list_history', { p_key: key });
 export const callAct = (key: string, action: CallAction, day?: string | null, note?: string | null) =>
   rpc<null>('call_list_act', { p_key: key, p_action: action, p_day: day ?? null, p_note: note ?? null });
+export const loadBigJobs = () => rpc<BigJobs | null>('call_list_big');
 export const drawCard = (reason: 'list' | 'talks') => rpc<Card>('call_list_draw', { p_reason: reason });
 /** Whether this login has the Calls tab. False when the list is off or not on the server yet. */
 export const hasCallList = () => rpc<string | null>('call_list_access').then(x => !!x, () => false);

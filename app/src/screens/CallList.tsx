@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { CalendarDays, Clock, CornerUpLeft, Eye, MessageSquare, Phone, RotateCcw, Star } from 'lucide-react';
 import { behind, touchText, type Touch } from '../lib/newLeads';
 import {
-  autoText, bestHand, callAct, compare, drawCard, loadCallList, loadHistory, matches, owed, phoneText, quickDates, whyOpen, LOST_REASONS, RANKING, RANKS, SOURCE, SUITS, textDraft,
+  aiNote, autoText, bestHand, callAct, compare, drawCard, loadCallList, loadHistory, matches, otherText, owed, phoneText, quickDates, whyOpen, LOST_REASONS, RANKING, RANKS, SOURCE, SUITS, textDraft,
   type CallAction, type CallListData, type Card, type Customer, type Rank, type Reason, type RepStat,
 } from '../lib/callList';
 import './CallList.css';
@@ -99,6 +99,8 @@ function Today({ data, mine, act, onGame }: { data: CallListData; mine?: RepStat
       <p className="small muted">Sent {day(cur.sent_at)} from {cur.sources.map(s => SOURCE[s] ?? s).join(' and ')}{cur.proposals > 1 ? `, ${cur.proposals} versions` : ''}. {cur.url && <a href={cur.url} target="_blank" rel="noreferrer">Open the proposal</a>}</p>
       {cur.phone ? <p className="cl-num">{phoneText(cur.phone)}</p> : <p className="warn-text">No phone number on file. Look in FieldRoutes{cur.email ? `, or email ${cur.email}` : ''}.</p>}
       {autoText(cur, data.today) && <p className="small cl-auto"><MessageSquare size={16} aria-hidden="true" />{autoText(cur, data.today)}</p>}
+      {aiNote(cur, data.ai_text_after) && <p className="small cl-auto"><MessageSquare size={16} aria-hidden="true" />{aiNote(cur, data.ai_text_after)}</p>}
+      {(cur.big || cur.other_who) && <p className="small cl-auto"><Phone size={16} aria-hidden="true" />{[cur.big ? 'Corry calls this one too.' : null, otherText(cur, data.today)].filter(Boolean).join(' ')}</p>}
       <button className="cl-call" onClick={() => { if (cur.phone) void navigator.clipboard?.writeText(phoneText(cur.phone)).catch(() => {}); setPicked(cur.key); setSheet('result'); }}><Phone size={22} aria-hidden="true" />{cur.phone ? 'Call in Podium' : 'Log a call'}</button>
       {cur.phone && <p className="small muted cl-c">Copies the number. Only calls made in Podium count.</p>}
       <details key={cur.key}><summary>Every call, text and email</summary><History c={cur} /></details>
@@ -118,7 +120,7 @@ function Pool({ data, mine, act, onTaken }: { data: CallListData; mine?: RepStat
   return (<>
     <h2>{data.pool.length ? `${data.pool.length} ${data.pool.length === 1 ? 'customer' : 'customers'} open to every rep` : 'Nobody to win back right now'}</h2>
     <p className="muted">Take one and your points count {times}: {data.points.talk * p.times} for a conversation, {data.points.visit * p.times} for a visit, {data.points.signed * p.times} for a signed job. Call from Podium within {p.hold_days} days or the customer goes back.</p>
-    <details className="cl-rules"><summary>How customers get here</summary><p>No Podium call in {p.open_idle_days} days, a follow-up date missed by {p.missed_days} days, or marked lost {p.wait_days} days ago. A customer who asked for a later date stays with their rep. The order is the size of the job times the chance it closes.</p></details>
+    <details className="cl-rules"><summary>How customers get here</summary><p>No Podium call in {p.open_idle_days} days, a follow-up date missed by {p.missed_days} days, or marked lost {p.wait_days} days ago. Proposals under {p.own_days} days old stay with the rep who wrote them unless they’re marked lost. So does anyone who asked for a later date, or who Talent AI is still texting. The order is the size of the job times the chance it closes.</p></details>
     {data.pool.length > 0 && <div className="cl-ranks" role="group" aria-label="Show">
       <button aria-pressed={!rank} onClick={() => { setRank(null); setAll(false); }}>All</button>
       {RANKING.filter(n).map(r => <button key={r} aria-pressed={rank === r} onClick={() => { setRank(rank === r ? null : r); setAll(false); }}>{r} ({n(r)})</button>)}</div>}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { alreadyClaimed, byWeek, claimAgent, decideClaim, firstName, loadAgentView, shortDate, weekLabel, type AgentView, type OtherAgent } from '../lib/agents';
+import BigJobs from './BigJobs';
 
 /** Agent list page (Nathan 2026-12-16). An 'agent' login (Corry, Jared) sees only this: their weekly new real estate agents,
  *  plus a place to claim or add agents they're working that aren't counted for them. The office opens it from WDIs,
@@ -38,6 +39,7 @@ export default function AgentHome({ office = false }: { office?: boolean }) {
         <div className="kpi"><div className="kpi-label">On {office ? 'the' : 'your'} list</div><div className="kpi-value">{d.agents.length}</div>
           <div className="kpi-sub">{d.agents.filter(a => a.wdis > 1).length} sent another WDI since</div></div>
       </div>
+      {!office && <BigJobs />}
       <section className="card">
         <h3>Week by week</h3>
         <div className="agent-weeks">

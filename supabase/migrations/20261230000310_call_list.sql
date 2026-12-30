@@ -77,8 +77,13 @@ alter table public.callback_notes enable row level security;
 alter table public.call_list_alerts enable row level security;
 -- No policies: reads and writes go through the functions below.
 
+-- Nathan 2026-12-30. The settings row is already live without these, so their defaults are here; a value in the row wins.
+-- own_days: younger proposals stay with the rep who wrote them (John to Reid, Nov 10 2026), unless marked lost.
+-- big: who also calls the older jobs of min dollars or more, along with their own rep.
+-- ai: a customer Talent AI texted in the last busy_days stays with their own rep. An answer to it (within reply_days) puts them at the top.
+--     text_after shows "then send a short text, which stops Talent AI"; off until Jake Barnett agrees.
 create or replace function public.call_list_cfg() returns jsonb language sql stable security definer set search_path = public as
-$$ select value from sched_settings where key = 'call_list' $$;
+$$ select '{"own_days":90,"big":{"who":"Corry Scott","min":15000},"ai":{"who":"Talent AI","busy_days":10,"reply_days":14,"text_after":false}}'::jsonb || value from sched_settings where key = 'call_list' $$;
 revoke all on function public.call_list_cfg() from public, anon, authenticated;
 
 -- 'all' = every rep's list, 'own' = a rep's own list, null = not for this login (or not turned on yet).
@@ -191,10 +196,12 @@ create or replace function public.call_list_standing(p_now timestamptz default n
   lost_reason text, state_at timestamptz, visit_day date, claim text, needs_date boolean, can_date boolean,
   alert text, deadline date, pool boolean, lost_on date, claimed boolean, tried text[], sort int,
   bonus boolean, kind text, chance int, rank text, rank_why text,
-  auto_at timestamptz, auto_who text, auto_month int)
+  auto_at timestamptz, auto_who text, auto_month int,
+  big boolean, ai_busy boolean, ai_reply boolean, other_who text, other_at timestamptz, other_kind text)
 language sql stable security definer set search_path = public as $$
   with cfg as (select (v->>'talk_seconds')::int talk, (v->>'too_old_days')::int old, (v->>'rest_days')::int rest, (v->>'fresh_days')::int fresh, (v#>>'{pool,wait_days}')::int wait_days, (v#>>'{pool,hold_days}')::int hold_days,
                       (v#>>'{pool,open_idle_days}')::int idle_days, (v#>>'{pool,missed_days}')::int missed_days, (v#>>'{alerts,start}')::date start, v#>'{pool,rank}' w, make_interval(mins => (v->>'confirm_minutes')::int) confirm,
+                      (v->>'own_days')::int own_days, v#>>'{big,who}' big_who, (v#>>'{big,min}')::numeric big_min, v#>>'{ai,who}' ai_who, (v#>>'{ai,busy_days}')::int ai_busy_days, (v#>>'{ai,reply_days}')::int ai_reply_days,
                       (p_now at time zone 'America/New_York')::date today from (select call_list_cfg() v) z),
   c as (select b.aged, greatest(s.kept_at, s.top_at) as kept_at, coalesce(k.bonus, false) as bonus, b.key, b.customer_id, b.customer, b.address, b.city, b.rep, b.amount, b.proposals, b.sent_at, b.sources, b.work, b.url, b.phone, b.email,
                b.last_viewed_at, b.follow_up_on, b.follow_up_note, b.follow_up_set_at,
@@ -225,12 +232,19 @@ language sql stable security definer set search_path = public as $$
            count(distinct (at at time zone 'America/New_York')::date) filter (where person and kind = 'text')::int as texts,
            count(distinct (at at time zone 'America/New_York')::date) filter (where person and kind = 'email')::int as emails,
            bool_or(coalesce(flag = 'stop', false)) as stop_texts,
+           max((at at time zone 'America/New_York')::date) filter (where person and kind = 'call' and who is distinct from cfg.big_who) as own_day, -- the second caller's calls are not the rep's work
+           max(at) filter (where who = cfg.ai_who and kind = 'text' and direction = 'out') as ai_at,
            -- texts Podium sent by itself (Barnett's automations), so a rep knows before calling
            max(at) filter (where auto and kind = 'text' and direction = 'out') as auto_at,
            (array_agg(who order by at desc) filter (where auto and kind = 'text' and direction = 'out'))[1] as auto_who,
            count(*) filter (where auto and kind = 'text' and direction = 'out' and at > p_now - interval '30 days')::int as auto_month,
            (array_agg(detail order by at desc) filter (where flag = 'bad'))[1] as bad_note
          from t cross join cfg group by t.key),
+  -- did they answer Talent AI? The words are not stored, so it can also be a no
+  ar as (select distinct a.key from a join t using (key) cross join cfg where t.who = cfg.ai_who and t.kind = 'text' and t.direction = 'out' and t.at < a.last_in and t.at > a.last_in - make_interval(days => cfg.ai_reply_days)),
+  -- the last call or text by someone other than their rep
+  ot as (select distinct on (c.key) c.key, t.who as other_who, t.at as other_at, t.kind as other_kind from c join t using (key)
+          where t.person and t.direction = 'out' and t.kind in ('call','text') and t.who is not null and t.who is distinct from coalesce(c.moved_to, c.rep) order by c.key, t.at desc),
   -- a rep said they called today: 'checking' until Podium has been read confirm_minutes later, then 'missing' if no call showed up
   cl as (select l.key, max(l.at) as claim_at, not exists (select 1 from lead_touch_sync y where y.source = 'podium_calls' and y.ok_at >= max(l.at) + max(cfg.confirm)) as pending from call_list_log l cross join cfg
           where not l.cell and l.at <= p_now and (l.at at time zone 'America/New_York')::date = cfg.today group by l.key),
@@ -247,14 +261,16 @@ language sql stable security definer set search_path = public as $$
              where n.call_on is not null and n.at >= c.sent_at - interval '1 day' and n.at <= p_now) z order by key, set_at desc),
   v as (select c.key, min(s.day) as visit_day from c join sales_appts s on s.customer_id = c.customer_id cross join cfg
           where s.status = 0 and s.day >= cfg.today group by c.key),
-  j as (select c.*, cfg.*, a.last_try, a.last_talk, a.last_in, a.in_text, a.calls, a.texts, a.emails, a.stop_texts, a.bad_note, a.auto_at, a.auto_who, a.auto_month, h.last_seen, h.seen_day, cl.claim_at, cl.pending, cb.on_day, cb.note as cb_note, v.visit_day,
+  j as (select c.*, cfg.*, a.last_try, a.last_talk, a.last_in, a.in_text, a.calls, a.texts, a.emails, a.stop_texts, a.bad_note, a.auto_at, a.auto_who, a.auto_month, a.own_day, a.ai_at, ar.key is not null as ai_answer, ot.other_who, ot.other_at, ot.other_kind, h.last_seen, h.seen_day, cl.claim_at, cl.pending, cb.on_day, cb.note as cb_note, v.visit_day,
                cfg.today - (greatest(c.sent_at, a.last_talk) at time zone 'America/New_York')::date as days,
                (a.last_try at time zone 'America/New_York')::date as try_day,
                cfg.today - (greatest(c.sent_at, a.last_try) at time zone 'America/New_York')::date as idle,
                coalesce(a.last_in > coalesce(a.last_person, '-infinity') and a.last_in > c.sent_at, false) as waiting
-          from c cross join cfg left join a using (key) join h using (key) left join cl using (key) left join cb using (key) left join v using (key)),
+          from c cross join cfg left join a using (key) left join ar using (key) left join ot using (key) join h using (key) left join cl using (key) left join cb using (key) left join v using (key)),
   -- open to every rep? Not when a visit is booked, a later date is set, someone called today or the customer is waiting for an answer from this week
-  f0 as (select j.*, (lost_reason is not null and st = 'lost' and lost_reason ~*
+  f0 as (select j.*, st = 'open' and aged and amount >= big_min and phone is not null as big,
+           waiting and ai_answer as ai_reply, coalesce(ai_at > sent_at and ai_at > p_now - make_interval(days => ai_busy_days), false) as ai_busy,
+           today - (sent_at at time zone 'America/New_York')::date as age, (lost_reason is not null and st = 'lost' and lost_reason ~*
              '(not to|don.?t|do not|never|stop|quit) (contact|call|text|email)|no (more )?contact|\msold\M|already (had|has|have|got|did|done)|work (was |is )?done|passed away|deceased')
              or coalesce(stop_texts,false) or coalesce(bad_note,'') ~* 'wrong number|(do not|don.?t) (call|contact)|spam|scam|service area' as keep_out,
            on_day is not null and coalesce(try_day < on_day, true) as uncalled,
@@ -263,12 +279,15 @@ language sql stable security definer set search_path = public as $$
            when st = 'lost' then case when lost_on + wait_days <= today then 'lost' end
            when st <> 'open' or (claimed_at is not null and not called) or visit_day is not null or on_day >= today or try_day = today or coalesce(pending, false)
              or (waiting and last_in > p_now - make_interval(days => missed_days)) then null
+           when age < own_days or ai_busy then null
+           -- big older ones and answers to Talent AI: their own rep gets idle_days from launch, or from the last call, before everyone does
+           when (big or ai_reply) and (start is null or today - greatest(start, (greatest(last_try, kept_at) at time zone 'America/New_York')::date) < idle_days) then null
            when uncalled and today - greatest(on_day, start, (kept_at at time zone 'America/New_York')::date) < missed_days then null
            when aged and coalesce(quiet >= idle_days, true) then 'old'
            when start is null then null
            when uncalled then 'missed'
            when today - greatest(start, (greatest(sent_at, last_try, kept_at) at time zone 'America/New_York')::date) >= idle_days then 'idle' end as kind from f0),
-  k0 as (select f.*, today - (sent_at at time zone 'America/New_York')::date as age,
+  k0 as (select f.*,
            case when kind is null then null when coalesce(lost_reason,'') ~* 'price|cost|expens|afford|budget|money|financ|cheap|timing|right now|later|next year|spring' then 'price_timing'
                 when lost_reason ~* 'else|another|competitor|other company' then 'someone_else' when coalesce(lost_reason,'') ~* 'not to do|not doing|not interested' or bad_note ~* 'not interested' then 'not_doing' end as lost_cat from f),
   k as (select k0.*,
@@ -285,7 +304,8 @@ language sql stable security definer set search_path = public as $$
            when st <> 'open' then st
            when kind is not null and (kind = 'old' or not keep_out) then 'free'
            when waiting then 'waiting'
-           when try_day = today then 'done'
+           when own_day = today then 'done'
+           when try_day = today then 'resting' -- the second caller reached them today
            when claim_at is not null and pending then 'checking'
            when claimed_at is not null and not called then 'claimed'
            when visit_day is not null then 'visit'
@@ -300,10 +320,10 @@ language sql stable security definer set search_path = public as $$
   select k.key, k.customer_id, k.customer, k.address, k.city, coalesce(k.moved_to, k.rep), k.amount, k.proposals, k.sent_at, k.sources, k.work, k.url, k.phone, k.email,
          case when r in ('lost','signed','free') then 'closed' when r = 'done' then 'done' when r = 'checking' then 'checking' when r in ('visit','date_later','resting','new') then 'later' else 'due' end,
          r,
-         case r when 'waiting' then in_text when 'date' then case when on_day = today then 'Follow up today' else 'Follow-up was due ' || to_char(on_day, 'FMMon FMDD') end
+         case r when 'waiting' then case when ai_reply then 'Answered ' || ai_who || ' ' || to_char(last_in at time zone 'America/New_York', 'FMMon FMDD') else in_text end when 'date' then case when on_day = today then 'Follow up today' else 'Follow-up was due ' || to_char(on_day, 'FMMon FMDD') end
            when 'claimed' then case when bonus then 'Win back: call by ' else 'Call by ' end || to_char((claimed_at at time zone 'America/New_York')::date + hold_days, 'FMMon FMDD') when 'checking' then 'Looking for your call in Podium' when 'date_later' then 'Follow up ' || to_char(on_day, 'FMMon FMDD') when 'top' then 'Moved to the top for you'
            when 'opened' then 'Opened the proposal ' || to_char(last_viewed_at at time zone 'America/New_York', 'FMMon FMDD')
-           when 'visit' then 'Visit booked ' || to_char(visit_day, 'FMMon FMDD') when 'resting' then 'Tried ' || to_char(try_day, 'FMMon FMDD')
+           when 'visit' then 'Visit booked ' || to_char(visit_day, 'FMMon FMDD') when 'resting' then case when own_day is distinct from try_day then split_part(big_who, ' ', 1) || ' called ' else 'Tried ' end || to_char(try_day, 'FMMon FMDD')
            when 'done' then case when (last_talk at time zone 'America/New_York')::date = today then 'Talked today' else 'Tried today' end
            when 'free' then case kind when 'missed' then 'Follow-up date missed, open to everyone' when 'idle' then 'No Podium call in ' || idle_days || ' days, open to everyone' else 'Older proposal, open to everyone' end
            when 'lost' then 'Lost' when 'signed' then 'Signed' when 'new' then 'Just sent'
@@ -311,18 +331,18 @@ language sql stable security definer set search_path = public as $$
          days, coalesce(calls,0), coalesce(texts,0), coalesce(emails,0), last_try, last_talk, coalesce((last_talk at time zone 'America/New_York')::date = today, false),
          on_day, cb_note, coalesce(stop_texts,false), bad_note, r = 'top', case when r = 'free' then 'free' else st end, lost_reason, state_at, visit_day,
          case when claim_at is null or r in ('done','lost','signed','free') then null when r = 'checking' then 'checking' else 'missing' end,
-         r in ('done','checking','resting') and visit_day is null and coalesce(on_day <= today, true),
+         r in ('done','checking','resting') and (r = 'checking' or coalesce(today - own_day < rest, false)) and visit_day is null and coalesce(on_day <= today, true),
          coalesce(seen_day >= today - rest and (s_at is null or last_seen > s_at or ((s_at at time zone 'America/New_York')::date = today and (not s_claim or seen_day = today))), false),
          case when r <> 'free' then alert0 end, case when r <> 'free' then case alert0 when 'date' then on_day + 1 when 'no_call' then today - idle + old + 1 end end,
          kind is not null and not keep_out,
          lost_on, claimed_at is not null, array_remove(case when st = 'lost' then coalesce(tried_by,'{}') || coalesce(moved_to, rep) else coalesce(tried_by,'{}') end, null), -- their own rep may keep one that only sat too long
          -- 3 also takes customers about to reach the limit, so a backlog never makes new ones late
-         case when r = 'waiting' then 0 when r in ('date','claimed') then 1 when r = 'top' then 2 when r = 'opened' or (r in ('old','open') and idle between old - 3 and old) then 3 when r = 'old' then 4 else 5 end,
+         case when r = 'waiting' then 0 when r in ('date','claimed') then 1 when r = 'top' then 2 when r = 'opened' or (big and r = 'old') or (r in ('old','open') and idle between old - 3 and old) then 3 when r = 'old' then 4 else 5 end,
          bonus, kind, chance, case when chance >= (w->>'hot')::int then 'Hot' when chance >= (w->>'warm')::int then 'Warm' when kind is not null then 'Long shot' end,
          case when kind is not null then concat_ws(', ', case when last_in > sent_at then 'replied ' || to_char(last_in at time zone 'America/New_York', 'FMMon FMDD')
              when last_talk > sent_at then 'talked ' || to_char(last_talk at time zone 'America/New_York', 'FMMon FMDD') when last_viewed_at is not null then 'opened it ' || to_char(last_viewed_at at time zone 'America/New_York', 'FMMon FMDD')
              else 'no reply seen' end, case lost_cat when 'price_timing' then 'lost on price or timing' when 'someone_else' then 'went with someone else' when 'not_doing' then 'said no to the work' end, 'sent ' || age || ' days ago') end,
-         auto_at, auto_who, coalesce(auto_month, 0)
+         auto_at, auto_who, coalesce(auto_month, 0), big, ai_busy, ai_reply, other_who, other_at, other_kind
     from k $$;
 revoke all on function public.call_list_standing(timestamptz) from public, anon, authenticated;
 
@@ -385,7 +405,7 @@ begin
     o as (select s.*, case when s.bucket in ('done','checking') then true when s.bucket = 'due' then s.reason in ('date','claimed') or q.pos <= greatest(0, (cfg->>'per_day')::int - n.done - n.checking) else false end as today, q.pos
             from s left join q using (key) left join n on n.rep = s.rep)
     select jsonb_build_object('me', me, 'access', acc, 'today', d, 'per_day', (cfg->>'per_day')::int, 'too_old_days', (cfg->>'too_old_days')::int, 'points', cfg->'points',
-      'talk_seconds', (cfg->>'talk_seconds')::int, 'cell_per_week', (cfg->>'cell_per_week')::int, 'pool_rules', cfg->'pool', 'on', coalesce((cfg->>'on')::boolean, false),
+      'talk_seconds', (cfg->>'talk_seconds')::int, 'cell_per_week', (cfg->>'cell_per_week')::int, 'pool_rules', cfg->'pool' || jsonb_build_object('own_days', cfg->'own_days'), 'ai_text_after', coalesce((cfg#>>'{ai,text_after}')::boolean, false), 'on', coalesce((cfg->>'on')::boolean, false),
       'sync', (select coalesce(jsonb_object_agg(source, jsonb_build_object('ok_at',ok_at,'error',error)),'{}') from lead_touch_sync),
       'reps', (select jsonb_agg(jsonb_build_object('rep', r.rep, 'done', coalesce(n.done,0), 'talks', coalesce(n.talks,0), 'due', coalesce(n.due,0), 'checking', coalesce(n.checking,0), 'needs_date', coalesce(n.needs,0), 'cells', call_list_cells(r.rep, p_now), 'open', coalesce(n.open,0), 'old', coalesce(n.old,0),
           'points', (select coalesce(sum(points),0) from call_list_points p where p.rep = r.rep and p.day between wk and d),
@@ -403,6 +423,23 @@ begin
 end $$;
 revoke all on function public.call_list(timestamptz) from public, anon;
 grant execute on function public.call_list(timestamptz) to authenticated;
+
+-- The older big jobs, for the person who calls them along with the reps. Null for everyone else, and until the list is on.
+create or replace function public.call_list_big() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare cfg jsonb := call_list_cfg(); me text; em text;
+begin
+  select full_name, lower(email) into me, em from profiles where id = auth.uid() and active is not false;
+  if me is null or not (coalesce((cfg->>'on')::boolean, false) and me = cfg#>>'{big,who}' or coalesce(cfg->'preview' ? em, false)) then return null; end if;
+  return (select jsonb_build_object('today', (now() at time zone 'America/New_York')::date, 'rest_days', (cfg->>'rest_days')::int, 'text_after', coalesce((cfg#>>'{ai,text_after}')::boolean, false), 'customers',
+    coalesce(jsonb_agg(jsonb_build_object('key', s.key, 'customer', s.customer, 'address', s.address, 'city', s.city, 'rep', s.rep, 'amount', s.amount, 'work', s.work, 'url', s.url, 'phone', s.phone, 'sent_at', s.sent_at,
+      'callback_on', s.callback_on, 'visit_day', s.visit_day, 'stop_texts', s.stop_texts, 'note', s.bad_note, 'ai_busy', s.ai_busy, 'ai_reply', s.ai_reply,
+      'last_at', l.at, 'last_who', l.who, 'last_kind', l.kind) order by s.amount desc, s.key), '[]'))
+    from call_list_standing() s left join lateral (select t.at, t.who, t.kind from lead_touches t where t.customer_id = coalesce(s.customer_id, s.key) and not t.auto and t.direction = 'out' and t.kind in ('call','text') and t.who is not null order by t.at desc limit 1) l on true
+    where s.big and s.state = 'open');
+end $$;
+revoke all on function public.call_list_big() from public, anon;
+grant execute on function public.call_list_big() to authenticated;
 
 -- One customer's calls, texts, emails and notes, newest first.
 create or replace function public.call_list_history(p_key text) returns jsonb
