@@ -1,0 +1,93 @@
+// Call list (Nathan 2026-12-29): who each rep calls today, and the card game. The server decides who is due, what counts and which cards
+// were earned (migration 20261230000310); this file only loads it and works out hands and matchups.
+import { supabase } from './supabase';
+import type { SyncInfo, Touch } from './newLeads';
+
+export type Card = [rank: number, suit: number];
+export type Reason = 'waiting' | 'date' | 'top' | 'opened' | 'old' | 'open' | 'done' | 'visit' | 'date_later' | 'resting' | 'new';
+export type Customer = {
+  key: string; customer: string | null; address: string | null; city: string | null; rep: string | null; amount: number | null; proposals: number;
+  sent_at: string; sources: string[]; work: string | null; url: string | null; phone: string | null; email: string | null;
+  bucket: 'due' | 'done' | 'later'; reason: Reason; why: string; days: number; calls: number; texts: number; emails: number;
+  last_try: string | null; last_talk: string | null; talked_today: boolean; callback_on: string | null; callback_note: string | null;
+  stop_texts: boolean; note: string | null; visit_day: string | null; today: boolean; pos: number | null;
+};
+export type RepStat = { rep: string; done: number; talks: number; due: number; open: number; old: number; points: number; podium_talks: number; last_week: number; cards: Card[]; drawn: ('list' | 'talks')[] };
+export type CallListData = {
+  me: string | null; access: 'all' | 'own'; today: string; per_day: number; too_old_days: number; talk_seconds: number; on: boolean;
+  points: { talk: number; visit: number; signed: number }; sync: SyncInfo; reps: RepStat[]; customers: Customer[];
+};
+export type CallAction = 'talked' | 'talked_cell' | 'no_answer' | 'callback' | 'lost' | 'signed' | 'reopen' | 'top' | 'move';
+
+export const RANKS: Record<number, string> = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+export const SUITS = ['♠', '♥', '♣', '♦'];
+export const HANDS = ['High card', 'Pair', 'Two pair', 'Three of a kind', 'Straight', 'Flush', 'Full house', 'Four of a kind', 'Straight flush'];
+
+/** Score of up to five cards: hand type first, then the cards that decide a tie. */
+function score(h: Card[]): number[] {
+  const v = h.map(c => c[0]).sort((a, b) => b - a), n = new Map<number, number>();
+  v.forEach(x => n.set(x, (n.get(x) ?? 0) + 1));
+  const g = [...n].map(([rank, count]) => [count, rank]).sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+  const five = h.length === 5, flush = five && h.every(c => c[1] === h[0][1]), low = v.join() === '14,5,4,3,2';
+  const straight = five && g.length === 5 && (v[0] - v[4] === 4 || low), top = g[0]?.[0] ?? 0, second = g[1]?.[0] ?? 0;
+  const type = flush && straight ? 8 : top === 4 ? 7 : top === 3 && second === 2 ? 6 : flush ? 5 : straight ? 4 : top === 3 ? 3 : top === 2 && second === 2 ? 2 : top === 2 ? 1 : 0;
+  return [type, ...(straight && low ? [5] : g.map(x => x[1]))];
+}
+export function compare(a: number[], b: number[]) {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] ?? -1) - (b[i] ?? -1); if (d) return d; }
+  return 0;
+}
+/** Best five of a month's cards. `used` = the cards that make the hand. */
+export function bestHand(cards: Card[]): { name: string; score: number[]; used: Card[] } {
+  if (!cards.length) return { name: 'No cards yet', score: [-1], used: [] };
+  let best: { score: number[]; five: Card[] } | null = null;
+  const pick = (i: number, five: Card[]) => {
+    if (five.length === Math.min(5, cards.length)) { const s = score(five); if (!best || compare(s, best.score) > 0) best = { score: s, five }; return; }
+    for (; i < cards.length; i++) pick(i + 1, [...five, cards[i]]);
+  };
+  pick(0, []);
+  const b = best! as { score: number[]; five: Card[] }, type = b.score[0];
+  const used = type === 0 ? [] : [4, 5, 6, 8].includes(type) ? b.five : b.five.filter(c => b.five.filter(o => o[0] === c[0]).length > 1);
+  return { name: HANDS[type], score: b.score, used };
+}
+
+export type Match = { a: RepStat; b: RepStat | null; house: number };
+/** This week's pairs: everyone meets everyone before a repeat. With an odd number, one rep plays the house (last week's team average). */
+export function matches(reps: RepStat[], today: string): Match[] {
+  if (!reps.length) return [];
+  const house = Math.round(reps.reduce((s, r) => s + r.last_week, 0) / reps.length);
+  const ring: (RepStat | null)[] = reps.length % 2 ? [...reps, null] : [...reps], n = ring.length;
+  const week = Math.floor((Date.parse(`${today}T12:00:00Z`) / 864e5 + 3) / 7), turn = week % (n - 1); // weeks start Monday
+  const rest = ring.slice(1), order = [ring[0], ...rest.slice(turn), ...rest.slice(0, turn)];
+  return Array.from({ length: n / 2 }, (_, i) => [order[i], order[n - 1 - i]] as const)
+    .map(([x, y]) => (x ? { a: x, b: y, house } : { a: y!, b: null, house }));
+}
+
+/** Cards a rep has earned today and not drawn yet. The server checks again. */
+export function owed(s: RepStat, perDay: number): ('list' | 'talks')[] {
+  const out: ('list' | 'talks')[] = [];
+  if (s.done > 0 && (s.done >= perDay || s.due === 0) && !s.drawn.includes('list')) out.push('list');
+  if (s.podium_talks >= 2 && !s.drawn.includes('talks')) out.push('talks');
+  return out;
+}
+
+const first = (s: string | null) => (s ?? '').trim().split(/\s+/)[0] || 'there';
+export function textDraft(c: Customer, rep: string | null) {
+  return `Hi ${first(c.customer)}, this is ${first(rep)} with Talent. I just tried to call about your proposal. What is a good time to talk today or tomorrow?`;
+}
+export const phoneText = (p: string) => { const d = p.replace(/\D/g, '').slice(-10); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : p; };
+export const SOURCE: Record<string, string> = { app: 'this app', arcsite: 'ArcSite', smarterlaunch: 'SmarterLaunch' };
+
+async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (!supabase) throw new Error('The app is not connected to the server.');
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+export const loadCallList = () => rpc<CallListData>('call_list');
+export const loadHistory = (key: string) => rpc<Touch[]>('call_list_history', { p_key: key });
+export const callAct = (key: string, action: CallAction, day?: string | null, note?: string | null) =>
+  rpc<null>('call_list_act', { p_key: key, p_action: action, p_day: day ?? null, p_note: note ?? null });
+export const drawCard = (reason: 'list' | 'talks') => rpc<Card>('call_list_draw', { p_reason: reason });
+/** Whether this login has the Calls tab. False when the list is off or not on the server yet. */
+export const hasCallList = () => rpc<string | null>('call_list_access').then(x => !!x, () => false);

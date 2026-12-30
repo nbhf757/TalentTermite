@@ -1,0 +1,322 @@
+-- Call list (Nathan 2026-12-29): every rep opens the app to who to call today, longest waits first, phone before text or email;
+-- John and Nathan see all reps. Covers every open proposal: the app's own, ArcSite and SmarterLaunch. Calls, texts and emails come from
+-- lead_touches (new-leads-sync). Nathan's rule: 21 days without a conversation is too old, unless a note says when to call back.
+-- Additive: nothing existing changes except new_lead_contacts(), which now also hands the sync the customers on open proposals.
+-- Off until sched_settings call_list.on = true; before that only the logins in "preview" can open it.
+
+insert into public.sched_settings values ('call_list', '{"on":false,"preview":["nathan@talenttermite.com"],
+  "per_day":8,"too_old_days":21,"talk_seconds":120,"rest_days":2,"fresh_days":3,
+  "points":{"talk":1,"visit":3,"signed":5},
+  "reps":["Tyler Jackson","Ricky Schmitt","Bishop Pearce","Cody Weagly","Jared Creech"]}') on conflict do nothing;
+
+-- What a person decided about a customer. key = FieldRoutes customer id, else the address.
+create table if not exists public.call_list_state (
+  key text primary key,
+  state text not null default 'open' check (state in ('open','lost','signed')),
+  state_at timestamptz, lost_reason text,
+  callback_on date, callback_note text, callback_set_at timestamptz,
+  rep text, top_at timestamptz,
+  updated_by uuid, updated_at timestamptz not null default now()
+);
+-- What a rep tapped after a call. Podium calls show up on their own; this is for the result, and for calls from a cell phone.
+create table if not exists public.call_list_log (
+  id uuid primary key default gen_random_uuid(),
+  key text not null, rep text not null, at timestamptz not null default now(),
+  result text not null check (result in ('talked','no_answer')),
+  cell boolean not null default false, made_by uuid
+);
+create index if not exists call_list_log_key on public.call_list_log (key, at);
+-- Points, written once per customer, kind and day, so they stay after the customer leaves the list.
+create table if not exists public.call_list_points (
+  rep text not null, day date not null, kind text not null check (kind in ('talk','visit','signed')), key text not null, points integer not null,
+  primary key (kind, key, day)
+);
+-- Playing cards: one for clearing the day's list, a second for two real conversations in the day.
+create table if not exists public.call_list_cards (
+  rep text not null, day date not null, reason text not null check (reason in ('list','talks')),
+  rank integer not null check (rank between 2 and 14), suit integer not null check (suit between 0 and 3), drawn_at timestamptz not null default now(),
+  primary key (rep, day, reason)
+);
+-- "Call again in January" notes read from FieldRoutes by new-leads-sync. call_on is null when the note names no date.
+create table if not exists public.callback_notes (
+  note_id text primary key, customer_id text not null, at timestamptz not null, who text, detail text, call_on date
+);
+create index if not exists callback_notes_customer on public.callback_notes (customer_id, at);
+alter table public.call_list_state enable row level security;
+alter table public.call_list_log enable row level security;
+alter table public.call_list_points enable row level security;
+alter table public.call_list_cards enable row level security;
+alter table public.callback_notes enable row level security;
+-- No policies: reads and writes go through the functions below.
+
+create or replace function public.call_list_cfg() returns jsonb language sql stable security definer set search_path = public as
+$$ select value from sched_settings where key = 'call_list' $$;
+revoke all on function public.call_list_cfg() from public, anon, authenticated;
+
+-- 'all' = every rep's list, 'own' = a rep's own list, null = not for this login (or not turned on yet).
+create or replace function public.call_list_access() returns text language sql stable security definer set search_path = public as $$
+  select case when p.role not in ('admin','manager','rep') or p.active is false then null
+              when not coalesce((call_list_cfg()->>'on')::boolean, false) and not coalesce(call_list_cfg()->'preview' ? lower(p.email), false) then null
+              when p.role in ('admin','manager') then 'all' else 'own' end
+    from profiles p where p.id = auth.uid() $$;
+revoke all on function public.call_list_access() from public, anon;
+grant execute on function public.call_list_access() to authenticated;
+
+-- One row per customer with an open proposal. Several proposals or options for one customer count once, at the largest amount.
+create or replace view public.call_list_customers with (security_invoker = true) as
+  with p as (
+    select coalesce(nullif(c.fr_customer_id,''), lower(btrim(c.address)), p.id::text) as key, nullif(c.fr_customer_id,'') as customer_id,
+           btrim(concat_ws(' ', c.first_name, c.last_name)) as customer, c.address, c.city, r.full_name as rep, p.total as amount, p.sent_at,
+           'app' as source, null::text as work, null::text as url, nullif(c.phone,'') as phone, nullif(c.email,'') as email,
+           p.last_viewed_at, p.follow_up_on, p.follow_up_note, p.follow_up_set_at
+      from proposals p join customers c on c.id = p.customer_id left join profiles r on r.id = p.rep_id
+     where p.status in ('sent','viewed') and p.voided_at is null and p.sent_at is not null
+    union all
+    select coalesce(nullif(fr_customer_id,''), lower(btrim(address)), source || ':' || external_id), nullif(fr_customer_id,''),
+           customer, address, null, rep, amount, sent_at::timestamp at time zone 'America/New_York', source, work_summary, url,
+           nullif(phone,''), nullif(email,''), null, null, null, null
+      from outside_proposals where sent_at is not null)
+  select p.key, max(p.customer_id) as customer_id,
+         (array_agg(p.customer order by p.amount desc nulls last))[1] as customer,
+         (array_agg(p.address order by p.amount desc nulls last))[1] as address,
+         coalesce(max(p.city), max(sc.city)) as city,
+         (array_agg(p.rep order by p.sent_at desc))[1] as rep,
+         max(p.amount) as amount, count(*)::int as proposals, max(p.sent_at) as sent_at,
+         array_agg(distinct p.source) as sources,
+         (array_agg(p.work order by p.amount desc nulls last) filter (where p.work is not null))[1] as work,
+         (array_agg(p.url order by p.amount desc nulls last) filter (where p.url is not null))[1] as url,
+         coalesce(max(p.phone), max(nullif(sc.phone,''))) as phone, coalesce(max(p.email), max(nullif(sc.email,''))) as email,
+         max(p.last_viewed_at) as last_viewed_at,
+         (array_agg(p.follow_up_on order by p.follow_up_set_at desc nulls last) filter (where p.follow_up_on is not null))[1] as follow_up_on,
+         (array_agg(p.follow_up_note order by p.follow_up_set_at desc nulls last) filter (where p.follow_up_on is not null))[1] as follow_up_note,
+         max(p.follow_up_set_at) filter (where p.follow_up_on is not null) as follow_up_set_at
+    from p left join sched_customers sc on sc.customer_id = p.customer_id
+   group by p.key;
+revoke all on public.call_list_customers from anon, authenticated;
+
+-- The sync looks for calls, texts, emails and notes for these people too. Our own addresses are left out.
+create or replace function public.new_lead_contacts() returns table (customer_id text, phone text, email text)
+language sql stable security definer set search_path = public as $$
+  select customer_id, phone, email from new_lead_base
+  union
+  select customer_id, phone, case when email ilike '%@talenttermite.com' then null else email end from call_list_customers
+   where customer_id is not null and customer_id not in (select customer_id from new_lead_base) $$;
+revoke all on function public.new_lead_contacts() from public, anon, authenticated;
+grant execute on function public.new_lead_contacts() to service_role;
+
+-- Where every customer stands today. bucket: due (needs a call), done (called today), later (a date, a visit, or tried in the last
+-- day or so), closed (lost or signed).
+create or replace function public.call_list_standing(p_now timestamptz default now()) returns table (
+  key text, customer_id text, customer text, address text, city text, rep text, amount numeric, proposals int, sent_at timestamptz, sources text[],
+  work text, url text, phone text, email text, bucket text, reason text, why text, days int, calls int, texts int, emails int, last_try timestamptz,
+  last_talk timestamptz, talked_today boolean, callback_on date, callback_note text, stop_texts boolean, bad_note text, top boolean, state text,
+  lost_reason text, state_at timestamptz, visit_day date, sort int)
+language sql stable security definer set search_path = public as $$
+  with cfg as (select (v->>'talk_seconds')::int talk, (v->>'too_old_days')::int old, (v->>'rest_days')::int rest, (v->>'fresh_days')::int fresh,
+                      (p_now at time zone 'America/New_York')::date today from (select call_list_cfg() v) z),
+  c as (select b.*, s.rep as moved_to, s.top_at, s.lost_reason, s.state_at, s.callback_on s_on, s.callback_note s_note, s.callback_set_at s_at,
+               case when s.state in ('lost','signed') and s.state_at >= b.sent_at then s.state else 'open' end as st
+          from call_list_customers b left join call_list_state s using (key)),
+  -- a person at Talent reached out, or picked up when they called
+  t as (select c.key, lt.at, lt.kind, lt.direction, lt.flag, lt.detail, lt.seconds,
+               (not lt.auto and (lt.direction = 'out' or (lt.kind = 'call' and lt.who is not null and lt.flag is null))) as person, lt.auto
+          from c join lead_touches lt on lt.customer_id = c.customer_id where lt.at <= p_now
+            -- the email that carried the proposal is not a follow-up
+            and not (lt.kind = 'email' and lt.direction = 'out' and lt.at between c.sent_at - interval '10 minutes' and c.sent_at + interval '10 minutes')
+        union all select l.key, l.at, 'call', 'out', l.result, null, null, true, false from call_list_log l where l.at <= p_now),
+  a as (select t.key,
+           max(at) filter (where person and (kind = 'call' or (kind = 'note' and detail ~* '\m(called|calling|spoke|talked|l/?vm|voice ?mail|no answer)\M'))) as last_try,
+           max(at) filter (where person and (flag = 'talked' or (kind = 'call' and seconds >= cfg.talk) or (kind = 'note' and detail ~* '\m(spoke|talked) (with|to)\M'))) as last_talk,
+           max(at) filter (where person) as last_person,
+           max(at) filter (where direction = 'in' and not person and not auto and flag is distinct from 'stop' and detail is distinct from 'thanks') as last_in,
+           (array_agg(case when kind = 'call' then case when flag = 'voicemail' then 'Left us a voicemail' else 'Called us, nobody picked up' end
+                           when kind = 'text' then 'Texted back' else 'Emailed back' end order by at desc)
+              filter (where direction = 'in' and not person and not auto and flag is distinct from 'stop' and detail is distinct from 'thanks'))[1] as in_text,
+           count(distinct (at at time zone 'America/New_York')::date) filter (where person and kind = 'call')::int as calls,
+           count(distinct (at at time zone 'America/New_York')::date) filter (where person and kind = 'text')::int as texts,
+           count(distinct (at at time zone 'America/New_York')::date) filter (where person and kind = 'email')::int as emails,
+           bool_or(coalesce(flag = 'stop', false)) as stop_texts,
+           (array_agg(detail order by at desc) filter (where flag = 'bad'))[1] as bad_note
+         from t cross join cfg group by t.key),
+  -- newest of: the date set here, the date set on the app proposal, a "call again in January" note in FieldRoutes
+  cb as (select distinct on (key) key, on_day, note from (
+           select key, s_on as on_day, s_note as note, s_at as set_at from c where s_on is not null
+           union all select key, follow_up_on, follow_up_note, coalesce(follow_up_set_at, sent_at) from c where follow_up_on is not null
+           union all select c.key, n.call_on, n.detail, n.at from c join callback_notes n on n.customer_id = c.customer_id
+             where n.call_on is not null and n.at >= c.sent_at - interval '1 day' and n.at <= p_now) z order by key, set_at desc),
+  v as (select c.key, min(s.day) as visit_day from c join sales_appts s on s.customer_id = c.customer_id cross join cfg
+          where s.status = 0 and s.day >= cfg.today group by c.key),
+  j as (select c.*, cfg.*, a.last_try, a.last_talk, a.last_in, a.in_text, a.calls, a.texts, a.emails, a.stop_texts, a.bad_note, cb.on_day, cb.note as cb_note, v.visit_day,
+               cfg.today - (greatest(c.sent_at, a.last_talk) at time zone 'America/New_York')::date as days,
+               (a.last_try at time zone 'America/New_York')::date as try_day,
+               coalesce(a.last_in > coalesce(a.last_person, '-infinity') and a.last_in > c.sent_at, false) as waiting
+          from c cross join cfg left join a using (key) left join cb using (key) left join v using (key)),
+  k as (select j.*, case
+           when st <> 'open' then st
+           when waiting then 'waiting'
+           when try_day = today then 'done'
+           when visit_day is not null then 'visit'
+           when on_day > today then 'date_later'
+           when on_day is not null and coalesce(try_day < on_day, true) then 'date'
+           when top_at is not null and coalesce(last_try < top_at, true) then 'top'
+           when try_day is not null and today - try_day < rest then 'resting'
+           when days > old then 'old'
+           when last_viewed_at > p_now - interval '3 days' and coalesce(last_viewed_at > last_try, true) then 'opened'
+           when days >= fresh then 'open'
+           else 'new' end as r from j)
+  select k.key, k.customer_id, k.customer, k.address, k.city, coalesce(k.moved_to, k.rep), k.amount, k.proposals, k.sent_at, k.sources, k.work, k.url, k.phone, k.email,
+         case when r in ('lost','signed') then 'closed' when r = 'done' then 'done' when r in ('visit','date_later','resting','new') then 'later' else 'due' end,
+         r,
+         case r when 'waiting' then in_text when 'date' then 'Asked for a call ' || case when on_day = today then 'today' else 'on ' || to_char(on_day, 'FMMon FMDD') end
+           when 'date_later' then 'Call back ' || to_char(on_day, 'FMMon FMDD') when 'top' then 'Moved to the top for you'
+           when 'opened' then 'Opened the proposal ' || to_char(last_viewed_at at time zone 'America/New_York', 'FMMon FMDD')
+           when 'visit' then 'Visit booked ' || to_char(visit_day, 'FMMon FMDD') when 'resting' then 'Tried ' || to_char(try_day, 'FMMon FMDD')
+           when 'done' then case when (last_talk at time zone 'America/New_York')::date = today then 'Talked today' else 'Tried today' end
+           when 'lost' then 'Lost' when 'signed' then 'Signed' when 'new' then 'Just sent'
+           else days || ' days without a conversation' end,
+         days, coalesce(calls,0), coalesce(texts,0), coalesce(emails,0), last_try, last_talk, coalesce((last_talk at time zone 'America/New_York')::date = today, false),
+         on_day, cb_note, coalesce(stop_texts,false), bad_note, r = 'top', st, lost_reason, state_at, visit_day,
+         case r when 'waiting' then 0 when 'date' then 1 when 'top' then 2 when 'opened' then 3 when 'old' then 4 else 5 end
+    from k $$;
+revoke all on function public.call_list_standing(timestamptz) from public, anon, authenticated;
+
+-- Writes today's points. Runs every 10 minutes and whenever the list opens; running it twice changes nothing.
+-- A conversation = a Podium call of talk_seconds or more by a person. A visit = a new sales appointment in FieldRoutes.
+create or replace function public.call_list_tally(p_now timestamptz default now()) returns void
+language plpgsql security definer set search_path = public as $$
+declare cfg jsonb := call_list_cfg(); d date := (p_now at time zone 'America/New_York')::date;
+begin
+  if not coalesce((cfg->>'on')::boolean, false) then return; end if;
+  insert into call_list_points (rep, day, kind, key, points)
+    select distinct on (c.key, x.day) lt.who, x.day, 'talk', c.key, (cfg#>>'{points,talk}')::int
+      from call_list_customers c join lead_touches lt on lt.customer_id = c.customer_id
+      cross join lateral (select (lt.at at time zone 'America/New_York')::date as day) x
+     where lt.kind = 'call' and lt.source = 'podium' and not lt.auto and lt.flag is null and lt.seconds >= (cfg->>'talk_seconds')::int
+       and x.day between d - 1 and d and lt.at <= p_now and cfg->'reps' ? lt.who
+     order by c.key, x.day, lt.at
+  on conflict do nothing;
+  insert into call_list_points (rep, day, kind, key, points)
+    select distinct on (c.key, x.day) coalesce(s.rep, c.rep), x.day, 'visit', c.key, (cfg#>>'{points,visit}')::int
+      from call_list_customers c left join call_list_state s using (key)
+      join sales_appts sa on sa.customer_id = c.customer_id and sa.status = 0
+      join sched_appts a on a.appointment_id = sa.appointment_id
+      cross join lateral (select ((a.date_added at time zone 'America/Los_Angeles') at time zone 'America/New_York')::date as day) x
+     where x.day between d - 1 and d and a.date_added at time zone 'America/Los_Angeles' > c.sent_at and cfg->'reps' ? coalesce(s.rep, c.rep)
+     order by c.key, x.day
+  on conflict do nothing;
+  insert into call_list_points (rep, day, kind, key, points)
+    select r.full_name, (p.signed_at at time zone 'America/New_York')::date, 'signed', coalesce(nullif(c.fr_customer_id,''), lower(btrim(c.address)), p.id::text), (cfg#>>'{points,signed}')::int
+      from proposals p join customers c on c.id = p.customer_id join profiles r on r.id = p.rep_id
+     where p.status = 'signed' and (p.signed_at at time zone 'America/New_York')::date between d - 1 and d and cfg->'reps' ? r.full_name
+  on conflict do nothing;
+end $$;
+revoke all on function public.call_list_tally(timestamptz) from public, anon, authenticated;
+
+-- Today's list for each rep: what was called today, then the first ones due, up to per_day.
+create or replace function public.call_list(p_now timestamptz default now()) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare acc text := call_list_access(); me text; cfg jsonb := call_list_cfg(); d date := (p_now at time zone 'America/New_York')::date; wk date;
+begin
+  if acc is null then raise exception 'The call list is not turned on for this login.'; end if;
+  if p_now > now() + interval '1 minute' then raise exception 'Bad time.'; end if;
+  wk := date_trunc('week', d)::date;
+  select full_name into me from profiles where id = auth.uid();
+  perform call_list_tally(p_now);
+  return (
+    with s as (select * from call_list_standing(p_now)),
+    n as (select rep, count(*) filter (where bucket = 'done') done, count(*) filter (where bucket = 'done' and talked_today) talks, count(*) filter (where bucket = 'due') due,
+                 count(*) filter (where state = 'open') open, count(*) filter (where bucket = 'due' and days > (cfg->>'too_old_days')::int) old from s group by rep),
+    q as (select s.*, row_number() over (partition by s.rep order by s.sort, s.days desc, s.amount desc nulls last, s.key) pos from s where bucket = 'due'),
+    o as (select s.*, case when s.bucket = 'done' then true when s.bucket = 'due' then q.pos <= greatest(0, (cfg->>'per_day')::int - n.done) else false end as today, q.pos
+            from s left join q using (key) left join n on n.rep = s.rep)
+    select jsonb_build_object('me', me, 'access', acc, 'today', d, 'per_day', (cfg->>'per_day')::int, 'too_old_days', (cfg->>'too_old_days')::int, 'points', cfg->'points',
+      'talk_seconds', (cfg->>'talk_seconds')::int, 'on', coalesce((cfg->>'on')::boolean, false),
+      'sync', (select coalesce(jsonb_object_agg(source, jsonb_build_object('ok_at',ok_at,'error',error)),'{}') from lead_touch_sync),
+      'reps', (select jsonb_agg(jsonb_build_object('rep', r.rep, 'done', coalesce(n.done,0), 'talks', coalesce(n.talks,0), 'due', coalesce(n.due,0), 'open', coalesce(n.open,0), 'old', coalesce(n.old,0),
+          'points', (select coalesce(sum(points),0) from call_list_points p where p.rep = r.rep and p.day between wk and d),
+          'podium_talks', (select count(*) from call_list_points p where p.rep = r.rep and p.day = d and p.kind = 'talk'),
+          'last_week', (select coalesce(sum(points),0) from call_list_points p where p.rep = r.rep and p.day between wk - 7 and wk - 1),
+          'cards', (select coalesce(jsonb_agg(jsonb_build_array(c.rank, c.suit) order by c.drawn_at),'[]') from call_list_cards c where c.rep = r.rep and date_trunc('month', c.day) = date_trunc('month', d)),
+          'drawn', (select coalesce(jsonb_agg(c.reason),'[]') from call_list_cards c where c.rep = r.rep and c.day = d)) order by r.i)
+        from jsonb_array_elements_text(cfg->'reps') with ordinality r(rep, i) left join n on n.rep = r.rep),
+      'customers', (select coalesce(jsonb_agg(to_jsonb(o) - 'sort' - 'top' - 'customer_id' - 'bad_note' || jsonb_build_object('note', o.bad_note) order by o.pos nulls last, o.last_try desc), '[]')
+        from o where o.state = 'open' and (acc = 'all' or o.rep = me))));
+end $$;
+revoke all on function public.call_list(timestamptz) from public, anon;
+grant execute on function public.call_list(timestamptz) to authenticated;
+
+-- One customer's calls, texts, emails and notes, newest first.
+create or replace function public.call_list_history(p_key text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare acc text := call_list_access(); me text; cid text; r text;
+begin
+  select full_name into me from profiles where id = auth.uid();
+  select c.customer_id, coalesce(s.rep, c.rep) into cid, r from call_list_customers c left join call_list_state s using (key) where key = p_key;
+  if acc is null or (acc = 'own' and r is distinct from me) then raise exception 'That customer is not on your list.'; end if;
+  return (select coalesce(jsonb_agg(to_jsonb(z) order by z.at desc), '[]') from (
+    select id, at, kind, direction, who, auto, seconds, flag, detail, source from lead_touches where customer_id = cid and at > now() - interval '120 days'
+    union all select id::text, at, 'call', 'out', rep, false, null, result, case when cell then 'cell' end, 'app' from call_list_log where key = p_key) z);
+end $$;
+revoke all on function public.call_list_history(text) from public, anon;
+grant execute on function public.call_list_history(text) to authenticated;
+
+-- One tap. talked, talked_cell, no_answer, callback (p_day + p_note), lost (p_note), signed, reopen; managers and admins also: top, move (p_note = rep).
+create or replace function public.call_list_act(p_key text, p_action text, p_day date default null, p_note text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare acc text := call_list_access(); me text; r text; cfg jsonb := call_list_cfg(); d date := (now() at time zone 'America/New_York')::date;
+begin
+  select full_name into me from profiles where id = auth.uid();
+  select coalesce(s.rep, c.rep) into r from call_list_customers c left join call_list_state s using (key) where key = p_key;
+  if not found then raise exception 'That customer is not on the list anymore. Refresh.'; end if;
+  if acc is null or (acc = 'own' and r is distinct from me) then raise exception 'That customer is not on your list.'; end if;
+  if p_action in ('top','move') and acc <> 'all' then raise exception 'Only managers can do that.'; end if;
+  insert into call_list_state (key) values (p_key) on conflict do nothing;
+  if p_action in ('talked','talked_cell','no_answer') then
+    insert into call_list_log (key, rep, result, cell, made_by) values (p_key, me, case when p_action = 'no_answer' then 'no_answer' else 'talked' end, p_action = 'talked_cell', auth.uid());
+  elsif p_action = 'callback' then
+    if p_day is null or p_day <= d or p_day > d + 365 then raise exception 'Pick a date after today, within a year.'; end if;
+    update call_list_state set callback_on = p_day, callback_note = left(nullif(btrim(p_note),''),300), callback_set_at = now() where key = p_key;
+  elsif p_action = 'lost' then
+    if nullif(btrim(p_note),'') is null then raise exception 'Say why it was lost.'; end if;
+    update call_list_state set state = 'lost', state_at = now(), lost_reason = left(btrim(p_note),300) where key = p_key;
+    update proposals p set status = 'lost', lost_at = now(), lost_reason = left(btrim(p_note),300) from customers c
+      where c.id = p.customer_id and p.status in ('sent','viewed') and coalesce(nullif(c.fr_customer_id,''), lower(btrim(c.address)), p.id::text) = p_key;
+  elsif p_action = 'signed' then
+    -- App proposals are signed in the app; this is for ArcSite and SmarterLaunch, which drop signed ones off by themselves overnight.
+    if exists (select 1 from call_list_customers where key = p_key and sources = array['app']) then raise exception 'Open the proposal to get it signed, or use Signed outside the app.'; end if;
+    update call_list_state set state = 'signed', state_at = now() where key = p_key;
+    if coalesce((cfg->>'on')::boolean, false) and cfg->'reps' ? r then
+      insert into call_list_points (rep, day, kind, key, points) values (r, d, 'signed', p_key, (cfg#>>'{points,signed}')::int) on conflict do nothing;
+    end if;
+  elsif p_action = 'reopen' then update call_list_state set state = 'open', state_at = now(), lost_reason = null where key = p_key;
+  elsif p_action = 'top' then update call_list_state set top_at = now() where key = p_key;
+  elsif p_action = 'move' then
+    if not cfg->'reps' ? coalesce(p_note,'') then raise exception 'Pick a rep.'; end if;
+    update call_list_state set rep = p_note where key = p_key;
+  else raise exception 'Unknown action.';
+  end if;
+  update call_list_state set updated_by = auth.uid(), updated_at = now() where key = p_key;
+end $$;
+revoke all on function public.call_list_act(text,text,date,text) from public, anon;
+grant execute on function public.call_list_act(text,text,date,text) to authenticated;
+
+-- Draw a card. The server checks it was earned and never deals the same card twice to one rep in a month.
+create or replace function public.call_list_draw(p_reason text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare acc text := call_list_access(); me text; cfg jsonb := call_list_cfg(); d date := (now() at time zone 'America/New_York')::date; dn int; du int; tk int; x record;
+begin
+  select full_name into me from profiles where id = auth.uid();
+  if acc is null or not coalesce((cfg->>'on')::boolean, false) or not cfg->'reps' ? me then raise exception 'Cards are for reps on the call list.'; end if;
+  perform call_list_tally();
+  select count(*) filter (where bucket = 'done'), count(*) filter (where bucket = 'due') into dn, du from call_list_standing() where rep = me;
+  select count(*) into tk from call_list_points where rep = me and day = d and kind = 'talk';
+  if p_reason = 'list' and (dn = 0 or (dn < (cfg->>'per_day')::int and du > 0)) then raise exception 'Finish today''s list first.'; end if;
+  if p_reason = 'talks' and tk < 2 then raise exception 'That takes two real conversations in Podium today.'; end if;
+  if p_reason not in ('list','talks') then raise exception 'Unknown card.'; end if;
+  select r.rank, s.suit into x from generate_series(2,14) r(rank) cross join generate_series(0,3) s(suit)
+    where not exists (select 1 from call_list_cards c where c.rep = me and date_trunc('month', c.day) = date_trunc('month', d) and c.rank = r.rank and c.suit = s.suit) order by random() limit 1;
+  insert into call_list_cards (rep, day, reason, rank, suit) values (me, d, p_reason, x.rank, x.suit) on conflict do nothing;
+  return (select jsonb_build_array(rank, suit) from call_list_cards where rep = me and day = d and reason = p_reason);
+end $$;
+revoke all on function public.call_list_draw(text) from public, anon;
+grant execute on function public.call_list_draw(text) to authenticated;

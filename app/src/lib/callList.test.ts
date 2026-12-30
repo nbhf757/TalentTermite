@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { bestHand, compare, matches, owed, type Card, type RepStat } from './callList';
+
+const h = (s: string): Card[] => s.split(' ').map(x => [{ J: 11, Q: 12, K: 13, A: 14 }[x.slice(0, -1)] ?? Number(x.slice(0, -1)), 'shcd'.indexOf(x.slice(-1))]);
+const rep = (r: string, x: Partial<RepStat> = {}): RepStat => ({ rep: r, done: 0, talks: 0, due: 5, open: 9, old: 0, points: 0, podium_talks: 0, last_week: 10, cards: [], drawn: [], ...x });
+
+describe('poker hands', () => {
+  it.each([['9s Kh 9d', 'Pair'], ['As 4d', 'High card'], ['2s 3h 4d 5c As', 'Straight'], ['10c 5s 10d 5h', 'Two pair'], ['2h 7h 9h Jh Kh 3s', 'Flush'],
+    ['8s 8h 8d Kc Ks 2d', 'Full house'], ['8s 8h 8d 8c 2d', 'Four of a kind'], ['5s 6s 7s 8s 9s Ad', 'Straight flush'], ['7s 7h 7d', 'Three of a kind']])('%s is %s', (s, name) => expect(bestHand(h(s)).name).toBe(name));
+  it('breaks ties on the higher cards, and an ace-low straight is the lowest', () => {
+    expect(compare(bestHand(h('Ks Kh 2d')).score, bestHand(h('Qs Qh Ad')).score)).toBeGreaterThan(0);
+    expect(compare(bestHand(h('2s 3h 4d 5c 6s')).score, bestHand(h('As 2h 3d 4c 5s')).score)).toBeGreaterThan(0);
+  });
+  it('marks only the cards that make the hand', () => expect(bestHand(h('9s Kh 9d 6s 2d')).used).toHaveLength(2));
+});
+describe('weekly matches', () => {
+  const five = ['A', 'B', 'C', 'D', 'E'].map(x => rep(x));
+  it('everyone plays once a week, one against the house', () => {
+    const m = matches(five, '2027-01-05');
+    expect(m).toHaveLength(3);
+    expect(m.filter(x => !x.b)).toHaveLength(1);
+    expect(new Set(m.flatMap(x => [x.a.rep, x.b?.rep ?? '-'])).size).toBe(6);
+    expect(m[0].house).toBe(10);
+  });
+  it('same pairs Monday to Sunday, new on Monday, all 10 pairs met in 5 weeks', () => {
+    const ids = (d: string) => matches(five, d).map(x => [x.a.rep, x.b?.rep ?? '-'].sort().join()).sort().join(' ');
+    expect(ids('2027-01-04')).toBe(ids('2027-01-10'));
+    expect(ids('2027-01-10')).not.toBe(ids('2027-01-11'));
+    const seen = new Set(['04', '11', '18', '25'].map(d => `2027-01-${d}`).concat('2027-02-01').flatMap(d => ids(d).split(' ')).filter(x => !x.includes('-')));
+    expect(seen.size).toBe(10);
+  });
+});
+describe('cards earned', () => {
+  it('a full list or nothing left to call earns one; two Podium talks another; each once', () => {
+    expect(owed(rep('A', { done: 7 }), 8)).toEqual([]);
+    expect(owed(rep('A', { done: 8, podium_talks: 2 }), 8)).toEqual(['list', 'talks']);
+    expect(owed(rep('A', { done: 2, due: 0, drawn: ['list'], podium_talks: 1 }), 8)).toEqual([]);
+    expect(owed(rep('A', { due: 0 }), 8)).toEqual([]);
+  });
+});

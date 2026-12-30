@@ -7,6 +7,12 @@ describe('nav', () => {
     expect(tabsFor('rep', { agentRep: true }).map(t => t.view)).toEqual(['schedule', 'proposal', 'open', 'board', 'agents']);
     expect(tabsFor('office', { agentRep: true }).some(t => t.view === 'agents')).toBe(false);
   });
+  it('opens a rep on Calls once the call list is on (Nathan 2026-12-29)', () => {
+    expect(tabsFor('rep', { callList: true }).map(t => t.view)).toEqual(['calls', 'schedule', 'proposal', 'open', 'board']);
+    expect(startView('rep', null, { callList: true })).toBe('calls');
+    expect(startView('rep', null)).toBe('schedule');
+    expect(tabsFor('admin', { callList: true, home: true }).slice(0, 2).map(t => t.view)).toEqual(['home', 'calls']);
+  });
   it('gives admins every tab, Prices last', () => {
     expect(tabsFor('admin').map(t => t.view)).toEqual(['schedule', 'proposal', 'board', 'crew', 'service', 'sales', 'pest', 'wdis', 'margin', 'prices']);
   });

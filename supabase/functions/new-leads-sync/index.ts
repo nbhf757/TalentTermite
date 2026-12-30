@@ -5,7 +5,8 @@
 // { only?: source } reads one source, { max_pages? } for a long first load of calls.
 // A source that fails is reported and logged; the others still run, and the app shows which one is behind.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
-import { digits, emailKey, fromCall, fromMail, fromMessage, fromNote, type TouchRow } from './logic.ts';
+import { digits, emailKey, fromCall, fromMail, fromMessage, fromNote, pacificToIso, type TouchRow } from './logic.ts';
+import { callbackNote, type CallbackRow } from './callback.ts';
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
@@ -131,6 +132,9 @@ async function notes(leads: Lead[], since: string): Promise<TouchRow[]> {
     const all: Raw[] = d.notes ?? [], rest: unknown[] = d.noteIDsNoDataExported ?? [];
     for (let k = 0; k < rest.length; k += 1000) all.push(...((await call('note/get', { noteIDs: JSON.stringify(rest.slice(k, k + 1000)) })).notes ?? []));
     out.push(...all.map(fromNote).filter((x): x is TouchRow => !!x && x.at >= since));
+    // "Call again in January": keeps the customer off the call list until then (Nathan 2026-12-29).
+    const later = all.map(x => callbackNote(x, pacificToIso(x.dateAdded) ?? pacificToIso(x.date))).filter((x): x is CallbackRow => !!x);
+    if (later.length) { const { error: e } = await db.from('callback_notes').upsert([...new Map(later.map(x => [x.note_id, x])).values()]); if (e) throw new Error(e.message); }
   }
   return out;
 }

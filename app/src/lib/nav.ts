@@ -2,7 +2,7 @@
 // Jobs and Close out tabs removed (Nathan 2026-12-14): Board covers sold jobs and close-out lives in FieldRoutes.
 // On a phone the tabs are a bar at the bottom; past five, the rest go under More.
 
-export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'wdis' | 'margin' | 'prices' | 'owners' | 'crew' | 'pest' | 'service' | 'home' | 'agents' | 'map';
+export type View = 'schedule' | 'proposal' | 'open' | 'board' | 'sales' | 'wdis' | 'margin' | 'prices' | 'owners' | 'crew' | 'pest' | 'service' | 'home' | 'agents' | 'map' | 'calls';
 export type Tab = { view: View; label: string; icon: string };
 
 const ALL: (Tab & { roles: string[] })[] = [
@@ -37,10 +37,13 @@ const AGENTS: Tab = { view: 'agents', label: 'My agents', icon: '🤝' };
 // only logins listed in public.process_map_viewers (John, Lindsey, Nathan, Hunter, Jonathan) get it, after WDIs.
 const MAP: Tab = { view: 'map', label: 'Process', icon: '🗺️' };
 
+// Calls (Nathan 2026-12-29): who to call today, for reps, managers and admins once sched_settings call_list is on. A rep's app opens on it.
+const CALLS: Tab = { view: 'calls', label: 'Calls', icon: '📞' };
+
 /** Who this login is beyond its role: a crew lead (crew_leads table, e.g. Kyle, who is also a rep) and/or an owner (public.owners). */
 // serviceFirst (service_managers.start_here): Service is the first tab and start view (Ian). Off = Service after Crews,
 // like admins (Lindsey, Nathan 2026-12-16). Defaults to on.
-export type Extra = { crewLead?: boolean; owner?: boolean; priceEditor?: boolean; serviceManager?: boolean; serviceFirst?: boolean; home?: boolean; agentRep?: boolean; processMap?: boolean };
+export type Extra = { crewLead?: boolean; owner?: boolean; priceEditor?: boolean; serviceManager?: boolean; serviceFirst?: boolean; home?: boolean; agentRep?: boolean; processMap?: boolean; callList?: boolean };
 
 /** The tabs this role can use, in order. An unknown role gets the rep's tabs.
  *  A crew lead gets "My crew" first (crew game, Nathan 2026-12-14); an owner gets Owners last. */
@@ -62,6 +65,7 @@ export function tabsFor(role: string, extra: Extra = {}): Tab[] {
     const i = tabs.findIndex(t => t.view === 'wdis');
     tabs = i < 0 ? [...tabs, MAP] : [...tabs.slice(0, i + 1), MAP, ...tabs.slice(i + 1)];
   }
+  if (extra.callList) tabs = [CALLS, ...tabs];
   if (extra.home) tabs = [HOME, ...tabs];
   return owner ? [...tabs, OWNERS] : tabs;
 }
@@ -82,5 +86,6 @@ export function startView(role: string, saved: string | null, extra: Extra = {})
   if (extra.home) return 'home';
   if (extra.serviceManager && extra.serviceFirst !== false && !['admin', 'manager'].includes(role)) return 'service';
   if (role === 'pest') return 'pest';
+  if (role === 'rep' && extra.callList) return 'calls';
   return role === 'rep' ? 'schedule' : 'proposal';
 }
