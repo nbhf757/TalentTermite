@@ -4,7 +4,7 @@
 
 export type Role = 'admin' | 'manager' | 'office' | 'rep' | 'crew';
 export type HelpTopic = { title: string; text: string; roles?: Role[] };
-export type HelpSection = { title: string; roles?: Role[]; topics: HelpTopic[] };
+export type HelpSection = { title: string; roles?: Role[]; topics: HelpTopic[]; /** Shown only to logins with the Calls tab. */ calls?: boolean };
 export type Update = { id: string; date: string; title: string; text: string; roles?: Role[] };
 
 const OFFICE: Role[] = ['admin', 'manager', 'office'];
@@ -42,6 +42,14 @@ export const HELP: HelpSection[] = [
     { title: 'Signed outside the app', text: 'If the customer signed on paper or in another tool such as Authentisign, tap Signed outside the app, pick the signed PDF, and enter who signed and the date. It marks the proposal signed, adds the PDF to FieldRoutes and emails the rep, Lindsey and John. The customer is not emailed.' },
     { title: 'Duplicate a proposal', text: 'Tap Duplicate on an open proposal or a saved draft to copy all of it: customer, drawing, inspection, work and photos. For a signed or lost one, find it with Search and tap Duplicate there. Good for a partial scope: build the full scope, duplicate it, then take items off. Marks stay on the drawing until you delete them there. Then save, email or sign the copy. It gets its own number and today\'s prices, and the original and its signing link stay as they are. A discount that needs approval has to be approved again. If the copy replaces the original, Void the original so it is not counted twice.' },
     { title: 'Open to sign and Mark lost', text: 'Open to sign loads the proposal on your device so the customer can sign it. Mark lost takes it off the list with a reason. Void is for tests and proposals you are redoing: it comes off the list and out of the numbers, and the customer\'s signing link stops working.' },
+  ]},
+  { title: 'Calls', roles: ['admin', 'manager', 'rep'], calls: true, topics: [
+    { title: 'Your calls for today', text: 'Calls shows about six customers a day. Customers who wrote or called and got no answer come first. Tap Call in Podium: the app copies the number, and you make the call from Podium. Then pick what happened. A voicemail counts.' },
+    { title: 'Which calls count', text: 'Only calls made in Podium count, and they show up in about 15 minutes. You can log one call a week from your own cell phone.' },
+    { title: 'Set a follow-up date', text: 'If the job doesn\'t close, pick the next date before your next call. A date more than 21 days out needs a reason. John gets an email when a customer goes 22 days without a call, or a day after a follow-up date is missed.' },
+    { title: 'Older jobs', text: 'Your own list goes back 60 days. Older proposals are in Older jobs, where any rep can take one. Take it, then call from Podium within 3 days or it goes back. You can hold three you haven\'t called yet. Each card says if Corry called or Talent AI is texting them.' },
+    { title: 'When Talent AI is texting a customer', text: 'Read the Podium thread before you call. After the call, send a short text from Podium. That stops Talent AI.' },
+    { title: 'Points and cards', text: 'You earn points for real conversations, visits booked and signed jobs, and double for another rep\'s older job. Dialing earns nothing. Finish your list to draw a card, and have two real conversations in a day to draw another. The best poker hand of the month wins.' },
   ]},
   { title: 'WDI inspections', roles: STAFF, topics: [
     { title: 'Doing a WDI', text: 'On the Customer step, turn on WDI inspection and pick pre-listing or buyer side. Fill in the NPMA-33 and Moisture steps, then Report. Sending puts an email draft in office@ for a CSR to send and adds the PDFs to FieldRoutes.' },
@@ -120,9 +128,9 @@ export const UPDATES: Update[] = [
 const can = (roles: Role[] | undefined, role: string) => !roles || roles.includes(role as Role);
 
 /** Help for this role, filtered by the search words (every word must appear in the topic title or text). */
-export function helpFor(role: string, q = ''): HelpSection[] {
+export function helpFor(role: string, q = '', calls = false): HelpSection[] {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  return HELP.filter(s => can(s.roles, role)).map(s => ({
+  return HELP.filter(s => can(s.roles, role) && (calls || !s.calls)).map(s => ({
     ...s,
     topics: s.topics.filter(t => can(t.roles, role) && words.every(w => `${s.title} ${t.title} ${t.text}`.toLowerCase().includes(w))),
   })).filter(s => s.topics.length > 0);

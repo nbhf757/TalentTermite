@@ -551,9 +551,9 @@ export default function App() {
         </div>
       </main>
       </>}
-      {panel?.kind === 'search' && <SearchPanel role={role} onClose={() => setPanel(null)} onTab={setView}
+      {panel?.kind === 'search' && <SearchPanel role={role} calls={callList} onClose={() => setPanel(null)} onTab={setView}
         onHelp={q => setPanel({ kind: 'help', q })} onReopen={reopen} onDuplicate={duplicate} onRevise={revise} onCustomer={c => startFor(c)} />}
-      {panel?.kind === 'help' && <HelpPanel role={role} email={session.user.email ?? ''} start={panel.q} onClose={() => setPanel(null)} onSignOut={signOut} />}
+      {panel?.kind === 'help' && <HelpPanel role={role} calls={callList} email={session.user.email ?? ''} start={panel.q} onClose={() => setPanel(null)} onSignOut={signOut} />}
       {role && <WhatsNew role={role} />}
       <FeedbackButton screen={fbScreen} proposalRef={fbProposal != null ? String(fbProposal) : null} showAuthor={isAdmin} />
     </div>

@@ -4,14 +4,14 @@ import { findVideos } from '../lib/helpVideos';
 import HelpVideos, { useHelpVideos } from './HelpVideos';
 
 /** ? Help: the guide for what this login can use, how-to videos, a search box and the update history. */
-export default function HelpPanel({ role, email, start, onClose, onSignOut }: {
-  role: string; email: string; start?: string; onClose: () => void; onSignOut: () => void;
+export default function HelpPanel({ role, calls, email, start, onClose, onSignOut }: {
+  role: string; calls?: boolean; email: string; start?: string; onClose: () => void; onSignOut: () => void;
 }) {
   const [q, setQ] = useState(start ?? '');
   const [tab, setTab] = useState<'help' | 'videos' | 'updates'>('help');
   const vids = useHelpVideos();
   const matches = q.trim() ? findVideos(vids.videos ?? [], q).length : 0;
-  const sections = useMemo(() => helpFor(role, q), [role, q]);
+  const sections = useMemo(() => helpFor(role, q, calls), [role, q, calls]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc);

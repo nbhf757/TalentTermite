@@ -8,13 +8,13 @@ import type { SavedWdi } from '../lib/wdiSubmit';
 import { WDI_KIND_LABEL } from '../lib/wdi';
 
 type Props = {
-  role: string; onClose: () => void; onTab: (v: View) => void; onHelp: (q: string) => void;
+  role: string; calls?: boolean; onClose: () => void; onTab: (v: View) => void; onHelp: (q: string) => void;
   onReopen: (r: FoundProposal) => void; onDuplicate: (r: FoundProposal) => void; onRevise: (r: SavedWdi) => void; onCustomer: (c: Customer) => void;
 };
 const $ = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
 /** One search box: saved proposals, WDIs, Help topics and tabs; FieldRoutes customers on request. */
-export default function SearchPanel({ role, onClose, onTab, onHelp, onReopen, onDuplicate, onRevise, onCustomer }: Props) {
+export default function SearchPanel({ role, calls, onClose, onTab, onHelp, onReopen, onDuplicate, onRevise, onCustomer }: Props) {
   const [q, setQ] = useState('');
   const [props, setProps] = useState<(FoundProposal & { phone: string })[] | null>(null);
   const [wdis, setWdis] = useState<SavedWdi[]>([]);
@@ -32,7 +32,7 @@ export default function SearchPanel({ role, onClose, onTab, onHelp, onReopen, on
 
   const t = q.trim();
   const tabs = useMemo(() => tabsFor(role).filter(x => t && matches([x.label], t)), [role, t]);
-  const help = useMemo(() => (t.length >= 2 ? helpFor(role, t).flatMap(s => s.topics.map(x => ({ s: s.title, ...x }))).slice(0, 5) : []), [role, t]);
+  const help = useMemo(() => (t.length >= 2 ? helpFor(role, t, calls).flatMap(s => s.topics.map(x => ({ s: s.title, ...x }))).slice(0, 5) : []), [role, t, calls]);
   const ps = useMemo(() => (props ?? []).filter(r => matches(proposalFields(r), t)).slice(0, 15), [props, t]);
   const ws = useMemo(() => wdis.filter(r => matches(wdiFields(r), t)).slice(0, 10), [wdis, t]);
 

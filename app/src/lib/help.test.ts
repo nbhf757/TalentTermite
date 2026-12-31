@@ -11,7 +11,12 @@ describe('help', () => {
   });
   it('shows admins everything', () => {
     const n = HELP.reduce((t, s) => t + s.topics.length, 0);
-    expect(helpFor('admin').reduce((t, s) => t + s.topics.length, 0)).toBe(n);
+    expect(helpFor('admin', '', true).reduce((t, s) => t + s.topics.length, 0)).toBe(n);
+  });
+  it('shows the Calls help only to logins with the Calls tab', () => {
+    expect(helpFor('rep', 'talent ai').some(s => s.title === 'Calls')).toBe(false);
+    expect(helpFor('rep', 'talent ai', true).some(s => s.title === 'Calls')).toBe(true);
+    expect(helpFor('crew', '', true).some(s => s.title === 'Calls')).toBe(false);
   });
   it('finds topics by every word typed', () => {
     const r = helpFor('rep', 'down payment');
