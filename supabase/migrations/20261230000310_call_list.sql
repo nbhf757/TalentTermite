@@ -200,7 +200,7 @@ create or replace function public.call_list_standing(p_now timestamptz default n
   big boolean, ai_busy boolean, ai_reply boolean, other_who text, other_at timestamptz, other_kind text)
 language sql stable security definer set search_path = public as $$
   with cfg as (select (v->>'talk_seconds')::int talk, (v->>'too_old_days')::int old, (v->>'rest_days')::int rest, (v->>'fresh_days')::int fresh, (v#>>'{pool,wait_days}')::int wait_days, (v#>>'{pool,hold_days}')::int hold_days,
-                      (v#>>'{pool,open_idle_days}')::int idle_days, (v#>>'{pool,missed_days}')::int missed_days, (v#>>'{alerts,start}')::date start, v#>'{pool,rank}' w, make_interval(mins => (v->>'confirm_minutes')::int) confirm,
+                      (v#>>'{pool,open_idle_days}')::int idle_days, (v#>>'{pool,missed_days}')::int missed_days, (v#>>'{alerts,start}')::date start, v#>'{pool,rank}' w, v->'reps' reps, make_interval(mins => (v->>'confirm_minutes')::int) confirm,
                       (v->>'own_days')::int own_days, v#>>'{big,who}' big_who, (v#>>'{big,min}')::numeric big_min, v#>>'{ai,who}' ai_who, (v#>>'{ai,busy_days}')::int ai_busy_days, (v#>>'{ai,reply_days}')::int ai_reply_days,
                       (p_now at time zone 'America/New_York')::date today from (select call_list_cfg() v) z),
   c as (select b.aged, greatest(s.kept_at, s.top_at) as kept_at, coalesce(k.bonus, false) as bonus, b.key, b.customer_id, b.customer, b.address, b.city, b.rep, b.amount, b.proposals, b.sent_at, b.sources, b.work, b.url, b.phone, b.email,
@@ -270,6 +270,7 @@ language sql stable security definer set search_path = public as $$
   -- open to every rep? Not when a visit is booked, a later date is set, someone called today or the customer is waiting for an answer from this week
   f0 as (select j.*, st = 'open' and aged and amount >= big_min and phone is not null as big,
            waiting and ai_answer as ai_reply, coalesce(ai_at > sent_at and ai_at > p_now - make_interval(days => ai_busy_days), false) as ai_busy,
+           coalesce(reps ? coalesce(moved_to, rep), false) as has_rep, -- someone who left can't get the first turn
            today - (sent_at at time zone 'America/New_York')::date as age, (lost_reason is not null and st = 'lost' and lost_reason ~*
              '(not to|don.?t|do not|never|stop|quit) (contact|call|text|email)|no (more )?contact|\msold\M|already (had|has|have|got|did|done)|work (was |is )?done|passed away|deceased')
              or coalesce(stop_texts,false) or coalesce(bad_note,'') ~* 'wrong number|(do not|don.?t) (call|contact)|spam|scam|service area' as keep_out,
@@ -279,9 +280,9 @@ language sql stable security definer set search_path = public as $$
            when st = 'lost' then case when lost_on + wait_days <= today then 'lost' end
            when st <> 'open' or (claimed_at is not null and not called) or visit_day is not null or on_day >= today or try_day = today or coalesce(pending, false)
              or (waiting and last_in > p_now - make_interval(days => missed_days)) then null
-           when age < own_days or ai_busy then null
+           when age < own_days or (ai_busy and has_rep) then null
            -- big older ones and answers to Talent AI: their own rep gets idle_days from launch, or from the last call, before everyone does
-           when (big or ai_reply) and (start is null or today - greatest(start, (greatest(last_try, kept_at) at time zone 'America/New_York')::date) < idle_days) then null
+           when has_rep and (big or ai_reply) and (start is null or today - greatest(start, (greatest(last_try, kept_at) at time zone 'America/New_York')::date) < idle_days) then null
            when uncalled and today - greatest(on_day, start, (kept_at at time zone 'America/New_York')::date) < missed_days then null
            when aged and coalesce(quiet >= idle_days, true) then 'old'
            when start is null then null
@@ -401,7 +402,7 @@ begin
     with s as (select * from call_list_standing(p_now)),
     n as (select rep, count(*) filter (where bucket = 'done') done, count(*) filter (where bucket = 'done' and talked_today) talks, count(*) filter (where bucket = 'due') due, count(*) filter (where bucket = 'checking') checking, count(*) filter (where needs_date) needs,
                  count(*) filter (where state = 'open') open, count(*) filter (where bucket = 'due' and days > (cfg->>'too_old_days')::int) old from s group by rep),
-    q as (select s.*, row_number() over (partition by s.rep order by s.sort, s.days desc, s.amount desc nulls last, s.key) pos from s where bucket = 'due'),
+    q as (select s.*, row_number() over (partition by s.rep order by s.sort, case when s.sort = 0 then s.amount end desc nulls last, s.days desc, s.amount desc nulls last, s.key) pos from s where bucket = 'due'),
     o as (select s.*, case when s.bucket in ('done','checking') then true when s.bucket = 'due' then s.reason in ('date','claimed') or q.pos <= greatest(0, (cfg->>'per_day')::int - n.done - n.checking) else false end as today, q.pos
             from s left join q using (key) left join n on n.rep = s.rep)
     select jsonb_build_object('me', me, 'access', acc, 'today', d, 'per_day', (cfg->>'per_day')::int, 'too_old_days', (cfg->>'too_old_days')::int, 'points', cfg->'points',
@@ -436,7 +437,7 @@ begin
       'callback_on', s.callback_on, 'visit_day', s.visit_day, 'stop_texts', s.stop_texts, 'note', s.bad_note, 'ai_busy', s.ai_busy, 'ai_reply', s.ai_reply,
       'last_at', l.at, 'last_who', l.who, 'last_kind', l.kind) order by s.amount desc, s.key), '[]'))
     from call_list_standing() s left join lateral (select t.at, t.who, t.kind from lead_touches t where t.customer_id = coalesce(s.customer_id, s.key) and not t.auto and t.direction = 'out' and t.kind in ('call','text') and t.who is not null order by t.at desc limit 1) l on true
-    where s.big and s.state = 'open');
+    where s.big and s.state in ('open','free')); -- still Corry's to call once it is open to every rep
 end $$;
 revoke all on function public.call_list_big() from public, anon;
 grant execute on function public.call_list_big() to authenticated;
@@ -461,6 +462,7 @@ create or replace function public.call_list_act(p_key text, p_action text, p_day
 language plpgsql security definer set search_path = public as $$
 declare acc text := call_list_access(); me text; r text; st record; cfg jsonb := call_list_cfg(); d date := (now() at time zone 'America/New_York')::date;
 begin
+  if acc is not null and not coalesce((cfg->>'on')::boolean, false) then raise exception 'This is a preview. Nothing is saved until the call list is turned on.'; end if;
   select full_name into me from profiles where id = auth.uid();
   if p_action = 'claim' then
     insert into call_list_state (key) select key from call_list_customers where key = p_key on conflict do nothing;

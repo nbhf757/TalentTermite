@@ -1,13 +1,11 @@
-import { LOST_REASONS } from '../lib/callList';
 import { useEffect, useState } from 'react';
+import { LOST_REASONS } from '../lib/callList';
 import { addDays, ageDays, duration, followUpState, followUpText, loadOpenProposals, loadViews, viewText, viewWhen, markLost, recordSigned, resendProposal, resendText, setFollowUp, STALE_DAYS, summarize, todayET, VOID_REASONS, voidProposal, type OpenRow, type ViewRow } from '../lib/openProposals';
 import { METHOD_LABEL, money as $, type PaymentMethod } from '../lib/proposalDoc';
-import FollowUps from '../components/FollowUps';
-import { restartFollowUps } from '../lib/followups';
 import { deleteProposalDraft, loadProposalDrafts, type DraftRow } from '../lib/proposalDrafts';
 
 /** Saved, unsigned proposals, oldest first. Reopen one to get it signed, or mark it lost. */
-export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onDuplicateDraft, onClose }: { onOpen: (r: OpenRow) => void; onDuplicate: (r: OpenRow) => void; onOpenDraft: (r: DraftRow) => void; onDuplicateDraft: (r: DraftRow) => void; onClose?: () => void }) {
+export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onDuplicateDraft, onClose, pickReason = false }: { onOpen: (r: OpenRow) => void; onDuplicate: (r: OpenRow) => void; onOpenDraft: (r: DraftRow) => void; onDuplicateDraft: (r: DraftRow) => void; onClose?: () => void; /** The call list needs a reason to rank lost customers, so with it on there are buttons and a reason is required. */ pickReason?: boolean }) {
   const [rows, setRows] = useState<OpenRow[] | null>(null);
   const [drafts, setDrafts] = useState<DraftRow[]>([]);
   const [err, setErr] = useState('');
@@ -27,7 +25,6 @@ export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onDupl
   const [filed, setFiled] = useState('');
   const [views, setViews] = useState<ViewRow[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [fuKey, setFuKey] = useState(0); // reloads the follow-up drafts after a change below
   const [done, setDone] = useState<{ id: string; text: string } | null>(null);
   const today = todayET();
 
@@ -63,7 +60,7 @@ export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onDupl
   };
 
   const load = () => {
-    setErr(''); setFuKey(k => k + 1); loadOpenProposals().then(setRows).catch(e => setErr((e as Error).message));
+    setErr(''); loadOpenProposals().then(setRows).catch(e => setErr((e as Error).message));
     loadProposalDrafts().then(setDrafts).catch(() => setDrafts([]));
   };
   const dropDraft = async (d: DraftRow) => {
@@ -101,7 +98,6 @@ export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onDupl
           {s.due > 0 && <> <strong>{s.due} follow-up{s.due === 1 ? '' : 's'} due.</strong></>}
         </p>
       )}
-      <FollowUps reload={fuKey} onChange={load} />
       {drafts.length > 0 && (<>
         <h3>Drafts ({drafts.length})</h3>
         <p className="small muted" style={{ marginTop: 0 }}>Saved with "Save draft". Not sent to the customer, the office or FieldRoutes yet.</p>
@@ -143,13 +139,6 @@ export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onDupl
             {r.follow_up_on && (
               <div className={`small follow-up ${followUpState(r.follow_up_on, today)}`}>
                 {followUpText(r.follow_up_on, today)}{r.follow_up_note && <>: {r.follow_up_note}</>}
-              </div>
-            )}
-            {r.last_followup_at && <div className="small muted">Follow-up sent {viewWhen(r.last_followup_at)}</div>}
-            {(r.followups_off || r.customer_replied_at) && (
-              <div className="small">
-                {r.customer_replied_at ? <strong>They wrote to office@ {viewWhen(r.customer_replied_at)}. Follow-ups paused.</strong> : 'Follow-ups stopped.'}{' '}
-                <button className="linkish" onClick={() => restartFollowUps(r.id).then(load).catch(e => setErr((e as Error).message))}>Start again</button>
               </div>
             )}
             {done?.id === r.id && <div className="small ok-text">{done.text}</div>}
@@ -228,9 +217,9 @@ export default function OpenProposals({ onOpen, onDuplicate, onOpenDraft, onDupl
             )}
             {losing === r.id && (
               <div className="lost-box">
-                <div className="chips">{LOST_REASONS.map(x => <button key={x} aria-pressed={reason === x} onClick={() => setReason(x)}>{x}</button>)}</div>
-                <input placeholder="Or say why" aria-label="Why it was lost" value={reason} onChange={e => setReason(e.target.value)} />
-                <button className="primary" disabled={!reason.trim()} onClick={() => lose(r.id)}>Confirm lost</button>
+                {pickReason && <div className="chips">{LOST_REASONS.map(x => <button key={x} aria-pressed={reason === x} onClick={() => setReason(x)}>{x}</button>)}</div>}
+                <input placeholder="Why? (price, went with someone else, no answer…)" value={reason} onChange={e => setReason(e.target.value)} />
+                <button className="primary" disabled={pickReason && !reason.trim()} onClick={() => lose(r.id)}>Confirm lost</button>
               </div>
             )}
           </section>

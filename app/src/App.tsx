@@ -62,7 +62,6 @@ import type { Appointment } from './lib/schedule';
 import UpdateBanner from './components/UpdateBanner';
 import ShieldLogo from './components/ShieldLogo';
 import NavIcon from './components/NavIcon';
-import { countFollowUps } from './lib/followups';
 import '@fontsource-variable/inter';
 import './App.css';
 import './theme.css';
@@ -117,12 +116,6 @@ export default function App() {
   const [sub, setSub] = useState<'materials' | 'education' | null>(null); // pages under Prices
   const [panel, setPanel] = useState<{ kind: 'search' } | { kind: 'help'; q?: string } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [fuCount, setFuCount] = useState(0); // follow-up drafts waiting, shown on a rep's Open tab
-  useEffect(() => { if (session && role === 'rep') countFollowUps().then(setFuCount); }, [session, role, view]);
-  useEffect(() => { // the list tells the tab as drafts are sent or skipped
-    const on = (e: Event) => setFuCount((e as CustomEvent<number>).detail);
-    window.addEventListener('talent-followups', on); return () => window.removeEventListener('talent-followups', on);
-  }, []);
   const setView = (v: View) => { setViewRaw(v); setSub(null); setMoreOpen(false); sessionStorage.setItem('talent_view', v); window.scrollTo(0, 0); };
   useEffect(() => {
     if (!session || !supabase) { setIsAdmin(false); setRole(''); setCrewLead(null); setIsOwner(false); setPriceEditor(false); setServiceManager(false); setProcessMap(false); setCallList(false); return; }
@@ -472,7 +465,7 @@ export default function App() {
       <nav className="tabbar" aria-label="Main">
         {tabs.map(t => (
           <button key={t.view} className={`tabbar-btn${v === t.view ? ' active' : ''}${phone.more.some(m => m.view === t.view) ? ' in-more' : ''}`} onClick={() => setView(t.view)}>
-            <span className="tb-ic" aria-hidden="true"><NavIcon view={t.view} />{t.view === 'open' && fuCount > 0 && <span className="tb-count">{fuCount}</span>}</span><span>{t.label}</span>
+            <span className="tb-ic" aria-hidden="true"><NavIcon view={t.view} /></span><span>{t.label}</span>
           </button>
         ))}
         {phone.more.length > 0 && (
@@ -496,7 +489,7 @@ export default function App() {
       : v === 'board' ? <main><BoardScreen role={role} onClose={back} /></main>
       : v === 'crew' ? <main>{['admin', 'manager', 'office'].includes(role) ? <CrewGameScreen canPickCrew /> : <CrewLeadHome />}</main>
       : v === 'sales' ? <main><SalesScreen onClose={back}
-          openList={<><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onDuplicateDraft={duplicateDraft} /><OutsideProposals /></>}
+          openList={<><MonthStrip myId={session.user.id} /><OpenProposals pickReason={callList} onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onDuplicateDraft={duplicateDraft} /><OutsideProposals /></>}
           techLeads={<PestLeads />}
           newLeads={<NewLeads canSeeNumbers={['admin', 'manager'].includes(role)} />}
           leads={['admin', 'manager'].includes(role) ? <LeadsBySource canEditSpend={role === 'admin'} /> : undefined} /></main>
@@ -505,7 +498,7 @@ export default function App() {
       : v === 'map' && processMap ? <main className="pm-main"><ProcessMapScreen /></main>
       : v === 'margin' ? <main><MarginScreen onClose={back} userId={session.user.id} /></main>
       : v === 'owners' && isOwner ? <main><OwnersScreen onClose={back} /></main>
-      : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onDuplicateDraft={duplicateDraft} onClose={back} /></main>
+      : v === 'open' ? <main><MonthStrip myId={session.user.id} /><OpenProposals pickReason={callList} onOpen={reopen} onDuplicate={duplicate} onOpenDraft={openDraft} onDuplicateDraft={duplicateDraft} onClose={back} /></main>
       : v === 'prices' && sub === 'materials' ? <main><MaterialsEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' && sub === 'education' ? <main><EducationEditor onClose={() => setSub(null)} /></main>
       : v === 'prices' ? <main><PriceEditor onClose={() => { loadPriceBook().then(setBook); back(); }}
