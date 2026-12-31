@@ -12,11 +12,18 @@ const ts = (v: unknown) => { const x = s(v); return !x || x.startsWith('0000') ?
 const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n !== 0 ? n : null; };
 const log = (kind: string, payload: unknown) => db.from('sched_log').insert({ kind, payload });
 
+// Every run writes its FieldRoutes request count and FieldRoutes' own running total for the day to fr_read_log (limit 5,000 a day, Nathan 2026-12-31).
+// Runs that overlap share one counter, so the total is exact and the split by mode is close.
+const reads = { calls: 0, today: null as number | null };
+const logReads = async (mode: string) => { const calls = reads.calls; reads.calls = 0; if (calls) await db.from('fr_read_log').insert({ fn: 'schedule-sync', mode, calls, read_today: reads.today }); };
+
 function frCall() {
   const base = `https://${Deno.env.get('FR_SUBDOMAIN')}.fieldroutes.com/api`;
   return async (path: string, params: Record<string, string>) => {
+    reads.calls++;
     const r = await fetch(`${base}/${path}`, { method: 'POST', body: new URLSearchParams({ ...params, authenticationKey: Deno.env.get('FR_AUTH_KEY')!, authenticationToken: Deno.env.get('FR_AUTH_TOKEN')! }) });
     const t = await r.text(); let d: any; try { d = JSON.parse(t); } catch { throw new Error(`FR ${path} ${r.status}`); }
+    reads.today = Number(d.tokenUsage?.requestsReadToday) || reads.today;
     if (!r.ok || d.success === false) throw new Error(`FR ${path}: ${s(d.errorMessage) || r.status}`);
     delete d.params;
     return d;
@@ -29,6 +36,13 @@ async function getMany(call: Call, path: string, idParam: string, prop: string, 
   const out: any[] = [];
   for (const c of chunks(ids, 1000)) out.push(...((await call(path, { [idParam]: JSON.stringify(c.map(Number)) }))[prop] ?? []));
   return out;
+}
+
+// Search and read the records in one request. FieldRoutes sends up to 1,000 with the search; the rest are read by ID.
+async function searchAll(call: Call, path: string, params: Record<string, string>, id: string, prop: string) {
+  const d = await call(`${path}/search`, { ...params, includeData: '1' });
+  const rest = (d[`${id}IDsNoDataExported`] ?? []).map(String);
+  return [...(d[prop] ?? []), ...(rest.length ? await getMany(call, `${path}/get`, `${id}IDs`, prop, rest) : [])] as any[];
 }
 
 async function saveSubs(call: Call, ids: string[]) {
@@ -53,15 +67,45 @@ async function saveCustomers(call: Call, ids: string[]) {
   for (const c of chunks(rows, 500)) { const { error } = await db.from('sched_customers').upsert(c); if (error) throw new Error(error.message); }
 }
 
+// Tech names and service types hardly change, so they are read from FieldRoutes only when one is new or our copy is old.
+async function techNames(call: Call, ids: string[]) {
+  const names: Record<string, string> = {};
+  if (!ids.length) return names;
+  const { data } = await db.from('fr_employees').select('employee_id,name').in('employee_id', ids).gte('synced_at', new Date(Date.now() - 30 * 864e5).toISOString());
+  for (const r of data ?? []) names[r.employee_id] = r.name;
+  const need = ids.filter(i => !(i in names));
+  if (!need.length) return names;
+  const rows = (await getMany(call, 'employee/get', 'employeeIDs', 'employees', need)).map(e => ({ employee_id: s(e.employeeID), name: `${s(e.fname)} ${s(e.lname)}`.trim(), active: s(e.active) === '1', synced_at: new Date().toISOString() }));
+  if (rows.length) await db.from('fr_employees').upsert(rows);
+  for (const r of rows) names[r.employee_id] = r.name;
+  return names;
+}
+async function typeNames(call: Call, used: string[]) {
+  const { data } = await db.from('sched_settings').select('value').eq('key', 'fr_service_types').maybeSingle();
+  const saved = data?.value as { at: string; types: Record<string, string> } | undefined;
+  const age = saved ? Date.now() - Date.parse(saved.at) : Infinity;
+  if (saved && age < 864e5 && (age < 36e5 || used.every(t => t in saved.types))) return saved.types;
+  try {
+    const types: Record<string, string> = {};
+    for (const x of (await call('serviceType/search', { includeData: '1' })).serviceTypes ?? []) types[s(x.typeID)] = s(x.description);
+    if (Object.keys(types).length) await db.from('sched_settings').upsert({ key: 'fr_service_types', value: { at: new Date().toISOString(), types } });
+    return types;
+  } catch { return saved?.types ?? {}; }
+}
+
 async function appts(from: string, to: string) {
   const call = frCall();
   const date = JSON.stringify({ operator: 'BETWEEN', value: [from, to] });
-  const ids = new Set<string>();
-  for (const status of [null, '0', '1', '-2', '2']) {
-    const p: Record<string, string> = { date }; if (status) p.status = status;
-    for (const id of (await call('appointment/search', p)).appointmentIDs ?? []) ids.add(String(id));
+  // One search covers every status. Cancelled ones (-1) are kept only if we already hold them, as before: it saves asking for each again.
+  const all = await searchAll(call, 'appointment', { date, status: JSON.stringify({ operator: 'IN', value: [0, 1, 2, -1, -2] }) }, 'appointment', 'appointments');
+  const held = new Map<string, any>();
+  for (const c of chunks(all.map(x => s(x.appointmentID)), 500)) {
+    const { data, error } = await db.from('sched_appts').select('appointment_id,status,subscription_id').in('appointment_id', c);
+    if (error) throw new Error(error.message);
+    for (const r of data ?? []) held.set(r.appointment_id, r);
   }
-  const list = await getMany(call, 'appointment/get', 'appointmentIDs', 'appointments', [...ids]);
+  const list = all.filter(x => s(x.status) !== '-1' || held.has(s(x.appointmentID)));
+  const ids = new Set(list.map(x => s(x.appointmentID)));
   // Appointments we still hold in this range that the search no longer returns were moved out of the range or removed in FieldRoutes.
   // Ask FieldRoutes for each one: a moved one gets its real day, one FieldRoutes no longer has becomes status -3 (Dylan 2026-12-22).
   const missing: string[] = [];
@@ -80,11 +124,18 @@ async function appts(from: string, to: string) {
   const farRoutes = [...new Set(found.map(x => s(x.routeID)).filter(r => r && r !== '0' && !routes[r]))];
   if (farRoutes.length) try { for (const r of await getMany(call, 'route/get', 'routeIDs', 'routes', farRoutes)) routes[s(r.routeID)] = r; } catch { /* tech fills in once the day is in range */ }
   const empIds = new Set<string>(); for (const r of Object.values(routes)) if (s(r.assignedTech) && s(r.assignedTech) !== '0') empIds.add(s(r.assignedTech));
-  const emps: Record<string, string> = {};
-  if (empIds.size) for (const e of (await call('employee/get', { employeeIDs: JSON.stringify([...empIds].map(Number)) })).employees ?? []) emps[s(e.employeeID)] = `${s(e.fname)} ${s(e.lname)}`.trim();
-  const types: Record<string, string> = {}; try { for (const x of (await call('serviceType/search', { includeData: '1' })).serviceTypes ?? []) types[s(x.typeID)] = s(x.description); } catch { /* optional */ }
+  const emps = await techNames(call, [...empIds]);
+  const types = await typeNames(call, [...new Set(list.map(x => s(x.type)))]);
   const subIds = [...new Set(list.map(x => s(x.subscriptionID)).filter(x => x && x !== '-1' && x !== '0'))];
-  if (subIds.length) await saveSubs(call, subIds);
+  // The 10-minute run covers one day and reuses subscriptions the half-hour run just read, unless a stop is new or changed status.
+  const changed = new Set(list.filter(x => { const h = held.get(s(x.appointmentID)); return !h || h.status !== Number(x.status ?? 0) || h.subscription_id !== s(x.subscriptionID); }).map(x => s(x.subscriptionID)));
+  const fresh = new Set<string>();
+  if (from === to) for (const c of chunks(subIds, 500)) {
+    const { data } = await db.from('sched_subs').select('subscription_id').in('subscription_id', c).gte('synced_at', new Date(Date.now() - 35 * 6e4).toISOString());
+    for (const r of data ?? []) if (!changed.has(r.subscription_id)) fresh.add(r.subscription_id);
+  }
+  const readSubs = subIds.filter(i => !fresh.has(i));
+  if (readSubs.length) await saveSubs(call, readSubs);
   const custIds = [...new Set(list.map(x => s(x.customerID)).filter(Boolean))];
   await saveCustomers(call, custIds);
   // In chunks: a reply is capped at 1000 rows, which left the names blank on stops past the first 1000 customers.
@@ -162,4 +213,5 @@ Deno.serve(async req => {
     await log('sync_' + b.mode, out);
     return new Response(JSON.stringify({ ok: true, out }));
   } catch (e) { await log('sync_error', { mode: b.mode, msg: String(e).slice(0, 500) }); return new Response(JSON.stringify({ ok: false }), { status: 500 }); }
+  finally { await logReads(s(b.mode) + (b.mode === 'appts' ? (b.from === b.to ? ' today' : ' range') : '')); }
 });
