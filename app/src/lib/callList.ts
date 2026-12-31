@@ -15,7 +15,7 @@ export type Customer = {
 export type RepStat = { rep: string; done: number; talks: number; due: number; checking: number; needs_date: number; cells: number; open: number; old: number; points: number; podium_talks: number; last_week: number; cards: Card[]; drawn: ('list' | 'talks')[] };
 /** A customer any rep can take: marked lost, or nobody called in time. No phone or address until someone does. `rank` is dollars x chance of closing. */
 export type PoolCustomer = { key: string; customer: string | null; city: string | null; amount: number | null; work: string | null; rep: string | null; lost_on: string | null; lost_reason: string | null; mine: boolean;
-  /** Still this rep's own customer: they may keep it, for normal points. */ own: boolean; kind: 'lost' | 'old' | 'missed' | 'idle'; due: string | null; sent_on: string; rank: Rank; chance: number; why: string; no_phone: boolean };
+  /** Still this rep's own customer: they may keep it, for normal points. */ own: boolean; kind: 'lost' | 'old' | 'missed' | 'idle'; due: string | null; sent_on: string; rank: Rank; chance: number; why: string; no_phone: boolean; big?: boolean; ai_busy?: boolean; ai_reply?: boolean; other_who?: string | null; other_at?: string | null; other_kind?: 'call' | 'text' | null };
 export type Rank = 'Hot' | 'Warm' | 'Long shot';
 export const RANKING: Rank[] = ['Hot', 'Warm', 'Long shot'];
 export type CallListData = {
@@ -55,13 +55,18 @@ export function waitWhy(c: BigJob, today: string, rest: number): string | null {
   return ago < rest ? `${c.last_who} called ${onDay(c.last_at!, today)}. Give them a few days` : null;
 }
 const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/** Who else is working a customer in the shared bucket, so two people don't call the same day. */
+export const alsoWorking = (c: PoolCustomer, today: string) => [
+  c.big ? 'Corry calls this one too.' : null,
+  c.other_who && c.other_at ? otherText({ other_who: c.other_who, other_at: c.other_at, other_kind: c.other_kind ?? null }, today) : null,
+  c.ai_reply ? 'They answered Talent AI.' : c.ai_busy ? 'Talent AI is texting them now.' : null].filter(Boolean).join(' ') || null;
 /** Why a customer is open to every rep, in one line. */
 export function whyOpen(c: PoolCustomer, rules: CallListData['pool_rules']): string {
   const who = c.rep ?? 'No rep';
   if (c.kind === 'lost') return `${who} marked it lost${c.lost_on ? ` ${dayText(c.lost_on)}` : ''}${c.lost_reason ? `: ${c.lost_reason}` : ''}`;
   if (c.kind === 'missed') return `${who} missed the follow-up date${c.due ? `, ${dayText(c.due)}` : ''}`;
   if (c.kind === 'idle') return `No call from ${who} in ${rules.open_idle_days} days`;
-  return `${who}’s older proposal, never closed or marked lost`;
+  return `${who}’s proposal`;
 }
 
 export const RANKS: Record<number, string> = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };

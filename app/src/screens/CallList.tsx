@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CalendarDays, Clock, CornerUpLeft, Eye, MessageSquare, Phone, RotateCcw, Star } from 'lucide-react';
 import { behind, touchText, type Touch } from '../lib/newLeads';
-import {
+import { alsoWorking,
   aiNote, autoText, bestHand, callAct, compare, drawCard, loadCallList, loadHistory, matches, otherText, owed, phoneText, quickDates, whyOpen, LOST_REASONS, RANKING, RANKS, SOURCE, SUITS, textDraft,
   type CallAction, type CallListData, type Card, type Customer, type Rank, type Reason, type RepStat,
 } from '../lib/callList';
@@ -44,7 +44,7 @@ export default function CallList({ preview, onAct }: { preview?: CallListData; o
       <div className="cl-tabs" role="group" aria-label="Calls">
         {data.access === 'all' && <button aria-pressed={tab === 'team'} onClick={() => setTab('team')}>All reps</button>}
         {data.access === 'own' && <button aria-pressed={tab === 'today'} onClick={() => setTab('today')}>Today</button>}
-        <button aria-pressed={tab === 'pool'} onClick={() => setTab('pool')}>Win back{data.pool.length ? ` (${data.pool.length})` : ''}</button>
+        <button aria-pressed={tab === 'pool'} onClick={() => setTab('pool')}>Older jobs{data.pool.length ? ` (${data.pool.length})` : ''}</button>
         <button aria-pressed={tab === 'game'} onClick={() => setTab('game')}>Game</button>
       </div>
       {err && <p className="warn-text" role="alert">{err}</p>}
@@ -118,15 +118,16 @@ function Pool({ data, mine, act, onTaken }: { data: CallListData; mine?: RepStat
   const [busy, setBusy] = useState(''), [rank, setRank] = useState<Rank | null>(null), [all, setAll] = useState(false), p = data.pool_rules, times = p.times === 2 ? 'double' : `${p.times} times`;
   const n = (r: Rank) => data.pool.filter(c => c.rank === r).length, rows = data.pool.filter(c => !rank || c.rank === rank), shown = all ? rows : rows.slice(0, 25);
   return (<>
-    <h2>{data.pool.length ? `${data.pool.length} ${data.pool.length === 1 ? 'customer' : 'customers'} open to every rep` : 'Nobody to win back right now'}</h2>
+    <h2>{data.pool.length ? `${data.pool.length} older ${data.pool.length === 1 ? 'job' : 'jobs'} any rep can take` : 'No older jobs right now'}</h2>
     <p className="muted">Take one and your points count {times}: {data.points.talk * p.times} for a conversation, {data.points.visit * p.times} for a visit, {data.points.signed * p.times} for a signed job. Call from Podium within {p.hold_days} days or the customer goes back.</p>
-    <details className="cl-rules"><summary>How customers get here</summary><p>No Podium call in {p.open_idle_days} days, a follow-up date missed by {p.missed_days} days, or marked lost {p.wait_days} days ago. Proposals under {p.own_days} days old stay with the rep who wrote them unless they’re marked lost. So does anyone who asked for a later date, or who Talent AI is still texting. The order is the size of the job times the chance it closes.</p></details>
+    <details className="cl-rules"><summary>How customers get here</summary><p>Your own list goes back {p.own_days} days. Older proposals come here, and so does any customer {p.wait_days} days after they’re marked lost. Some older ones stay with their rep: a visit or follow-up date is set, the rep called in the last {p.open_idle_days} days, or the customer wrote or called and is waiting on an answer. Talent AI texts many of these customers too. The biggest jobs come first, then the size of the job times the chance it closes.</p></details>
     {data.pool.length > 0 && <div className="cl-ranks" role="group" aria-label="Show">
       <button aria-pressed={!rank} onClick={() => { setRank(null); setAll(false); }}>All</button>
       {RANKING.filter(n).map(r => <button key={r} aria-pressed={rank === r} onClick={() => { setRank(rank === r ? null : r); setAll(false); }}>{r} ({n(r)})</button>)}</div>}
     {shown.map(c => <article key={c.key} className="cl-pool"><div><h3>{c.customer || 'No name'}</h3><b>{usd(c.amount)}</b></div>
       <p><span className={`cl-rank ${c.rank === 'Long shot' ? 'long' : c.rank.toLowerCase()}`}>{c.rank}</span> {c.why.charAt(0).toUpperCase() + c.why.slice(1)}</p>
       <p className="muted">{[c.city, whyOpen(c, p)].filter(Boolean).join('. ')}</p>{c.work && <p className="cl-work">{c.work}</p>}
+      {alsoWorking(c, data.today) && <p className="small cl-auto"><Phone size={16} aria-hidden="true" />{alsoWorking(c, data.today)}</p>}
       {c.no_phone && <p className="small warn-text">No phone number on file. Look in FieldRoutes first.</p>}
       {mine && (c.mine ? <p className="small muted">You had this one. It’s another rep’s turn.</p>
         : <button className="primary" disabled={!!busy} onClick={async () => { setBusy(c.key); const ok = await act({ key: c.key } as Customer, 'claim'); setBusy(''); if (ok) onTaken(); }}>{busy === c.key ? 'Taking…' : c.own ? 'Keep this customer (normal points)' : 'Take this customer'}</button>)}</article>)}

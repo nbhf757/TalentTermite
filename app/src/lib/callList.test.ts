@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiNote, autoText, bestHand, compare, matches, otherText, owed, quickDates, waitWhy, whyOpen, type BigJob, type Card, type PoolCustomer, type RepStat } from './callList';
+import { aiNote, alsoWorking, autoText, bestHand, compare, matches, otherText, owed, quickDates, waitWhy, whyOpen, type BigJob, type Card, type PoolCustomer, type RepStat } from './callList';
 
 const h = (s: string): Card[] => s.split(' ').map(x => [{ J: 11, Q: 12, K: 13, A: 14 }[x.slice(0, -1)] ?? Number(x.slice(0, -1)), 'shcd'.indexOf(x.slice(-1))]);
 const rep = (r: string, x: Partial<RepStat> = {}): RepStat => ({ rep: r, done: 0, talks: 0, due: 5, checking: 0, needs_date: 0, cells: 0, open: 9, old: 0, points: 0, podium_talks: 0, last_week: 10, cards: [], drawn: [], ...x });
@@ -47,10 +47,18 @@ describe('quick follow-up dates', () => {
   });
 });
 describe('why a customer is open to every rep', () => {
-  const rules = { wait_days: 7, hold_days: 3, max_uncalled: 3, times: 2, open_idle_days: 30, missed_days: 7, own_days: 90 };
+  const rules = { wait_days: 7, hold_days: 3, max_uncalled: 3, times: 2, open_idle_days: 30, missed_days: 7, own_days: 60 };
   const c = (x: Partial<PoolCustomer>) => ({ rep: 'Ty', lost_on: null, lost_reason: null, due: null, ...x }) as PoolCustomer;
   it.each([[{ kind: 'lost', lost_on: '2026-12-20', lost_reason: 'Price' }, 'Ty marked it lost Dec 20: Price'], [{ kind: 'idle' }, 'No call from Ty in 30 days'],
-    [{ kind: 'missed', due: '2026-12-10' }, 'Ty missed the follow-up date, Dec 10'], [{ kind: 'old' }, 'Ty’s older proposal, never closed or marked lost']] as [Partial<PoolCustomer>, string][])('%j', (x, t) => expect(whyOpen(c(x), rules)).toBe(t));
+    [{ kind: 'missed', due: '2026-12-10' }, 'Ty missed the follow-up date, Dec 10'], [{ kind: 'old' }, 'Ty’s proposal']] as [Partial<PoolCustomer>, string][])('%j', (x, t) => expect(whyOpen(c(x), rules)).toBe(t));
+});
+describe('who else is on an older job', () => {
+  const c = (x: Partial<PoolCustomer>) => x as PoolCustomer;
+  it('names Corry, the last caller and Talent AI', () => {
+    expect(alsoWorking(c({}), '2026-12-31')).toBeNull();
+    expect(alsoWorking(c({ big: true, ai_busy: true, other_who: 'Corry Scott', other_at: '2026-12-29T15:00:00Z', other_kind: 'call' }), '2026-12-31'))
+      .toBe('Corry calls this one too. Corry Scott called them on Dec 29. Talent AI is texting them now.');
+  });
 });
 describe('last automatic text', () => {
   const at = '2026-12-29T14:00:00Z';

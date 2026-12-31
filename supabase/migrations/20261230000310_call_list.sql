@@ -83,7 +83,7 @@ alter table public.call_list_alerts enable row level security;
 -- ai: a customer Talent AI texted in the last busy_days stays with their own rep. An answer to it (within reply_days) puts them at the top.
 --     text_after shows "then send a short text, which stops Talent AI": the rep comes first, the AI only picks up what was missed (Nathan, Dec 30).
 create or replace function public.call_list_cfg() returns jsonb language sql stable security definer set search_path = public as
-$$ select '{"own_days":90,"big":{"who":"Corry Scott","min":15000},"ai":{"who":"Talent AI","busy_days":10,"reply_days":14,"text_after":true}}'::jsonb || value from sched_settings where key = 'call_list' $$;
+$$ select '{"own_days":60,"older":{"keep_waiting":true,"big_first":true},"big":{"who":"Corry Scott","min":15000},"ai":{"who":"Talent AI","busy_days":10,"reply_days":14,"text_after":true}}'::jsonb || value from sched_settings where key = 'call_list' $$;
 revoke all on function public.call_list_cfg() from public, anon, authenticated;
 
 -- 'all' = every rep's list, 'own' = a rep's own list, null = not for this login (or not turned on yet).
@@ -201,7 +201,7 @@ create or replace function public.call_list_standing(p_now timestamptz default n
 language sql stable security definer set search_path = public as $$
   with cfg as (select (v->>'talk_seconds')::int talk, (v->>'too_old_days')::int old, (v->>'rest_days')::int rest, (v->>'fresh_days')::int fresh, (v#>>'{pool,wait_days}')::int wait_days, (v#>>'{pool,hold_days}')::int hold_days,
                       (v#>>'{pool,open_idle_days}')::int idle_days, (v#>>'{pool,missed_days}')::int missed_days, (v#>>'{alerts,start}')::date start, v#>'{pool,rank}' w, v->'reps' reps, make_interval(mins => (v->>'confirm_minutes')::int) confirm,
-                      (v->>'own_days')::int own_days, v#>>'{big,who}' big_who, (v#>>'{big,min}')::numeric big_min, v#>>'{ai,who}' ai_who, (v#>>'{ai,busy_days}')::int ai_busy_days, (v#>>'{ai,reply_days}')::int ai_reply_days,
+                      (v->>'own_days')::int own_days, coalesce((v#>>'{older,keep_waiting}')::boolean, false) keep_waiting, v#>>'{big,who}' big_who, (v#>>'{big,min}')::numeric big_min, v#>>'{ai,who}' ai_who, (v#>>'{ai,busy_days}')::int ai_busy_days, (v#>>'{ai,reply_days}')::int ai_reply_days,
                       (p_now at time zone 'America/New_York')::date today from (select call_list_cfg() v) z),
   c as (select b.aged, greatest(s.kept_at, s.top_at) as kept_at, coalesce(k.bonus, false) as bonus, b.key, b.customer_id, b.customer, b.address, b.city, b.rep, b.amount, b.proposals, b.sent_at, b.sources, b.work, b.url, b.phone, b.email,
                b.last_viewed_at, b.follow_up_on, b.follow_up_note, b.follow_up_set_at,
@@ -245,6 +245,8 @@ language sql stable security definer set search_path = public as $$
   -- the last call or text by someone other than their rep
   ot as (select distinct on (c.key) c.key, t.who as other_who, t.at as other_at, t.kind as other_kind from c join t using (key)
           where t.person and t.direction = 'out' and t.kind in ('call','text') and t.who is not null and t.who is distinct from coalesce(c.moved_to, c.rep) order by c.key, t.at desc),
+  -- their own rep's last call: someone else calling an older one doesn't put it back on the rep's list
+  ow as (select c.key, max(t.at) as own_try from c join t using (key) where t.person and t.kind = 'call' and coalesce(t.who, c.moved_to, c.rep) is not distinct from coalesce(c.moved_to, c.rep) group by c.key),
   -- a rep said they called today: 'checking' until Podium has been read confirm_minutes later, then 'missing' if no call showed up
   cl as (select l.key, max(l.at) as claim_at, not exists (select 1 from lead_touch_sync y where y.source = 'podium_calls' and y.ok_at >= max(l.at) + max(cfg.confirm)) as pending from call_list_log l cross join cfg
           where not l.cell and l.at <= p_now and (l.at at time zone 'America/New_York')::date = cfg.today group by l.key),
@@ -261,33 +263,31 @@ language sql stable security definer set search_path = public as $$
              where n.call_on is not null and n.at >= c.sent_at - interval '1 day' and n.at <= p_now) z order by key, set_at desc),
   v as (select c.key, min(s.day) as visit_day from c join sales_appts s on s.customer_id = c.customer_id cross join cfg
           where s.status = 0 and s.day >= cfg.today group by c.key),
-  j as (select c.*, cfg.*, a.last_try, a.last_talk, a.last_in, a.in_text, a.calls, a.texts, a.emails, a.stop_texts, a.bad_note, a.auto_at, a.auto_who, a.auto_month, a.own_day, a.ai_at, ar.key is not null as ai_answer, ot.other_who, ot.other_at, ot.other_kind, h.last_seen, h.seen_day, cl.claim_at, cl.pending, cb.on_day, cb.note as cb_note, v.visit_day,
+  j as (select c.*, cfg.*, a.last_try, a.last_talk, a.last_in, a.in_text, a.calls, a.texts, a.emails, a.stop_texts, a.bad_note, a.auto_at, a.auto_who, a.auto_month, a.own_day, a.ai_at, ar.key is not null as ai_answer, ow.own_try, ot.other_who, ot.other_at, ot.other_kind, h.last_seen, h.seen_day, cl.claim_at, cl.pending, cb.on_day, cb.note as cb_note, v.visit_day,
                cfg.today - (greatest(c.sent_at, a.last_talk) at time zone 'America/New_York')::date as days,
                (a.last_try at time zone 'America/New_York')::date as try_day,
                cfg.today - (greatest(c.sent_at, a.last_try) at time zone 'America/New_York')::date as idle,
                coalesce(a.last_in > coalesce(a.last_person, '-infinity') and a.last_in > c.sent_at, false) as waiting
-          from c cross join cfg left join a using (key) left join ar using (key) left join ot using (key) join h using (key) left join cl using (key) left join cb using (key) left join v using (key)),
+          from c cross join cfg left join a using (key) left join ar using (key) left join ot using (key) left join ow using (key) join h using (key) left join cl using (key) left join cb using (key) left join v using (key)),
   -- open to every rep? Not when a visit is booked, a later date is set, someone called today or the customer is waiting for an answer from this week
-  f0 as (select j.*, st = 'open' and aged and amount >= big_min and phone is not null as big,
+  f0 as (select j.*, st = 'open' and today - (sent_at at time zone 'America/New_York')::date > own_days and amount >= big_min and phone is not null as big,
            waiting and ai_answer as ai_reply, coalesce(ai_at > sent_at and ai_at > p_now - make_interval(days => ai_busy_days), false) as ai_busy,
            coalesce(reps ? coalesce(moved_to, rep), false) as has_rep, -- someone who left can't get the first turn
            today - (sent_at at time zone 'America/New_York')::date as age, (lost_reason is not null and st = 'lost' and lost_reason ~*
              '(not to|don.?t|do not|never|stop|quit) (contact|call|text|email)|no (more )?contact|\msold\M|already (had|has|have|got|did|done)|work (was |is )?done|passed away|deceased')
              or coalesce(stop_texts,false) or coalesce(bad_note,'') ~* 'wrong number|(do not|don.?t) (call|contact)|spam|scam|service area' as keep_out,
            on_day is not null and coalesce(try_day < on_day, true) as uncalled,
-           today - (greatest(last_try, kept_at) at time zone 'America/New_York')::date as quiet from j),
+           today - (greatest(own_try, kept_at) at time zone 'America/New_York')::date as quiet from j),
   f as (select f0.*, case
            when st = 'lost' then case when lost_on + wait_days <= today then 'lost' end
            when st <> 'open' or (claimed_at is not null and not called) or visit_day is not null or on_day >= today or try_day = today or coalesce(pending, false)
              or (waiting and last_in > p_now - make_interval(days => missed_days)) then null
-           when age < own_days or (ai_busy and has_rep) then null
-           -- big older ones and answers to Talent AI: their own rep gets idle_days from launch, or from the last call, before everyone does
-           when has_rep and (big or ai_reply) and (start is null or today - greatest(start, (greatest(last_try, kept_at) at time zone 'America/New_York')::date) < idle_days) then null
+           when age <= own_days then null -- a rep's own list goes back this far; older ones are for everyone (Nathan 2026-12-31)
+           -- they wrote or called and nobody answered: their own rep gets idle_days from launch, or from the last call, first
+           when has_rep and keep_waiting and waiting and (start is null or today - greatest(start, (greatest(own_try, kept_at) at time zone 'America/New_York')::date) < idle_days) then null
            when uncalled and today - greatest(on_day, start, (kept_at at time zone 'America/New_York')::date) < missed_days then null
-           when aged and coalesce(quiet >= idle_days, true) then 'old'
-           when start is null then null
-           when uncalled then 'missed'
-           when today - greatest(start, (greatest(sent_at, last_try, kept_at) at time zone 'America/New_York')::date) >= idle_days then 'idle' end as kind from f0),
+           when coalesce(quiet >= idle_days, true) then case when (own_try at time zone 'America/New_York')::date >= start then 'idle' else 'old' end
+           when uncalled and start is not null then 'missed' end as kind from f0),
   k0 as (select f.*,
            case when kind is null then null when coalesce(lost_reason,'') ~* 'price|cost|expens|afford|budget|money|financ|cheap|timing|right now|later|next year|spring' then 'price_timing'
                 when lost_reason ~* 'else|another|competitor|other company' then 'someone_else' when coalesce(lost_reason,'') ~* 'not to do|not doing|not interested' or bad_note ~* 'not interested' then 'not_doing' end as lost_cat from f),
@@ -418,7 +418,7 @@ begin
       -- no phone or address until someone takes the customer
       'pool', (select coalesce(jsonb_agg(jsonb_build_object('key', s.key, 'customer', s.customer, 'city', s.city, 'amount', s.amount, 'work', s.work, 'rep', s.rep, 'lost_on', s.lost_on,
           'lost_reason', s.lost_reason, 'mine', me = any(s.tried), 'own', s.kind <> 'lost' and s.rep is not distinct from me, 'kind', s.kind, 'due', case when s.kind = 'missed' then s.callback_on end,
-          'sent_on', (s.sent_at at time zone 'America/New_York')::date, 'rank', s.rank, 'chance', s.chance, 'why', s.rank_why, 'no_phone', s.phone is null) order by s.amount * s.chance desc nulls last, s.key), '[]') from s where s.pool),
+          'sent_on', (s.sent_at at time zone 'America/New_York')::date, 'rank', s.rank, 'chance', s.chance, 'why', s.rank_why, 'no_phone', s.phone is null, 'big', s.big, 'other_who', s.other_who, 'other_at', s.other_at, 'other_kind', s.other_kind, 'ai_busy', s.ai_busy, 'ai_reply', s.ai_reply) order by (s.big and coalesce((cfg#>>'{older,big_first}')::boolean, false)) desc, s.amount * s.chance desc nulls last, s.key), '[]') from s where s.pool),
       'customers', (select coalesce(jsonb_agg(to_jsonb(o) - 'pool' - 'lost_on' - 'tried' - 'sort' - 'kind' - 'chance' - 'rank' - 'rank_why' - 'top' - 'customer_id' - 'bad_note' - 'can_date' || jsonb_build_object('note', o.bad_note) order by o.pos nulls last, o.last_try desc), '[]')
         from o where o.state = 'open' and (acc = 'all' or o.rep = me))));
 end $$;
@@ -482,7 +482,7 @@ begin
     return;
   end if;
   if acc is null or (acc = 'own' and r is distinct from me) then raise exception 'That customer is not on your list.'; end if;
-  if st.state = 'free' and p_action not in ('move','top') then raise exception 'That customer is open to every rep now. Take them from Win back first.'; end if;
+  if st.state = 'free' and p_action not in ('move','top') then raise exception 'That customer is open to every rep now. Take them from Older jobs first.'; end if;
   if st.state not in ('open','free') and p_action <> 'reopen' then raise exception 'That customer is already marked %.', st.state; end if;
   if p_action in ('top','move') and acc <> 'all' then raise exception 'Only managers can do that.'; end if;
   insert into call_list_state (key) values (p_key) on conflict do nothing;
