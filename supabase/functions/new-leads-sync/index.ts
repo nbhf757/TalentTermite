@@ -122,25 +122,32 @@ async function officeMail(leads: Lead[], since: string): Promise<TouchRow[]> {
 
 async function notes(everyone: Lead[], since: string): Promise<TouchRow[]> {
   const leads = everyone.filter(l => /^\d+$/.test(l.customer_id)); // the others are known by address only
+  let calls = 0, today: number | null = null;
   const call = async (path: string, q: Record<string, string>) => {
+    calls++;
     const r = await fetch(`https://${env('FR_SUBDOMAIN')}.fieldroutes.com/api/${path}`, { method: 'POST',
       body: new URLSearchParams({ ...q, authenticationKey: env('FR_AUTH_KEY'), authenticationToken: env('FR_AUTH_TOKEN') }) });
     const d = await r.json().catch(() => null);
     if (d) delete d.params; // FieldRoutes echoes the key
+    today = Number(d?.tokenUsage?.requestsReadToday) || today;
     if (!r.ok || !d || d.success === false) throw new Error(`FieldRoutes ${path} ${r.status}`);
     return d;
   };
   const from = new Date(Date.parse(since) - 864e5).toISOString().slice(0, 10), out: TouchRow[] = [];
-  for (let i = 0; i < leads.length; i += 100) {
-    const d = await call('note/search', { customerIDs: JSON.stringify(leads.slice(i, i + 100).map(l => Number(l.customer_id))), includeData: '1',
+  // Up to a week back, one search reads every new note and we keep our customers' (FieldRoutes allows 5,000 reads a day, Nathan
+  // 2026-12-31). A longer look back would be tens of thousands of notes, so it asks for 100 customers at a time.
+  const ours = new Set(leads.map(l => l.customer_id)), short = Date.now() - Date.parse(since) <= 7 * 864e5;
+  try { for (let i = 0; i < (short ? Math.min(1, leads.length) : leads.length); i += 100) {
+    const d = await call('note/search', { ...(short ? {} : { customerIDs: JSON.stringify(leads.slice(i, i + 100).map(l => Number(l.customer_id))) }), includeData: '1',
       dateAdded: JSON.stringify({ operator: '>=', value: from }) });
-    const all: Raw[] = d.notes ?? [], rest: unknown[] = d.noteIDsNoDataExported ?? [];
+    let all: Raw[] = d.notes ?? []; const rest: unknown[] = d.noteIDsNoDataExported ?? [];
     for (let k = 0; k < rest.length; k += 1000) all.push(...((await call('note/get', { noteIDs: JSON.stringify(rest.slice(k, k + 1000)) })).notes ?? []));
+    if (short) all = all.filter(x => ours.has(String(x.customerID)));
     out.push(...all.map(fromNote).filter((x): x is TouchRow => !!x && x.at >= since));
     // "Call again in January": keeps the customer off the call list until then (Nathan 2026-12-29).
     const later = all.map(x => callbackNote(x, pacificToIso(x.dateAdded) ?? pacificToIso(x.date))).filter((x): x is CallbackRow => !!x);
     if (later.length) { const { error: e } = await db.from('callback_notes').upsert([...new Map(later.map(x => [x.note_id, x])).values()]); if (e) throw new Error(e.message); }
-  }
+  } } finally { if (calls) await db.from('fr_read_log').insert({ fn: 'new-leads-sync', mode: short ? 'notes' : 'notes, long look back', calls, read_today: today }); }
   return out;
 }
 
