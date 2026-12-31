@@ -175,3 +175,10 @@ export async function loadAllTimeSold() {
   const sold = await all<Sold>((a, b) => sb.from('sales_rep_sold').select('*').in('employee_id', ids).range(a, b));
   return { reps: (reps ?? []) as Rep[], months: soldByMonth((reps ?? []) as Rep[], sold) };
 }
+
+/** John 2026-12-29: on the month tabs, list reps by sold dollars, highest first (ties keep the usual order). */
+export const SOLD_ORDER_PERIODS: PeriodKey[] = ['mtd', 'last_month'];
+export function orderReps<T extends { soldValue: number; rep: { sort: number } }>(rows: T[], period: PeriodKey): T[] {
+  if (!SOLD_ORDER_PERIODS.includes(period)) return rows;
+  return [...rows].sort((a, b) => (b.soldValue - a.soldValue) || (a.rep.sort - b.rep.sort));
+}

@@ -1,6 +1,6 @@
 // Customer leaves whole packages out when signing from the email link (Nathan 2026-12-03). Never single lines.
 // Same math and wording as app/src/lib/proposalDoc.ts (choiceTotals, totalBlocks, chosenBlocks); keep them in step.
-export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'li' | 'row' | 'qr' | 'plan' | 'photo' | 'seen'; text: string; right?: string; bold?: boolean; png?: string; pkg?: string; tag?: 'total' | 'declined'; map?: unknown; photos?: unknown };
+export type Block = { kind: 'h' | 'sub' | 'p' | 'small' | 'li' | 'row' | 'qr' | 'plan' | 'photo' | 'seen'; text: string; right?: string; bold?: boolean; png?: string; pkg?: string; tag?: 'total' | 'declined' | 'schedule'; map?: unknown; photos?: unknown };
 export type Choice = { packages: { key: string; name: string; price: number; recurring: Record<string, number> }[]; discountPct: number; downPct: number; military: boolean;
   /** No 25% minimum (financed or paid at closing) and "Due at closing" (Nathan 2026-12-15). */
   noDown?: boolean; closing?: boolean };
@@ -35,10 +35,9 @@ function totalBlocks(t: ReturnType<typeof choiceTotals>, military: boolean): Blo
   }
   b.push({ kind: 'row', text: Object.keys(t.ongoing).length ? 'Total Investment (one-time and start-up)' : 'Total Investment', right: money(t.total), bold: true });
   for (const [k, amt] of Object.entries(t.ongoing)) b.push({ kind: 'row', text: 'Plus ongoing service', right: `${money(amt)} ${INTERVAL[k]}` });
-  if (t.closing) b.push({ kind: 'row', text: 'Due at closing', right: money(t.down.balance) });
-  else if (t.down.amount > 0) {
-    b.push({ kind: 'row', text: `Down payment (${t.down.pct}%)`, right: money(t.down.amount) });
-    b.push({ kind: 'row', text: 'Balance at completion', right: money(t.down.balance) });
+  if (t.total > 0) {
+    b.push({ kind: 'row', text: t.down.amount > 0 ? `Down payment (${t.down.pct}%)` : 'Down payment', right: money(t.down.amount) });
+    b.push({ kind: 'row', text: t.closing ? 'Due at closing' : 'Balance at completion', right: money(t.down.balance) });
   }
   return b.map(x => ({ ...x, tag: 'total' as const }));
 }

@@ -328,7 +328,7 @@ export default function App() {
       const work = await withRepPhotos(); // the rep's photos upload first, or this waits for signal (Nathan 2026-12-15)
       const payload = buildSubmission({
         brand, customer, book, totals: sum, work, suggestions, comments, method: so.method,
-        clientRef: so.clientRef, sections, answers, customerSig: so.customerSig, repSig: so.repSig, signedAt: so.signedAt, customerPrintName: so.customerPrintName, photos,
+        clientRef: so.clientRef, sections, answers, customerSig: so.customerSig, repSig: so.repSig, signedAt: so.signedAt, customerPrintName: so.customerPrintName, ack: !!(so.ackStatement && so.ackCancel), photos,
         crawl3d: await customerScene({ brand, customer, book, totals: sum, work, suggestions, comments, method: so.method, sections, answers }),
       });
       const r = await submitProposal({ ...payload, drawing_image: await drawingForProposal(crewDrawing(sections, sectionIsExtra), drawingTitle(customer, fullName)) });

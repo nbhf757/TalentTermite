@@ -17,6 +17,7 @@ import { buildAddOns } from './frjob.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, concatTransformationMatrix, popGraphicsState, pushGraphicsState, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
 import { buildBom, type Bom, type Recipe } from './bom.ts';
+import { ACK, RIGHT_TO_CANCEL, STATEMENT, noticeOfCancellation, stampSchedule, type Contract } from './contract.ts';
 import { signedEmail, viewEmail } from './notify.ts';
 import { checkOutside, isMailScanner, type OutsideReq } from './outside.ts';
 import { BOX_FILL, cleanMap, cleanPlan, fitter, gridStep, crowdedLines, lineMid, placeLabels, rgbOf, textLines, type CrewMap } from './crewmap.ts';
@@ -32,6 +33,7 @@ const json = (body: unknown, status = 200) =>
 type Doc = {
   brand: string; date: string; customerLines: string[]; blocks: Block[]; logo?: string; choice?: Choice;
   education?: string[];   // educational content attached after the last page (Nathan 2026-12-04)
+  contract?: Contract;    // Virginia contract terms (Nathan 2026-12-29); proposals saved before them have none
   pastWork?: unknown;     // old "Our past work" section; photos now go under each item as 'photo' blocks (Nathan 2026-12-10)
   company: { legal: string; address: string; license: string; phone: string; email: string };
 };
@@ -44,7 +46,7 @@ type Payload = {
   lines: Record<string, unknown>[]; drawings: Record<string, unknown>[];
   answers: { point_key: string; answer: string; notes: string | null }[];
   comments: string; top_down_ack: boolean; doc: Doc; app_draft?: Record<string, unknown> | null;
-  signatures?: { customer: string; rep: string; customer_name?: string } | null;
+  signatures?: { customer: string; rep: string; customer_name?: string; ack?: boolean } | null;
   email_to_sign?: boolean;
   crew_map?: unknown;
   /** The drawing as a JPEG in the rep's own rep-photos folder (<user id>/<ms>-<n>.jpg), for CompanyCam (Nathan 2026-12-21). */
@@ -213,12 +215,22 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
     }
   }
 
+  // Virginia contract: what the customer acknowledges by signing, then the right to cancel in 10 point bold right above the signature.
+  const beforeSignature = () => {
+    if (!doc.contract) return;
+    ensure(330); y -= 16; para('ACKNOWLEDGMENTS', 11.5, bold, ink, 0, 4);
+    for (const t of [ACK.statement, ACK.cancel]) para(`${sigs ? '[X] ' : ''}${t}`, 10);
+    if (!sigs) { y -= 16; page.drawText('Customer initials: ____________', { x: M, y, size: 10, font: bold, color: ink }); y -= 4; }
+    para(`Contract with ${doc.company.legal}, ${doc.company.address}.${sigs && signedAt ? ` Date of transaction: ${new Date(signedAt).toLocaleDateString('en-US', { timeZone: 'America/New_York', dateStyle: 'long' })}.` : ''}`, 10);
+    y -= 4; para(RIGHT_TO_CANCEL.title, 11, bold, ink, 0, 0); para(RIGHT_TO_CANCEL.text, 11, bold);
+  };
   if (!sigs || !signedAt) {
     // Unsigned copy: blank lines to sign on. Agents often have the seller sign this PDF in their own tool
     // (Authentisign, DocuSign) and email it back, so nothing on it may say "not signed" (Nathan 2026-12-23).
     ensure(170); y -= 16; para('ACCEPTANCE', 11.5, bold, ink, 0, 0);
     y -= 4; page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.5, color: green }); y -= 14;
     para(`To accept, sign and date below and return this proposal to us, or use the "Review and sign" link if we emailed you one. Prepared by ${names.rep}. Questions? Call us at ${doc.company.phone}.`, 10);
+    beforeSignature();
     const sigW = (CW - 20) * 0.68, dateW = (CW - 20) * 0.32;
     for (const [label, x, w, dy] of [['Customer signature', M, sigW, 34], ['Date', M + sigW + 20, dateW, 34], ['Printed name', M, sigW, 78]] as const) {
       page.drawLine({ start: { x, y: y - dy }, end: { x: x + w, y: y - dy }, thickness: 0.75, color: muted });
@@ -229,6 +241,7 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
     // Signatures
     ensure(170); y -= 16; para('ACCEPTANCE', 11.5, bold, ink, 0, 0);
     y -= 4; page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.5, color: green }); y -= 10;
+    beforeSignature(); y -= 6;
     const when = new Date(signedAt).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'long', timeStyle: 'short' }) + ' ET';
     const boxW = (CW - 20) / 2, boxH = 70, top = y;
     for (const [i, [label, png, name]] of ([['Customer (printed name)', sigs.customer, names.customer], ['Talent representative', sigs.rep, names.rep]] as const).entries()) {
@@ -243,11 +256,38 @@ async function renderPdf(doc: Doc, number: number, sigs: { customer: Uint8Array;
     }
     y = top - boxH - 40;
   }
+  if (doc.contract) for (const copy of ['Customer copy 1 of 2', 'Customer copy 2 of 2']) {
+    page = pdf.addPage([W, H]); topBar(page); y = H - M - 20;
+    para('NOTICE OF CANCELLATION', 16, bold, ink, 0, 2); para(`${copy}. ${doc.brand} proposal #${number}.`, 9, reg, muted, 0, 10);
+    for (const t of noticeOfCancellation(doc.company.legal, doc.company.address, sigs && signedAt ? new Date(signedAt) : null)) para(t, 11, bold, ink, 0, 9);
+    if (!sigs) para('Signing on paper? The date of transaction is the day you sign. The last day to cancel is the third business day after it.', 9, reg, muted);
+    y -= 40;
+    for (const [label, x, w] of [['(Date)', M, 150], ["(Buyer's signature)", M + 180, CW - 180]] as const) {
+      page.drawLine({ start: { x, y }, end: { x: x + w, y }, thickness: 0.75, color: muted }); page.drawText(label, { x, y: y - 12, size: 9, font: reg, color: muted });
+    }
+  }
   const pages = pdf.getPages();
   pages.forEach((p, i) => {
     p.drawLine({ start: { x: M, y: 40 }, end: { x: W - M, y: 40 }, thickness: 0.75, color: green });
     p.drawText(clean(`${doc.brand} | Proposal #${number} | Page ${i + 1} of ${pages.length}`), { x: M, y: 28, size: 8, font: reg, color: muted });
   });
+  return await pdf.save();
+}
+
+/** The state's Statement of Consumer Protections, unaltered, at the end of the contract. It comes from the app's own site, or the state's,
+ *  and must be the exact file. Without it the contract isn't complete, so this fails the save instead of leaving it out. */
+let statementPdf: Uint8Array | null = null;
+async function withStatement(pdfBytes: Uint8Array, doc: Doc): Promise<Uint8Array> {
+  if (!doc.contract) return pdfBytes;
+  for (const u of statementPdf ? [] : [`${appUrl()}/${STATEMENT.file}`, STATEMENT.source]) {
+    try {
+      const r = await fetch(u, { signal: AbortSignal.timeout(10_000) }), b = new Uint8Array(await r.arrayBuffer());
+      if (r.ok && await sha256(b) === STATEMENT.sha256) { statementPdf = b; break; }
+    } catch { /* try the next */ }
+  }
+  if (!statementPdf) throw new Error("Virginia's consumer protection sheet could not be attached. Try again in a minute.");
+  const pdf = await PDFDocument.load(pdfBytes), src = await PDFDocument.load(statementPdf);
+  for (const pg of await pdf.copyPages(src, src.getPageIndices())) pdf.addPage(pg);
   return await pdf.save();
 }
 
@@ -895,6 +935,9 @@ function withPayment(doc: Doc, method: Exclude<Payload['payment_method'], ''>): 
   }
   return { ...doc, blocks };
 }
+/** Final start and completion dates, and what the customer acknowledged, kept with the signed proposal. */
+const asSigned = (doc: Doc, at: string): Doc => doc.contract
+  ? { ...doc, blocks: stampSchedule(doc.blocks, doc.contract, new Date(at), true), contract: { ...doc.contract, ack: { statement: at, cancel: at } } } : doc;
 const methodOf = (pm: string | null, plan: string | null): Payload['payment_method'] =>
   pm === 'financing' ? (plan === 'regions_5yr' ? 'finance_5yr' : 'finance_sac') : (pm === 'check_cash' || pm === 'card' ? pm : '');
 
@@ -914,7 +957,7 @@ async function noteView(db: Db, id: string, number: number, repId: string, cust:
   return viewId;
 }
 
-type PublicReq = { action: 'view' | 'opened' | 'sign' | 'ping'; quiet?: boolean; token?: string; view_id?: string; seconds?: number; updated_at?: string; name?: string; signature?: string; method?: string; agree?: boolean; declined?: unknown };
+type PublicReq = { action: 'view' | 'opened' | 'sign' | 'ping'; quiet?: boolean; token?: string; view_id?: string; seconds?: number; updated_at?: string; name?: string; signature?: string; method?: string; agree?: boolean; ack?: boolean; declined?: unknown };
 async function customerLink(db: Db, req: Request, b: PublicReq) {
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(b.token ?? '')) return json({ error: 'This link is not valid.' }, 404);
   type LinkRow = { id: string; number: number; status: string; doc: Doc; total: number; down_payment_amount: number | null; payment_method: string | null;
@@ -923,7 +966,9 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
     .select('id, number, status, doc, total, down_payment_amount, payment_method, financing_plan, updated_at, sign_expires_at, first_viewed_at, rep_id, crew_map, customer:customers(first_name, last_name, email, phone, address, city, fr_customer_id), rep:profiles!proposals_rep_id_fkey(full_name)')
     .eq('sign_token_hash', await tokenHash(b.token!)).maybeSingle() as unknown as { data: LinkRow | null };
   if (!r) return json({ error: 'This link is not valid anymore. A newer one may have been sent, or call us.' }, 404);
-  const doc = r.doc as Doc, phone = doc?.company?.phone ?? '';
+  const saved = r.doc as Doc, phone = saved?.company?.phone ?? '';
+  // Start and completion dates count from the day the customer signs, so the page shows them as of today.
+  const doc: Doc = saved?.contract ? { ...saved, blocks: stampSchedule(saved.blocks, saved.contract, new Date(), false) } : saved;
   if (r.status === 'signed') return json({ signed: true, number: r.number, brand: doc.brand, phone });
   if (!['sent', 'viewed'].includes(r.status) || !r.sign_expires_at || new Date(r.sign_expires_at) < new Date())
     return json({ error: `This link has expired. Call us at ${phone} and we will send a new one.` }, 410);
@@ -950,6 +995,7 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
   const method = b.method as Exclude<Payload['payment_method'], ''>;
   if (!(method in METHOD_TEXT)) return json({ error: 'Choose how you would like to pay.' }, 400);
   if (!b.agree) return json({ error: 'Please agree to sign electronically.' }, 400);
+  if (doc.contract && !b.ack) return json({ error: 'Please check both acknowledgments above your signature.' }, 400);
   const name = (b.name ?? '').trim().replace(/\s+/g, ' ');
   if (name.length < 3 || name.length > 80) return json({ error: 'Type your full name.' }, 400);
   if ((b.signature ?? '').length > 600_000) return json({ error: 'The signature is too large. Clear it and sign again.' }, 400);
@@ -972,9 +1018,9 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
     .eq('id', r.id).in('status', ['sent', 'viewed']).eq('updated_at', r.updated_at).select('id');
   if (!claimed?.length) return json({ error: 'This proposal was just updated or signed. Reload the page.', reload: true }, 409);
   try {
-    const signedDoc = withPayment(keptDoc, method);
+    const signedDoc = asSigned(withPayment(keptDoc, method), signedAt);
     const names = { customer: name, rep: repName };
-    const pdf = await withEducation(db, await withPastWork(db, await renderPdf(signedDoc, r.number, { customer: sig, rep: null }, names, signedAt, await loadBlockPhotos(db, signedDoc.blocks)), signedDoc.brand, signedDoc.pastWork), signedDoc.brand, signedDoc.education);
+    const pdf = await withEducation(db, await withPastWork(db, await withStatement(await renderPdf(signedDoc, r.number, { customer: sig, rep: null }, names, signedAt, await loadBlockPhotos(db, signedDoc.blocks)), signedDoc), signedDoc.brand, signedDoc.pastWork), signedDoc.brand, signedDoc.education);
     const hash = await sha256(pdf), dir = `${r.number}`, up = store(db);
     await up(`${dir}/signed.pdf`, pdf, 'application/pdf');
     await up(`${dir}/sig-customer.png`, sig, 'image/png');
@@ -1109,6 +1155,10 @@ Deno.serve(async req => {
   if (p.quote.discount_pct > 10 && !p.quote.approver) return json({ error: `Choose who approved the ${p.quote.discount_pct}% discount.` }, 400);
 
   const signing = !!(p.signatures?.customer && p.signatures?.rep && p.signed_at);
+  if (signing && p.doc.contract) {
+    if (!p.signatures!.ack) return json({ error: 'The customer needs to check both acknowledgments above the signature.' }, 400);
+    p.doc = asSigned(p.doc, p.signed_at!);
+  }
 
   // Same client_ref again: a signed proposal is final; an unsigned one is updated in place.
   const { data: existing } = await db.from('proposals').select('id, number, status, customer_emailed_at').eq('client_ref', p.client_ref).maybeSingle();
@@ -1164,7 +1214,7 @@ Deno.serve(async req => {
     // Printed name of whoever signed (Nathan 2026-12-10: signatures can be hard to read); falls back to the customer record.
     const printed = String(p.signatures?.customer_name ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
     const names = { customer: (sigs && printed.length >= 2 ? printed : '') || `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim(), rep: rep.full_name };
-    const pdf = await withEducation(db, await withPastWork(db, await renderPdf(p.doc, number, sigs, names, signing ? p.signed_at : null, await loadBlockPhotos(db, p.doc.blocks)), p.doc.brand, p.doc.pastWork), p.doc.brand, p.doc.education);
+    const pdf = await withEducation(db, await withPastWork(db, await withStatement(await renderPdf(p.doc, number, sigs, names, signing ? p.signed_at : null, await loadBlockPhotos(db, p.doc.blocks)), p.doc), p.doc.brand, p.doc.pastWork), p.doc.brand, p.doc.education);
     const hash = await sha256(pdf);
     const dir = `${number}`;
     const up = store(db);

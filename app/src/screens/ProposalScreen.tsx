@@ -8,6 +8,8 @@ import type { CrewMap } from '../lib/crewMarks';
 import type { PriceBook } from '../lib/priceBook';
 import type { Suggestion } from '../lib/suggestions';
 import { COMPANY, FINANCING, INTRO, WARRANTY, notices } from '../lib/terms';
+import ContractSign from '../components/ContractSign';
+import { cleanTimeline, scheduleTerm } from '../lib/contract';
 import SignaturePad from '../components/SignaturePad';
 import PortalSteps from '../components/PortalSteps';
 import { INTERVAL, METHOD_LABEL, ONGOING_LABEL, money as $, declinedText, packagePriceText, proposalView, recurringNote, totalLabel, type PaymentMethod } from '../lib/proposalDoc';
@@ -34,6 +36,7 @@ export type SaveState =
 export type Signoff = {
   method: PaymentMethod; customerSig: string | null; repSig: string | null; signedAt: string | null;
   customerPrintName?: string; // who actually signed, printed under the signature (Nathan 2026-12-10 feedback)
+  ackStatement?: boolean; ackCancel?: boolean; // Virginia contract acknowledgments (Nathan 2026-12-29)
   clientRef?: string; save?: SaveState;
   unsigned?: { status: 'sending'; email?: boolean } | { status: 'saved'; number: number; at: string; frNote?: string; frDoc?: boolean; emailedTo?: string; emailNote?: string } | { status: 'error'; note: string };
 };
@@ -136,9 +139,8 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
           {q.discountAmount > 0 && <div className="sum-row"><span>{discountLabel(q.discountPct, !!work.military)}</span><span>−{$(q.discountAmount)}</span></div>}
           <div className="sum-row total"><span>{totalLabel(ongoing)}</span><span>{$(q.total)}</span></div>
           {Object.entries(ongoing).map(([k, v]) => <div key={k} className="sum-row muted"><span>{ONGOING_LABEL}</span><span>{$(v)} {INTERVAL[k]}</span></div>)}
-          {closing && <div className="sum-row"><span>Due at closing</span><span>{$(down.balance)}</span></div>}
-          {!closing && down.amount > 0 && <div className="sum-row"><span>Down payment ({down.pct}%)</span><span>{$(down.amount)}</span></div>}
-          {!closing && down.amount > 0 && <div className="sum-row"><span>Balance at completion</span><span>{$(down.balance)}</span></div>}
+          {q.total > 0 && <div className="sum-row"><span>Down payment{down.amount > 0 ? ` (${down.pct}%)` : ''}</span><span>{$(down.amount)}</span></div>}
+          {q.total > 0 && <div className="sum-row"><span>{closing ? 'Due at closing' : 'Balance at completion'}</span><span>{$(down.balance)}</span></div>}
           {!signed && q.requiredDownPct > 0 && down.amount < q.requiredDown && (
             // The down payment can be set here too (Nathan 2026-12-15: he couldn't find it and couldn't go on).
             <div className="row small" style={{ marginTop: 6 }}>
@@ -197,8 +199,8 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
       </section>
 
       <section className="card prop-sec">
-        <h3>Terms and Conditions <span className="draft-tag">DRAFT wording, needs approval</span></h3>
-        {terms.map(t => <p key={t.title} className="small"><strong>{t.title}.</strong> {t.text}</p>)}
+        <h3>Terms and Conditions</h3>
+        {[scheduleTerm(signoff.signedAt ? new Date(signoff.signedAt) : new Date(), cleanTimeline(work.timeline), signed), ...terms].map(t => <p key={t.title} className="small"><strong>{t.title}.</strong> {t.text}</p>)}
       </section>
 
       {!signoff.signedAt && <PastWorkPick photos={photos} />}
@@ -210,9 +212,11 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
           <label className="field" style={{ display: "block", marginBottom: 8 }}>Customer's printed name
             <input value={printName} onChange={e => set({ customerPrintName: e.target.value })} autoComplete="off" placeholder="Name of the person signing" />
           </label>
+          <p className="small muted">Rep: tell the customer out loud that they have three business days to cancel. No email on file? Leave them a printed copy.</p>
+          <ContractSign statement={!!signoff.ackStatement} cancel={!!signoff.ackCancel} onChange={p => set({ ...(p.statement != null ? { ackStatement: p.statement } : {}), ...(p.cancel != null ? { ackCancel: p.cancel } : {}) })} />
           <SignaturePad label={`Customer: ${printName || 'sign here'}`} value={signoff.customerSig} onChange={v => set({ customerSig: v })} />
           <SignaturePad label="Talent representative" value={signoff.repSig} onChange={v => set({ repSig: v })} />
-          <button className="primary wide" disabled={!signoff.customerSig || !signoff.repSig || printName.trim().length < 2} onClick={() => set({ customerPrintName: printName.trim(), signedAt: new Date().toISOString(), clientRef: signoff.clientRef ?? crypto.randomUUID(), save: { status: 'waiting' } })}>
+          <button className="primary wide" disabled={!signoff.ackStatement || !signoff.ackCancel || !signoff.customerSig || !signoff.repSig || printName.trim().length < 2} onClick={() => set({ customerPrintName: printName.trim(), signedAt: new Date().toISOString(), clientRef: signoff.clientRef ?? crypto.randomUUID(), save: { status: 'waiting' } })}>
             Accept and sign
           </button>
         </>)}

@@ -293,6 +293,23 @@ details.recipe.dirty, .mat-row.dirty { background: #fffbeb; }
 .help-sec summary { cursor: pointer; font-weight: 600; }
 .help-sec p { margin: 6px 0 0; line-height: 1.45; }
 .help-foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); }
+.help-tabs { margin: 10px 0; }
+.hv-item { border-bottom: 1px solid var(--line); padding: 4px 0; }
+.hv-item.off .hv-row { opacity: .6; }
+.hv-row { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; min-height: 56px; padding: 8px 0; border: 0; background: none; text-align: left; color: inherit; text-decoration: none; font: inherit; }
+.hv-play { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--green); color: #fff; display: grid; place-items: center; font-size: 15px; }
+.hv-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hv-text .small { font-weight: 400; line-height: 1.35; }
+.hv-len { flex: none; }
+.hv-player { width: 100%; max-height: 60vh; background: #000; border-radius: 10px; display: block; margin: 4px 0 8px; }
+.hv-admin { display: flex; gap: 16px; padding: 0 0 6px 52px; font-size: 14px; }
+.hv-add { margin-top: 14px; }
+.hv-form { display: flex; flex-direction: column; gap: 12px; }
+.hv-form fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 0; padding: 8px 12px; }
+.hv-form .check { display: flex; gap: 8px; align-items: center; min-height: 36px; }
+.sheet .hv-form input[type=checkbox] { width: auto; }
+.hv-actions { display: flex; gap: 10px; align-items: center; }
+.hv-gap { flex: 1; }
 @media (min-width: 701px) { .overlay { align-items: center; } .sheet { border-radius: 14px; } }
 
 /* This month so far */
@@ -1268,3 +1285,4 @@ button.linkish { background: none; border: 0; padding: 0; min-height: 0; color: 
 /* Rep's package description and custom item text (Ricky Schmitt 2026-12-28): several lines, room to fix typos. */
 .pkg-pitch { width: 100%; box-sizing: border-box; font: inherit; font-size: 0.9em; margin: 4px 0 6px; resize: vertical; }
 .hourly .hourly-desc textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.hv-actions .danger { background: #b91c1c; border-color: #b91c1c; color: #fff; }
