@@ -148,6 +148,13 @@ export default function ProposalScreen({ brand, customer, book, totals, work, su
               <button onClick={() => onWork({ ...work, down: { pct: q.requiredDownPct } })}>Use {q.requiredDownPct}% down</button>
             </div>
           )}
+          {!signed && !closing && signoff.method.startsWith('finance') && down.amount > 0 && (
+            // The 25% set before financing was picked (app checkup, Nathan 2026-12-31). The rep decides: some jobs are part down, part financed.
+            <div className="row small" style={{ marginTop: 6 }}>
+              <span className="warn">Financing the whole job? Then no down payment is needed.</span>
+              <button onClick={() => onWork({ ...work, down: {} })}>Use $0 down</button>
+            </div>
+          )}
           {declined.length > 0 && <p className="small muted">{declinedText(declined.map(p => p.name))}</p>}
         </div>
       </section>

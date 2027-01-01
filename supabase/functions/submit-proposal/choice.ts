@@ -42,6 +42,16 @@ function totalBlocks(t: ReturnType<typeof choiceTotals>, military: boolean): Blo
   return b.map(x => ({ ...x, tag: 'total' as const }));
 }
 
+/** The customer picked financing for the whole job online, so no down payment is due (Nathan 2026-12-15): the down payment row
+ *  says $0.00 and the balance is the whole total. Jobs paid at closing already have no down payment. */
+export function financedBlocks(blocks: Block[]): Block[] {
+  const total = blocks.find(b => b.tag === 'total' && b.bold)?.right;
+  if (!total) return blocks;
+  return blocks.map(b => b.tag !== 'total' ? b
+    : b.text.startsWith('Down payment') ? { ...b, text: 'Down payment', right: money(0) }
+    : b.text === 'Balance at completion' ? { ...b, right: total } : b);
+}
+
 /** Blocks for what the customer kept: left-out packages are dropped and named in one note under the total. */
 export function chosenBlocks(blocks: Block[], c: Choice, declined: string[]): Block[] {
   const t = choiceTotals(c, declined);

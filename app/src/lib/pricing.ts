@@ -54,6 +54,14 @@ export function discountStatus(pct: number): DiscountStatus {
   return 'needs_approval';
 }
 
+/** Who can approve a discount. The server checks the same list (submit-proposal/checks.ts). */
+export const APPROVERS = ['John Tessier', 'Ian Shiner', 'Nathan Bullock'];
+
+/** One message per item with nothing to do: 0 sq ft because there is no drawing, for example (app checkup, Nathan 2026-12-31).
+ *  Ongoing services have a start price, not a quantity. */
+export const zeroQtyProblems = (lines: { item: Pick<PriceItem, 'name' | 'section'>; qty: number }[]) =>
+  lines.filter(l => l.item.section !== 'recurring' && !(l.qty > 0)).map(l => `${l.item.name} has a quantity of 0. Type the quantity on the Work step, or remove it.`);
+
 export const DEPOSIT_THRESHOLD = 4000;
 export const DEPOSIT_PCT = 25;
 

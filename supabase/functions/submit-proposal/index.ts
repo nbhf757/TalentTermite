@@ -12,7 +12,8 @@
 // another tool (outside.ts checks it).
 // Deployed with verify_jwt off for that reason: the rep path checks the user's JWT itself below.
 import { pushDrawing } from './ccpush.ts';
-import { chosenBlocks, choiceTotals, type Block, type Choice } from './choice.ts';
+import { checkProposal, approvalFor } from './checks.ts';
+import { chosenBlocks, choiceTotals, financedBlocks, type Block, type Choice } from './choice.ts';
 import { buildAddOns } from './frjob.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
 import { PDFDocument, StandardFonts, concatTransformationMatrix, popGraphicsState, pushGraphicsState, rgb, type PDFFont, type PDFPage } from 'npm:pdf-lib@1.17.1';
@@ -54,8 +55,6 @@ type Payload = {
 };
 /** What the sold-job steps need, from the rep's payload or from the saved proposal (customer signed online). */
 type SoldInfo = { payment_method: Payload['payment_method']; doc: Doc; quote: { total: number; down_amount: number } };
-
-const APPROVAL: Record<string, string> = { none: 'none', ok: 'none', manager_flag: 'manager_flag', needs_approval: 'approved' };
 
 // ---------- PDF ----------
 // Standard fonts only cover WinAnsi; swap the few characters the app uses that it can't encode.
@@ -957,7 +956,9 @@ async function noteView(db: Db, id: string, number: number, repId: string, cust:
   return viewId;
 }
 
-type PublicReq = { action: 'view' | 'opened' | 'sign' | 'ping'; quiet?: boolean; token?: string; view_id?: string; seconds?: number; updated_at?: string; name?: string; signature?: string; method?: string; agree?: boolean; ack?: boolean; declined?: unknown };
+type PublicReq = { action: 'view' | 'opened' | 'sign' | 'ping'; quiet?: boolean; token?: string; view_id?: string; seconds?: number; updated_at?: string; name?: string; signature?: string; method?: string; agree?: boolean; ack?: boolean; declined?: unknown;
+  /** The page showed $0 down because they picked financing. Older open pages don't send it and sign what they showed. */
+  no_down?: boolean };
 async function customerLink(db: Db, req: Request, b: PublicReq) {
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(b.token ?? '')) return json({ error: 'This link is not valid.' }, 404);
   type LinkRow = { id: string; number: number; status: string; doc: Doc; total: number; down_payment_amount: number | null; payment_method: string | null;
@@ -1009,7 +1010,11 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
   if (choice && declined.length >= choice.packages.length) return json({ error: 'Keep at least one package to sign.' }, 400);
   const kept = declined.length && choice ? choiceTotals(choice, declined) : null;
   const outNames = choice ? choice.packages.filter(p => declined.includes(p.key)).map(p => p.name) : [];
-  const keptDoc: Doc = kept && choice ? { ...doc, blocks: chosenBlocks(doc.blocks, choice, declined), choice: undefined } : { ...doc, choice: undefined };
+  // Financing picked here covers the whole job, so the 25% down payment drops off. One the rep set up with financing stays as written.
+  const noDown = b.no_down === true && method.startsWith('finance') && r.payment_method !== 'financing';
+  const keptBlocks = kept && choice ? chosenBlocks(doc.blocks, choice, declined) : doc.blocks;
+  const keptDoc: Doc = { ...doc, blocks: noDown ? financedBlocks(keptBlocks) : keptBlocks, choice: undefined };
+  const down = noDown ? { amount: 0, pct: 0 } : kept ? kept.down : { amount: Number(r.down_payment_amount ?? 0), pct: null };
 
   // Claim it first so two taps (or the rep signing at the same time) can never make two signed copies.
   const signedAt = new Date().toISOString();
@@ -1028,17 +1033,18 @@ async function customerLink(db: Db, req: Request, b: PublicReq) {
     await db.from('signatures').insert({ proposal_id: r.id, signer_role: 'customer', signer_name: name, signature_image_path: `${dir}/sig-customer.png`,
       signed_at: signedAt, ip_address: ip, user_agent: req.headers.get('user-agent'), document_sha256: hash, signed_pdf_path: `${dir}/signed.pdf` }).throwOnError();
     await db.from('proposals').update({ signed_pdf_path: `${dir}/signed.pdf`, signed_pdf_sha256: hash, doc: signedDoc,
-      payment_method: fin ? 'financing' : method, financing_plan: fin, updated_at: signedAt }).eq('id', r.id).throwOnError();
+      payment_method: fin ? 'financing' : method, financing_plan: fin, updated_at: signedAt,
+      ...(noDown ? { down_payment_amount: 0, down_payment_pct: 0 } : {}) }).eq('id', r.id).throwOnError();
     if (kept) {
       // Saved lines and prices follow what the customer kept; the left-out packages stay in app_draft and in the note on the PDF.
       await db.from('proposals').update({ subtotal: kept.subtotal, discount_amount: kept.discountAmount, total: kept.total,
-        down_payment_amount: kept.down.amount, down_payment_pct: kept.down.pct }).eq('id', r.id).throwOnError();
+        down_payment_amount: down.amount, down_payment_pct: down.pct }).eq('id', r.id).throwOnError();
       await db.from('proposal_lines').delete().eq('proposal_id', r.id).in('option_group', outNames).throwOnError();
       const { error: ce } = await db.rpc('compute_proposal_costing', { pid: r.id });
       if (ce) console.error('costing', ce.message);
     }
     const { data: lines } = await db.from('proposal_lines').select('price_item_id, name, qty, unit_price, line_total').eq('proposal_id', r.id) as unknown as { data: Record<string, unknown>[] | null };
-    const p: SoldInfo = { payment_method: method, doc: signedDoc, quote: kept ? { total: kept.total, down_amount: kept.down.amount } : { total: Number(r.total), down_amount: Number(r.down_payment_amount ?? 0) } };
+    const p: SoldInfo = { payment_method: method, doc: signedDoc, quote: { total: kept ? kept.total : Number(r.total), down_amount: down.amount } };
     const done = await finishSigned(db, { id: r.id, number: r.number, pdf, frCustomerId: cust.fr_customer_id, email: cust.email, firstName: cust.first_name ?? '', names, p, lines: lines ?? [], crew: cleanMap(r.crew_map), address: cust.address ?? null, city: cust.city ?? null });
     await signedAlert(db, { id: r.id, number: r.number, customer: names.customer, rep: repName, online: true, payment: METHOD_TEXT[method],
       total: p.quote.total, down: p.quote.down_amount, outNames, pdf });
@@ -1149,11 +1155,6 @@ Deno.serve(async req => {
   if ((p as unknown as { action?: string }).action === 'record_signed') return recordSigned(db, rep, p as unknown as OutsideReq);
 
   if (!/^[0-9a-f-]{36}$/i.test(p.client_ref ?? '')) return json({ error: 'Missing client_ref' }, 400);
-  if (!p.lines?.length) return json({ error: 'The proposal has no work on it.' }, 400);
-  // Over 10% needs John, Ian or Nathan (Nathan 2026-12-23: e.g. an incentive on top of a military discount).
-  if (!(p.quote.discount_pct >= 0 && p.quote.discount_pct <= 100)) return json({ error: 'Check the discount percent.' }, 400);
-  if (p.quote.discount_pct > 10 && !p.quote.approver) return json({ error: `Choose who approved the ${p.quote.discount_pct}% discount.` }, 400);
-
   const signing = !!(p.signatures?.customer && p.signatures?.rep && p.signed_at);
   if (signing && p.doc.contract) {
     if (!p.signatures!.ack) return json({ error: 'The customer needs to check both acknowledgments above the signature.' }, 400);
@@ -1161,9 +1162,16 @@ Deno.serve(async req => {
   }
 
   // Same client_ref again: a signed proposal is final; an unsigned one is updated in place.
+  const isSigned = (x: { id: string; number: number; customer_emailed_at: string | null }) => signing
+    ? json({ proposal_id: x.id, number: x.number, status: 'signed', emailed: !!x.customer_emailed_at }) // a retry of the same signing
+    : json({ error: `#${x.number} is already signed, so it can't be changed. To change the work, find it with Search and tap Duplicate.` }, 409);
   const { data: existing } = await db.from('proposals').select('id, number, status, customer_emailed_at').eq('client_ref', p.client_ref).maybeSingle();
-  if (existing?.status === 'signed')
-    return json({ proposal_id: existing.id, number: existing.number, status: 'signed', emailed: !!existing.customer_emailed_at });
+  if (existing?.status === 'signed') return isSigned(existing);
+
+  // Quantities, totals and who approved the discount: 10% and up needs John, Ian or Nathan, except military 10% on its own.
+  const military = (p.app_draft?.work as { military?: unknown } | undefined)?.military === true;
+  const problem = checkProposal({ quote: p.quote, lines: p.lines, military, doc: p.doc });
+  if (problem) return json({ error: problem }, 400);
 
   try {
     const sigs = signing ? { customer: pngBytes(p.signatures!.customer), rep: pngBytes(p.signatures!.rep) } : null;
@@ -1186,7 +1194,7 @@ Deno.serve(async req => {
     const row = {
       client_ref: p.client_ref, customer_id: customerId, brand: p.brand, status: signing ? 'signed' : 'sent',
       subtotal: p.quote.subtotal, discount_pct: p.quote.discount_pct, discount_amount: p.quote.discount_amount, total: p.quote.total,
-      discount_approval: APPROVAL[p.quote.discount_status] ?? 'none', discount_approver_name: p.quote.approver,
+      discount_approval: approvalFor(p.quote.discount_pct, military), discount_approver_name: p.quote.approver,
       payment_method: fin ? 'financing' : (p.payment_method || null), financing_plan: fin,
       down_payment_amount: p.quote.down_amount, down_payment_pct: p.quote.down_pct,
       price_book_version: p.price_book.loaded_at, price_book_source: p.price_book.source,
@@ -1196,7 +1204,9 @@ Deno.serve(async req => {
     let id: string, number: number;
     if (existing) {
       id = existing.id; number = existing.number;
-      await db.from('proposals').update(row).eq('id', id).throwOnError();
+      // Signed from the email link while this was on its way: leave the signed copy alone.
+      const { data: open } = await db.from('proposals').update(row).eq('id', id).neq('status', 'signed').select('id').throwOnError();
+      if (!open?.length) return isSigned(existing);
       for (const t of ['proposal_lines', 'drawings', 'inspection_answers', 'inspection_header'])
         await db.from(t).delete().eq('proposal_id', id).throwOnError();
     } else {

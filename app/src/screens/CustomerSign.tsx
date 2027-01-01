@@ -6,7 +6,7 @@ import Crawl3DCard from '../components/Crawl3D';
 import { useEffect, useRef, useState } from 'react';
 import ContractSign from '../components/ContractSign';
 import SignaturePad from '../components/SignaturePad';
-import { METHOD_LABEL, chosenBlocks, type DocBlock, type PaymentMethod, type ProposalDoc } from '../lib/proposalDoc';
+import { METHOD_LABEL, chosenBlocks, financedBlocks, type DocBlock, type PaymentMethod, type ProposalDoc } from '../lib/proposalDoc';
 import { supabase } from '../lib/supabase';
 import { onFirstTouch, pingView, startViewTimer } from '../lib/viewTimer';
 
@@ -55,9 +55,10 @@ function Block({ b, pick }: { b: DocBlock; pick?: Pick }) {
 }
 
 /** Groups the blocks into cards at each heading, and runs of QR codes into one row. */
-function DocView({ doc, pick }: { doc: ProposalDoc; pick?: Pick }) {
+function DocView({ doc, pick, financed }: { doc: ProposalDoc; pick?: Pick; financed?: boolean }) {
   const groups: DocBlock[][] = [];
-  for (const b of chosenBlocks(doc, pick?.declined ?? [])) { if (b.kind === 'h' || !groups.length) groups.push([]); groups[groups.length - 1].push(b); }
+  const chosen = chosenBlocks(doc, pick?.declined ?? []);
+  for (const b of financed ? financedBlocks(chosen) : chosen) { if (b.kind === 'h' || !groups.length) groups.push([]); groups[groups.length - 1].push(b); }
   return <>{groups.map((g, gi) => {
     const out: React.ReactNode[] = [];
     for (let i = 0; i < g.length; i++) {
@@ -110,7 +111,7 @@ export default function CustomerSign({ token }: { token: string }) {
     if (view.state !== 'open') return;
     setBusy(true); setMsg('');
     try {
-      const d = await call({ action: 'sign', token, updated_at: view.updated_at, name, signature: sig, method, agree, declined, ack: ack.statement && ack.cancel });
+      const d = await call({ action: 'sign', token, updated_at: view.updated_at, name, signature: sig, method, agree, declined, ack: ack.statement && ack.cancel, no_down: noDown });
       setView({ state: 'signed', ...d });
       window.scrollTo(0, 0);
     } catch (e) {
@@ -120,6 +121,8 @@ export default function CustomerSign({ token }: { token: string }) {
     setBusy(false);
   };
 
+  // Financing the whole job needs no down payment. One the rep already set up with financing stays as written.
+  const noDown = view.state === 'open' && method.startsWith('finance') && !view.payment_method.startsWith('finance');
   const brand = view.state === 'open' ? view.doc.brand : view.state === 'signed' ? view.brand : undefined;
   return (
     <div className="app">
@@ -152,14 +155,14 @@ export default function CustomerSign({ token }: { token: string }) {
               <Crawl3DCard scene={view.doc.crawl3d} off={declined} logo={view.doc.logo} photos={(view.doc.crawl3d.photos ?? []).map(p => ({ spot: p.spot, note: p.note, url: p.src }))} />
             </section>
           )}
-          <DocView doc={view.doc} pick={view.doc.choice ? { declined, toggle: k => setDeclined(d => d.includes(k) ? d.filter(x => x !== k) : [...d, k]) } : null} />
+          <DocView doc={view.doc} financed={noDown} pick={view.doc.choice ? { declined, toggle: k => setDeclined(d => d.includes(k) ? d.filter(x => x !== k) : [...d, k]) } : null} />
           <section className="card">
             <h3>How would you like to pay?</h3>
             <div className="chips">
               {METHODS.map(([m, label]) => <button key={m} className={method === m ? 'opt active' : 'opt'} onClick={() => setMethod(m)}>{label}</button>)}
             </div>
             {method === 'card' && <p className="small muted">After you sign, you will add your card in your customer portal (FieldRoutes' secure site). We never see or store your card number.</p>}
-            {method.startsWith('finance') && <p className="small muted">Use the QR code above to apply. Approval is needed before we schedule.</p>}
+            {method.startsWith('finance') && <p className="small muted">Use the QR code above to apply. Approval is needed before we schedule.{noDown && ' With the whole job financed, no down payment is due.'}</p>}
           </section>
           <section className="card">
             <h3>Accept and sign</h3>

@@ -161,6 +161,16 @@ export function chosenBlocks(doc: ProposalDoc, declined: string[]): DocBlock[] {
   return out;
 }
 
+/** The customer picked financing for the whole job on the emailed page, so no down payment is due (Nathan 2026-12-15).
+ *  Same as financedBlocks in submit-proposal/choice.ts, which puts it in the signed copy. */
+export function financedBlocks(blocks: DocBlock[]): DocBlock[] {
+  const total = blocks.find(b => b.kind === 'row' && b.tag === 'total' && b.bold);
+  if (total?.kind !== 'row') return blocks;
+  return blocks.map(b => b.kind !== 'row' || b.tag !== 'total' ? b
+    : b.text.startsWith('Down payment') ? { ...b, text: 'Down payment', right: money(0) }
+    : b.text === 'Balance at completion' ? { ...b, right: total.right } : b);
+}
+
 /** Package price for the customer: "$979.00 to start + $99.00 per month", or just the one price when nothing recurs. */
 export function packagePriceText(p: { price: number; recurring: Record<string, number> }) {
   const ongoing = Object.entries(p.recurring).map(([k, amt]) => `${money(amt)} ${INTERVAL[k] ?? ''}`.trim());

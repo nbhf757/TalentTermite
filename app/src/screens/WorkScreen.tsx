@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Section, Totals } from '../lib/footprint';
 import type { BookItem, PriceBook } from '../lib/priceBook';
 import {
-  defaultQty, downPayment, lineTotal, MILITARY_PCT, isCustomItem, isRepPriced, canBillQuarterly, quote, recurringSummary, withOverride, type PriceOverride,
+  APPROVERS, zeroQtyProblems, defaultQty, downPayment, lineTotal, MILITARY_PCT, isCustomItem, isRepPriced, canBillQuarterly, quote, recurringSummary, withOverride, type PriceOverride,
 } from '../lib/pricing';
 import type { Suggestion } from '../lib/suggestions';
 import { DUMPSTER, encapsulationIncludes, includedWithEncapsulation, isEncapsulation, isVaporBarrier, realEstateOnlyBarrier, TAPED_BARRIER, TOP_DOWN_SUBFLOOR, VARIANTS, withTapedBarrier } from '../lib/variants';
@@ -39,7 +39,6 @@ const GROUPS: { key: string; title: string; sections: BookItem['section'][] }[] 
   { key: 'pest', title: 'Pest', sections: ['pest', 'attic'] },
   { key: 'recurring', title: 'Ongoing services', sections: ['recurring'] },
 ];
-const APPROVERS = ['John Tessier', 'Ian Shiner', 'Nathan Bullock'];
 const INTERVAL: Record<string, string> = { month: '/mo', quarter: '/qtr', year: '/yr', service: '/service' };
 const EVERY: Record<string, string> = { month: 'Monthly', quarter: 'Quarterly', year: 'Yearly', service: 'Per service' };
 const $ = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -231,6 +230,7 @@ export default function WorkScreen({ book, totals, suggestions, work, onChange, 
                     {VARIANTS[l.item.name].map(v => <option key={v.key} value={v.key}>{v.label}</option>)}
                   </select>
                 )}
+                {zeroQtyProblems([l]).length > 0 && <span className="warn small">Type the quantity</span>}
                 <strong className="line-total">{$(l.total)}</strong>
                 {isPermitItem(l.item.name) && permitStuck
                   ? <span className="muted small" title="Piers, beams and strong posts need a permit">auto</span>
@@ -385,6 +385,7 @@ export function workIsSellable(work: Work, book: PriceBook, totals: Totals, meth
   if (work.closing) Object.assign(dp, { balance: q.total, pct: 0, amount: 0 });
   const problems: string[] = [];
   if (!lines.length) problems.push('Add at least one item.');
+  problems.push(...zeroQtyProblems(lines));
   if (q.discountStatus === 'needs_approval' && !work.approver) problems.push(`Choose who approved the ${q.discountPct}% discount.`);
   if (dp.belowRequired) problems.push(`Down payment is below the required ${q.requiredDownPct}% (${q.requiredDown.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}). Set it under Down payment below, or pick financing for the whole job.`);
   if (lines.some(l => isEncapsulation(l.item.name)) && !(work.ventCount && work.ventCount > 0)) problems.push('Count the crawl space vents for the encapsulation.');

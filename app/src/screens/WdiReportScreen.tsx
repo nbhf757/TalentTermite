@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import SignaturePad from '../components/SignaturePad';
 import { BUCKET_LABEL, REPORT_TEXT, WDI_KIND_LABEL, agentLabel, bucketLines, defaultBucket, lineLabel, listingFindings, mustCheck, priceShown, wdiProblems, type Bucket, type Listing, type Wdi } from '../lib/wdi';
 import { pricedLines, type WdiInput } from '../lib/wdiSubmit';
+import { zeroQtyProblems } from '../lib/pricing';
 import { money } from '../lib/proposalDoc';
 
 /** Last WDI step: the pre-listing report (pre-listing only), who gets it, the inspector's signature, and Send. */
@@ -16,7 +17,7 @@ export default function WdiReportScreen({ input, onChange, onSend, onMakeProposa
   const byBucket = bucketLines(priced, w.listing.moves);
   const findings = useMemo(() => listingFindings(w, input.answers, byBucket.must.map(l => l.item.name)), [w, input.answers, byBucket.must]);
   const chk = useMemo(() => (pre ? mustCheck(w, input.answers, priced) : null), [pre, w, input.answers, priced]);
-  const problems = [...wdiProblems(w, c), ...(chk?.problems ?? [])];
+  const problems = [...wdiProblems(w, c), ...(chk?.problems ?? []), ...zeroQtyProblems(priced)];
   // Back to the drawing before the reports go to the office (Nathan 2026-12-15).
   if (!w.revise && !w.graphChecked) problems.push('Go back to the drawing and check it shows what you found, then tick "I checked the drawing".');
   const setCover = (id: string, v: string | null) => {
